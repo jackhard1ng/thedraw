@@ -53,6 +53,10 @@ import {
 } from '@/features/tournaments/useTournaments';
 import type { Course } from '@/types/models';
 import { MatchLiveScore } from './MatchLiveScore';
+import { MatchRulesCard } from './MatchRulesCard';
+import { TeeCost } from '@/features/payments/TeeCost';
+import { RatePlayers } from '@/features/moderation/RatePlayers';
+import { bothAgreed, matchHandicaps, rulesOf } from '@/lib/matchRules';
 
 /** What this match paid me, once the event settled (awards carry my share). */
 function MyWinnings({ tournamentId, uid }: { tournamentId: string; uid: string }) {
@@ -334,7 +338,15 @@ export function MatchPage() {
   const size = bracketSize(entryList?.length ?? 2);
   const remaining = entriesRemainingAt(match.round, size);
 
+  const allowance = format?.handicapAllowance as { type?: string } | null | undefined;
+  // A suggested change isn't in force until both sides agree to it.
+  const strokeRule = bothAgreed(match) ? rulesOf(match).strokes : 'full';
+  const hcp = matchHandicaps(twoEntries, allowance, strokeRule);
+
   const card = preMatchCard({
+    youHcp: youEntry ? hcp[youEntry.id] : 0,
+    oppHcp: oppEntry ? hcp[oppEntry.id] : 0,
+    agreedStrokes: strokeRule === 'full' ? null : strokeRule,
     entriesRemaining: remaining,
     youName: you.name,
     oppName: opp.name,
@@ -449,6 +461,31 @@ export function MatchPage() {
           <span className="text-xs text-ink-faint">{tournament.name}</span>
         )}
       </div>
+
+      {twoEntries.length === 2 && (
+        <MatchRulesCard
+          match={match}
+          myEntryId={myEntry?.id ?? null}
+          oppName={opp.name}
+          scratchEvent={allowance?.type === 'none'}
+          canChangeStrokes={(tournament?.maxEntries ?? 0) === 2}
+        />
+      )}
+
+      {myEntry && uid && match.status === 'scheduled' && <TeeCost scope="match" id={match.id} uid={uid} />}
+
+      {myEntry && uid && match.status === 'complete' && (
+        <RatePlayers
+          scope="match"
+          id={match.id}
+          uid={uid}
+          others={twoEntries.flatMap((e) =>
+            e.userIds.flatMap((u, i) =>
+              u === uid ? [] : [{ id: u, name: e.displayNames?.[i] ?? users[u]?.displayName ?? 'this player' }],
+            ),
+          )}
+        />
+      )}
 
       <div className="mt-6">
         <SectionHeader>Match</SectionHeader>

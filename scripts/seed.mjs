@@ -120,6 +120,19 @@ FORMATS.push(
     eligibleForMoney: true,
   },
   {
+    // Two against two, hole by hole. Each team plays a scramble.
+    id: 'twoVTwoMatch',
+    name: '2v2 Scramble Match',
+    teamSize: 2,
+    scoring: 'matchPlay',
+    handicapAllowance: { type: 'scramble2', low: 0.35, high: 0.15 },
+    advancement: 'bracket',
+    holes: 18,
+    flightBy: 'combinedIndex',
+    requiresWitness: true,
+    eligibleForMoney: true,
+  },
+  {
     id: 'headsUpNine',
     name: '9-Hole Heads-Up (net)',
     teamSize: 1,
@@ -245,10 +258,23 @@ const TEMPLATES = [
     active: true,
   },
   {
+    id: 'freeTwoVTwo',
+    marketId: 'kc',
+    name: '2v2 Match (free)',
+    formatId: 'twoVTwoMatch',
+    fieldSize: 2, // two team entries
+    entryFeeMinCents: 0,
+    entryFeeMaxCents: 0,
+    allowedPayoutShapes: ['winnerTakeAll'],
+    adminFeePercent: 0,
+    requiresGhinAboveCents: 999999,
+    active: true,
+  },
+  {
     id: 'twoVTwoScramble',
     marketId: 'kc',
-    name: '2v2 Scramble',
-    formatId: 'twoManScramble',
+    name: '2v2 Match',
+    formatId: 'twoVTwoMatch',
     fieldSize: 2, // two team entries
     entryFeeMinCents: 4000,
     entryFeeMaxCents: 20000,

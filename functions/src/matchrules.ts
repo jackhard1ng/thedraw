@@ -1,0 +1,163 @@
+/**
+ * Match rules: what the two sides are playing by, settled before the first tee.
+ *
+ * Every match starts on standard rules. Either side can suggest a change and
+ * the other has to agree, so nobody can switch the rules on anyone. Live
+ * scoring opens once both sides have agreed, and the rules lock at the first
+ * score. If a match is reported without agreeing, standard rules applied.
+ */
+import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { db, requireAuth, requireActive } from './shared';
+import { notify } from './lib/notify';
+
+export type StrokeRule = 'full' | 'half' | 'none';
+export interface MatchRules {
+  strokes: StrokeRule;
+  gimmes: 'conceded' | 'leather' | 'none';
+  lie: 'down' | 'up';
+  tees: string;
+  /** Entry ids that have agreed to exactly this version. */
+  agreed: string[];
+  version: number;
+}
+
+export const STANDARD: Omit<MatchRules, 'agreed' | 'version'> = {
+  strokes: 'full',
+  gimmes: 'conceded',
+  lie: 'down',
+  tees: 'Same tees for everyone',
+};
+
+interface MatchDoc {
+  tournamentId: string;
+  entryIds: string[];
+  status: string;
+  rules?: MatchRules;
+  result?: { holes?: unknown[] | null };
+}
+
+export const bothAgreed = (m: { entryIds: string[]; rules?: MatchRules }) =>
+  !!m.rules && m.entryIds.every((e) => m.rules!.agreed.includes(e));
+
+async function sideOf(uid: string, m: MatchDoc) {
+  for (const id of m.entryIds) {
+    if (!id) continue;
+    const e = (await db.doc(`entries/${id}`).get()).data() as { userIds: string[] } | undefined;
+    if (e?.userIds.includes(uid)) return id;
+  }
+  throw new HttpsError('permission-denied', 'You are not in this match.');
+}
+
+function assertOpen(m: MatchDoc) {
+  if (!['scheduling', 'scheduled'].includes(m.status) || m.entryIds.some((e) => !e)) {
+    throw new HttpsError('failed-precondition', 'The rules are set for this match.');
+  }
+  if ((m.result?.holes ?? []).length > 0) {
+    throw new HttpsError('failed-precondition', 'The match has started, so the rules are locked.');
+  }
+}
+
+async function tellOther(m: MatchDoc, mine: string, matchId: string, title: string, body: string) {
+  const other = m.entryIds.find((e) => e !== mine)!;
+  const e = (await db.doc(`entries/${other}`).get()).data() as { userIds: string[] } | undefined;
+  for (const userId of e?.userIds ?? []) {
+    await notify({ userId, title, body, link: `/matches/${matchId}` });
+  }
+}
+
+export const proposeMatchRules = onCall<{
+  matchId: string;
+  strokes: StrokeRule;
+  gimmes: MatchRules['gimmes'];
+  lie: MatchRules['lie'];
+  tees: string;
+}>(async (req) => {
+  const uid = requireAuth(req.auth);
+  await requireActive(uid);
+  const { matchId, strokes, gimmes, lie } = req.data;
+  const tees = String(req.data.tees ?? '').trim().slice(0, 80) || STANDARD.tees;
+  if (
+    !['full', 'half', 'none'].includes(strokes) ||
+    !['conceded', 'leather', 'none'].includes(gimmes) ||
+    !['down', 'up'].includes(lie)
+  ) {
+    throw new HttpsError('invalid-argument', 'Pick one answer for each rule.');
+  }
+  const ref = db.doc(`matches/${matchId}`);
+  const first = (await ref.get()).data() as MatchDoc | undefined;
+  if (!first) throw new HttpsError('not-found', 'Match not found.');
+  const mine = await sideOf(uid, first);
+  // In a bigger event the other players have a stake in this result too, so
+  // two people can't trade away the strokes everyone entered under.
+  if (strokes !== 'full') {
+    const t = (await db.doc(`tournaments/${first.tournamentId}`).get()).data() as { maxEntries: number } | undefined;
+    if (!t || t.maxEntries > 2) {
+      throw new HttpsError('failed-precondition', 'Strokes are set by the event, the same for everyone in it.');
+    }
+  }
+  await db.runTransaction(async (tx) => {
+    const m = (await tx.get(ref)).data() as MatchDoc;
+    assertOpen(m);
+    tx.update(ref, {
+      rules: { strokes, gimmes, lie, tees, agreed: [mine], version: (m.rules?.version ?? 0) + 1 },
+    });
+  });
+  await tellOther(first, mine, matchId, 'Agree on your match rules', 'Your opponent picked the rules. Look them over and agree, or suggest a change.');
+  return { ok: true };
+});
+
+/** `version` is what the player had on screen: agreeing never covers a change they didn't see. */
+export const agreeMatchRules = onCall<{ matchId: string; version: number }>(async (req) => {
+  const uid = requireAuth(req.auth);
+  await requireActive(uid);
+  const ref = db.doc(`matches/${req.data.matchId}`);
+  const first = (await ref.get()).data() as MatchDoc | undefined;
+  if (!first) throw new HttpsError('not-found', 'Match not found.');
+  const mine = await sideOf(uid, first);
+  const done = await db.runTransaction(async (tx) => {
+    const m = (await tx.get(ref)).data() as MatchDoc;
+    assertOpen(m);
+    const cur = m.rules ?? { ...STANDARD, agreed: [], version: 0 };
+    if (cur.version !== req.data.version) {
+      throw new HttpsError('failed-precondition', 'The rules just changed. Read them again before you agree.');
+    }
+    const agreed = [...new Set([...cur.agreed, mine])];
+    tx.update(ref, { rules: { ...cur, agreed } });
+    return bothAgreed({ entryIds: m.entryIds, rules: { ...cur, agreed } });
+  });
+  await tellOther(
+    first,
+    mine,
+    req.data.matchId,
+    done ? 'Match rules agreed' : 'Agree on your match rules',
+    done ? 'Both sides agreed. You’re ready to play.' : 'Your opponent agreed to the rules. Look them over and agree too.',
+  );
+  return { ok: true };
+});
+
+/**
+ * The two handicaps a match is scored with. Mirrored in src/lib/matchRules.ts,
+ * which draws the live card, so change both.
+ *
+ * A two-player team uses 35% of the lower index plus 15% of the higher, the
+ * usual scramble allowance. Adding both indexes together would hand the weaker
+ * team far too many strokes.
+ */
+export function matchHandicaps(
+  sides: { id: string; combinedIndex: number; indexes?: number[] }[],
+  allowance: { type?: string; low?: number; high?: number } | null | undefined,
+  strokes: StrokeRule,
+): Record<string, number> {
+  const off = allowance?.type === 'none' || strokes === 'none';
+  const raw = sides.map((s) => {
+    if (off) return 0;
+    if (allowance?.type === 'scramble2') {
+      const pair = s.indexes?.length === 2 ? [...s.indexes].sort((a, b) => a - b) : [s.combinedIndex / 2, s.combinedIndex / 2];
+      return Math.round((allowance.low ?? 0.35) * pair[0] + (allowance.high ?? 0.15) * pair[1]);
+    }
+    return Math.round(s.combinedIndex ?? 0);
+  });
+  const low = Math.min(...raw);
+  const share = strokes === 'half' ? 0.5 : 1;
+  return Object.fromEntries(sides.map((s, i) => [s.id, Math.round((raw[i] - low) * share)]));
+}

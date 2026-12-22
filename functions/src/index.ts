@@ -14,6 +14,10 @@
  *   social       — follow, event requests
  *   payments     — Connect onboarding, saved-card SetupIntent
  *   winnings     - a player's own prizes and whether each was sent
+ *   partners     - invite a friend with no account to a 2v2
+ *   matchrules   - strokes, gimmes, lies and tees both sides agree to
+ *   feedback     - private fair-play answers, totals only
+ *   teecost      - who owes whom for a prepaid tee time (never money itself)
  *   scheduled    — the hourly deterministic machinery (§P1) + weather
  */
 export {
@@ -87,5 +91,13 @@ export { enterDraw, leaveDraw } from './draw';
 
 export { createConnectOnboardingLink, createSetupIntent, checkPayoutStatus } from './payments';
 export { myWinnings } from './winnings';
+
+export { createPartnerInvite, acceptPartnerInvite } from './partners';
+
+export { proposeMatchRules, agreeMatchRules } from './matchrules';
+
+export { ratePlayer } from './feedback';
+
+export { setTeeCost, markTeeShare } from './teecost';
 
 export { tick } from './scheduled';

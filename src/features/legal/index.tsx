@@ -197,7 +197,10 @@ export function PrivacyPage() {
         <p>
           Your public profile shows your name, handicap tier, reliability, and
           competitive record. Your phone number, exact age, and payment identifiers
-          are kept in a private record that other members never receive.
+          are kept in a private record that other members never receive. After a
+          game, players can privately answer whether your handicap looked right and
+          whether they would play with you again. Individual answers are never
+          shown to anyone; only totals are used.
         </p>
       </div>
 

@@ -4,7 +4,7 @@
  * team name. The money reality is stated where it applies: the captain pays
  * the full team entry; prizes pay each member their half individually.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatIndex } from '@/lib/handicap';
 import { Field, Num, Spinner } from '@/components/ui';
 import { searchPlayers } from '@/lib/callable';
@@ -25,8 +25,14 @@ export function RegistrationForm({
   teamSize,
   value,
   onChange,
+  acceptedPartner,
+  children,
 }: {
   teamSize: number;
+  /** A friend who accepted this captain's invite link. */
+  acceptedPartner?: { id: string; name: string } | null;
+  /** The invite panel, shown until a partner is picked. */
+  children?: ReactNode;
   value: RegistrationValue;
   onChange: (v: RegistrationValue) => void;
 }) {
@@ -56,6 +62,11 @@ export function RegistrationForm({
     return () => clearTimeout(timer.current);
   }, [text, picked]);
 
+  const accepted = acceptedPartner?.id;
+  useEffect(() => {
+    if (accepted && !value.partnerId) onChange({ ...value, partnerId: accepted });
+  }, [accepted]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (teamSize <= 1) {
     return (
       <p className="text-sm text-ink-soft">
@@ -68,9 +79,13 @@ export function RegistrationForm({
     <div className="space-y-4">
       <Field
         label="Partner"
-        hint={picked ? undefined : 'Search by name. They need an account in your market.'}
+        hint={picked ? undefined : 'Search by name if they already have an account.'}
       >
-        {picked ? (
+        {acceptedPartner && !picked && value.partnerId === acceptedPartner.id ? (
+          <p className="rounded-sm border border-pine/40 bg-pine/10 p-3 text-sm text-ink">
+            {acceptedPartner.name} accepted your invite.
+          </p>
+        ) : picked ? (
           <div className="flex items-center justify-between rounded-sm border border-pine/40 bg-pine/10 p-3 text-sm">
             <span className="text-ink">
               {picked.displayName} <Num className="text-ink-faint">({formatIndex(picked.index)})</Num>
@@ -134,6 +149,7 @@ export function RegistrationForm({
           </>
         )}
       </Field>
+      {!picked && !acceptedPartner && children}
       <Field label="Team name" hint="Optional. Shown on the bracket and leaderboard.">
         <input
           className="field-input"

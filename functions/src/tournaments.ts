@@ -241,15 +241,18 @@ export const cancelTournament = onCall<{ tournamentId: string }>(async (req) => 
 });
 
 // ---------------------------------------------------------------------------
-export const enterTournament = onCall(async (req) => {
-  const uid = requireAuth(req.auth);
+interface EntryRequest {
+  tournamentId: string;
+  partnerId?: string;
+  teamId?: string;
+  teamName?: string;
+}
+
+export const enterTournament = onCall<EntryRequest>(async (req) => enterFor(requireAuth(req.auth), req.data));
+
+/** Enter `uid` as captain. Also used when a partner accepts an invite to a free event. */
+export async function enterFor(uid: string, { tournamentId, partnerId, teamId, teamName }: EntryRequest) {
   const user = await requireActive(uid);
-  const { tournamentId, partnerId, teamId, teamName } = req.data as {
-    tournamentId: string;
-    partnerId?: string;
-    teamId?: string;
-    teamName?: string;
-  };
 
   const tRef = db.doc(`tournaments/${tournamentId}`);
   const t = (await tRef.get()).data() as
@@ -444,7 +447,7 @@ export const enterTournament = onCall(async (req) => {
   // Reputation: committing to an event you entered.
   await maybeLockWhenFull(tournamentId); // free events fill right here (#2)
   return { entryId: entryRef.id, clientSecret, paymentMode };
-});
+}
 
 // ---------------------------------------------------------------------------
 // confirmEntryPayment — the client calls this after Stripe Elements succeeds.

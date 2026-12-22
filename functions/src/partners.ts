@@ -1,0 +1,113 @@
+/**
+ * Bring a friend to a 2v2. The captain sends a link; the friend can open it
+ * with no account, sees who invited them, signs up, and taps once to accept.
+ *
+ * An invite never holds a spot: a seat kept for someone who may not show up is
+ * a seat a real team can't use. A free event enters the team the moment the
+ * friend accepts. A paid one comes back to the captain, whose card it is.
+ */
+import { onCall, HttpsError } from 'firebase-functions/v2/https';
+import { db, FieldValue, requireAuth, requireActive } from './shared';
+import { enterFor } from './tournaments';
+import { notify } from './lib/notify';
+
+interface Invite {
+  tournamentId: string;
+  captainId: string;
+  captainName: string;
+  teamName: string | null;
+  partnerId: string | null;
+  partnerName: string | null;
+  status: 'open' | 'accepted';
+}
+
+async function openTeamEvent(tournamentId: string) {
+  const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as
+    | { name: string; status: string; formatId: string; entryFeeCents: number; entryIds: string[]; maxEntries: number }
+    | undefined;
+  if (!t) throw new HttpsError('not-found', 'Tournament not found.');
+  if (t.status !== 'open') throw new HttpsError('failed-precondition', 'Registration is closed.');
+  if (t.entryIds.length >= t.maxEntries) throw new HttpsError('failed-precondition', 'The field filled up.');
+  const f = (await db.doc(`formats/${t.formatId}`).get()).data() as { teamSize: number } | undefined;
+  if ((f?.teamSize ?? 1) < 2) throw new HttpsError('failed-precondition', 'This event is for single players.');
+  return t;
+}
+
+export const createPartnerInvite = onCall<{ tournamentId: string; teamName?: string }>(async (req) => {
+  const uid = requireAuth(req.auth);
+  const user = await requireActive(uid);
+  const { tournamentId } = req.data;
+  await openTeamEvent(tournamentId);
+  const teamName = req.data.teamName?.trim().slice(0, 40) || null;
+
+  // One live link per captain per event, so sharing twice sends the same link.
+  const mine = await db
+    .collection('partnerInvites')
+    .where('captainId', '==', uid)
+    .where('tournamentId', '==', tournamentId)
+    .get();
+  const live = mine.docs.find((d) => (d.data() as Invite).status === 'open');
+  if (live) {
+    if (teamName) await live.ref.update({ teamName });
+    return { inviteId: live.id };
+  }
+  const ref = await db.collection('partnerInvites').add({
+    tournamentId,
+    captainId: uid,
+    captainName: user.displayName,
+    teamName,
+    partnerId: null,
+    partnerName: null,
+    status: 'open',
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  return { inviteId: ref.id };
+});
+
+export const acceptPartnerInvite = onCall<{ inviteId: string }>(async (req) => {
+  const uid = requireAuth(req.auth);
+  const user = await requireActive(uid);
+  const ref = db.doc(`partnerInvites/${req.data.inviteId}`);
+  const inv = (await ref.get()).data() as Invite | undefined;
+  if (!inv) throw new HttpsError('not-found', 'This invite link is no longer valid.');
+  if (inv.captainId === uid) throw new HttpsError('failed-precondition', 'This is your own invite. Send it to your partner.');
+  const t = await openTeamEvent(inv.tournamentId);
+  const [x, y] = await Promise.all([
+    db.doc(`blocks/${uid}_${inv.captainId}`).get(),
+    db.doc(`blocks/${inv.captainId}_${uid}`).get(),
+  ]);
+  if (x.exists || y.exists) throw new HttpsError('permission-denied', 'You can’t join this team.');
+
+  // First person to accept is the partner, even if two tap at once.
+  await db.runTransaction(async (tx) => {
+    const cur = (await tx.get(ref)).data() as Invite;
+    if (cur.status !== 'open') {
+      throw new HttpsError('failed-precondition', cur.partnerId === uid ? 'You already accepted.' : 'Someone else already took this spot.');
+    }
+    tx.update(ref, { status: 'accepted', partnerId: uid, partnerName: user.displayName });
+  });
+
+  const free = t.entryFeeCents === 0;
+  if (free) {
+    try {
+      await enterFor(inv.captainId, {
+        tournamentId: inv.tournamentId,
+        partnerId: uid,
+        teamName: inv.teamName ?? undefined,
+      });
+    } catch (e) {
+      await ref.update({ status: 'open', partnerId: null, partnerName: null });
+      throw e;
+    }
+  }
+  await notify({
+    userId: inv.captainId,
+    title: `${user.displayName} is your partner`,
+    body: free
+      ? `Your team is entered in ${t.name}.`
+      : `Finish entering ${t.name} to lock in your spot. It isn't held until you do.`,
+    deadlineCritical: !free,
+    link: `/tournaments/${inv.tournamentId}`,
+  });
+  return { entered: free };
+});

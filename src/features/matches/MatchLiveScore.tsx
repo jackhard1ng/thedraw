@@ -11,6 +11,7 @@ import { Button, Card, Num } from '@/components/ui';
 import { useFormat, useTournament, type EntryWithId } from '@/features/tournaments/useTournaments';
 import { claimScorekeeper, saveMatchHole, finalizeMatchScores } from '@/lib/callable';
 import { netMatchState } from '@/lib/matchplay';
+import { bothAgreed, matchHandicaps, rulesOf } from '@/lib/matchRules';
 import type { Course, Match } from '@/types/models';
 
 type MatchWithId = Match & { id: string };
@@ -38,24 +39,25 @@ export function MatchLiveScore({
   }, [format]);
   const totalHoles = format?.holes ?? course?.holePars?.length ?? 18;
 
-  const chByEntry = useMemo(() => {
-    const out: Record<string, number> = {};
-    for (const e of entries) out[e.id] = scratch ? 0 : Math.round(e.combinedIndex ?? 0);
-    return out;
-  }, [entries, scratch]);
+  const strokes = rulesOf(match).strokes;
+  const chByEntry = useMemo(
+    () => matchHandicaps(entries, format?.handicapAllowance as { type?: string } | null, strokes),
+    [entries, format, strokes],
+  );
 
   const holes = (match.result?.holes as { hole: number; scores: Record<string, number> }[] | null) ?? [];
   const state = netMatchState(
     holes,
     match.entryIds,
     chByEntry,
-    scratch ? null : course?.holeHandicapOrder ?? null,
+    scratch || strokes === 'none' ? null : course?.holeHandicapOrder ?? null,
     totalHoles,
   );
 
   // After an all-square round, sudden-death extra holes open up.
   const maxHole = state.allSquareAfterRegulation || state.thru > totalHoles ? Math.min(totalHoles + 9, 27) : totalHoles;
   const isKeeper = match.scorekeeperUid === uid;
+  const agreed = bothAgreed(match);
   const inMatch = entries.some((e) => uid && e.userIds.includes(uid));
 
   const [hole, setHole] = useState(1);
@@ -131,7 +133,12 @@ export function MatchLiveScore({
         </span>
       </div>
 
-      {isKeeper && (
+      {isKeeper && !agreed && (
+        <p className="mt-3 border-t border-rule pt-3 text-sm text-ink-soft">
+          Scoring opens once both sides agree on the match rules.
+        </p>
+      )}
+      {isKeeper && agreed && (
         <div className="mt-4 border-t border-rule pt-3">
           <div className="mb-2 flex items-center justify-between">
             <span className="font-display text-sm text-ink-soft">Enter hole</span>

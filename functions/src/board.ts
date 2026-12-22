@@ -186,6 +186,14 @@ export const deleteAccount = onCall<Record<string, never>>(async (req) => {
   // Ledger rows are RETAINED (tax/1099) but anonymized in place (§5).
   ledgerFrom.forEach((d) => batch.update(d.ref, { fromUserId: null, note: 'anonymized' }));
   ledgerTo.forEach((d) => batch.update(d.ref, { toUserId: null, note: 'anonymized' }));
+  const [fbBy, fbAbout, invites] = await Promise.all([
+    db.collection('playerFeedback').where('byUserId', '==', uid).get(),
+    db.collection('playerFeedback').where('aboutUserId', '==', uid).get(),
+    db.collection('partnerInvites').where('captainId', '==', uid).get(),
+  ]);
+  [...fbBy.docs, ...fbAbout.docs, ...invites.docs].forEach((d) => batch.delete(d.ref));
+  batch.delete(db.doc(`playerTrust/${uid}`));
+  batch.delete(db.doc(`handicapFlags/${uid}`));
   batch.delete(db.doc(`users/${uid}/private/data`)); // PII goes with the account
   batch.delete(db.doc(`users/${uid}`));
   await batch.commit();

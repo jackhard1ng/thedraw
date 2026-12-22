@@ -17,6 +17,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, Timestamp, requireAuth, requireActive } from './shared';
 import { notify } from './lib/notify';
 import { netMatchState } from './engine/scoring';
+import { bothAgreed, matchHandicaps, type MatchRules } from './matchrules';
 
 const RESULT_CONFIRM_HOURS = 48;
 
@@ -184,11 +185,12 @@ export const saveMatchHole = onCall<{ matchId: string; hole: number; scores: Rec
   await requireActive(uid);
   const ref = db.doc(`matches/${req.data.matchId}`);
   const m = (await ref.get()).data() as
-    | { entryIds: [string, string]; scorekeeperUid?: string | null; status: string; result: { holes?: unknown } }
+    | { entryIds: [string, string]; scorekeeperUid?: string | null; status: string; result: { holes?: unknown }; rules?: MatchRules }
     | undefined;
   if (!m) throw new HttpsError('not-found', 'Match not found.');
   if (m.scorekeeperUid !== uid) throw new HttpsError('permission-denied', 'Only the match scorekeeper can enter scores.');
   if (m.status !== 'scheduled') throw new HttpsError('failed-precondition', 'Scores open once the tee time is set, until the result is in.');
+  if (!bothAgreed(m)) throw new HttpsError('failed-precondition', 'Both sides need to agree on the match rules before scoring starts.');
   const hole = req.data.hole;
   // Up to 9 extra holes for a sudden-death playoff after an all-square round.
   if (!Number.isInteger(hole) || hole < 1 || hole > 27) throw new HttpsError('invalid-argument', 'Invalid hole.');
@@ -222,6 +224,7 @@ export const finalizeMatchScores = onCall<{ matchId: string }>(async (req) => {
         status: string;
         result: { holes?: { hole: number; scores: Record<string, number> }[] };
         scheduling: { placeId: string | null };
+        rules?: MatchRules;
       }
     | undefined;
   if (!m) throw new HttpsError('not-found', 'Match not found.');
@@ -235,14 +238,16 @@ export const finalizeMatchScores = onCall<{ matchId: string }>(async (req) => {
     ? ((await db.doc(`formats/${t.formatId}`).get()).data() as { holes?: number; handicapAllowance: unknown } | undefined)
     : undefined;
   const totalHoles = fmt?.holes ?? 18;
-  const chByEntry: Record<string, number> = {};
-  for (const eid of m.entryIds) {
-    const e = (await db.doc(`entries/${eid}`).get()).data() as { combinedIndex: number } | undefined;
-    chByEntry[eid] = Math.round(e?.combinedIndex ?? 0);
-  }
-  const ha = fmt?.handicapAllowance as { type?: string } | null | undefined;
-  const scratch = !!ha && typeof ha === 'object' && ha.type === 'none';
-  if (scratch) for (const k of Object.keys(chByEntry)) chByEntry[k] = 0;
+  const sides = await Promise.all(
+    m.entryIds.map(async (id) => {
+      const e = (await db.doc(`entries/${id}`).get()).data() as { combinedIndex: number; indexes?: number[] } | undefined;
+      return { id, combinedIndex: e?.combinedIndex ?? 0, indexes: e?.indexes };
+    }),
+  );
+  const strokes = m.rules?.strokes ?? 'full';
+  const ha = fmt?.handicapAllowance as { type?: string; low?: number; high?: number } | null | undefined;
+  const chByEntry = matchHandicaps(sides, ha, strokes);
+  const scratch = ha?.type === 'none' || strokes === 'none';
   let holeHandicapOrder: number[] | null = null;
   if (m.scheduling?.placeId && !scratch) {
     const course = (await db.doc(`courses/${m.scheduling.placeId}`).get()).data() as

@@ -5,6 +5,7 @@
  * clients never write those documents (§3). This file is the full callable
  * surface across all phases — the authoritative contract the UI builds against.
  */
+import type { MatchRuleChoices } from '@/types/models';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '@/lib/firebase';
 import type {
@@ -382,3 +383,39 @@ export interface Winnings {
   }[];
 }
 export const myWinnings = httpsCallable<Record<string, never>, Winnings>(functions, 'myWinnings');
+
+// ---- Bring a friend to a 2v2 ----
+export const createPartnerInvite = httpsCallable<{ tournamentId: string; teamName?: string }, { inviteId: string }>(
+  functions,
+  'createPartnerInvite',
+);
+export const acceptPartnerInvite = httpsCallable<{ inviteId: string }, { entered: boolean }>(
+  functions,
+  'acceptPartnerInvite',
+);
+
+// ---- Match rules both sides agree to ----
+export const proposeMatchRules = httpsCallable<{ matchId: string } & MatchRuleChoices, { ok: boolean }>(
+  functions,
+  'proposeMatchRules',
+);
+export const agreeMatchRules = httpsCallable<{ matchId: string; version: number }, { ok: boolean }>(
+  functions,
+  'agreeMatchRules',
+);
+
+// ---- Private fair-play answers ----
+export const ratePlayer = httpsCallable<
+  { scope: 'match' | 'post'; id: string; aboutId: string; fit: 'better' | 'right' | 'worse'; again: boolean },
+  { ok: boolean }
+>(functions, 'ratePlayer');
+
+// ---- Splitting a prepaid tee time (a shared tab, never a payment) ----
+export const setTeeCost = httpsCallable<
+  { scope: 'match' | 'post'; id: string; perPlayerCents: number; payTo: string },
+  { ok: boolean }
+>(functions, 'setTeeCost');
+export const markTeeShare = httpsCallable<
+  { scope: 'match' | 'post'; id: string; userId: string; share: 'agreed' | 'paid' | 'settled' },
+  { ok: boolean }
+>(functions, 'markTeeShare');

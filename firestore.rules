@@ -197,6 +197,29 @@ service cloud.firestore {
     // Spectating: a client reads its own follow doc to know follow-state; the
     // write goes through a Cloud Function. Public match/results reads use the
     // tournaments/matches/entries reads above.
+    // A partner invite is opened from a shared link, before the friend has an
+    // account. The id is the secret; it holds names, never contact details.
+    match /partnerInvites/{id} {
+      allow get: if true;
+      allow list: if isSignedIn() && resource.data.captainId == request.auth.uid;
+      allow write: if false;
+    }
+
+    // Fair-play answers are private to whoever wrote them. Everyone else, the
+    // organizer included, only ever sees totals.
+    match /playerFeedback/{id} {
+      allow get: if isSignedIn() && (resource == null || resource.data.byUserId == request.auth.uid);
+      allow list, write: if false;
+    }
+    match /playerTrust/{userId}   { allow read: if isSignedIn(); allow write: if false; }
+    match /handicapFlags/{userId} { allow read: if isOrganizerOf(resource.data.marketId); allow write: if false; }
+
+    // Who owes whom for a tee time: only the people on it.
+    match /teeCosts/{id} {
+      allow get: if isSignedIn() && (resource == null || request.auth.uid in resource.data.memberIds);
+      allow list, write: if false;
+    }
+
     match /follows/{id} {
       allow read: if isSignedIn();
       allow write: if false;

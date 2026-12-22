@@ -8,6 +8,9 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { rememberPage } from '@/lib/returnTo';
+import { TeeCost } from '@/features/payments/TeeCost';
+import { RatePlayers } from '@/features/moderation/RatePlayers';
+import { useUsers } from '@/features/tournaments/useTournaments';
 import { useAuth } from '@/context/AuthContext';
 import { usePost } from './useRoundPosts';
 import { attestRound, confirmTeeTime, joinRound, leaveRound, rerunPost } from '@/lib/callable';
@@ -226,6 +229,18 @@ function Roster({ userIds, meId }: { userIds: string[]; meId: string | undefined
   );
 }
 
+function RateGroup({ postId, uid, userIds }: { postId: string; uid: string; userIds: string[] }) {
+  const users = useUsers(userIds);
+  return (
+    <RatePlayers
+      scope="post"
+      id={postId}
+      uid={uid}
+      others={userIds.filter((u) => u !== uid).map((u) => ({ id: u, name: users[u]?.displayName ?? 'this player' }))}
+    />
+  );
+}
+
 export function PostDetailPage() {
   const { postId } = useParams();
   const { fbUser } = useAuth();
@@ -392,6 +407,14 @@ export function PostDetailPage() {
             </p>
           )}
         </div>
+      )}
+
+      {uid && (isJoined || isOwner) && post.slotsFilled > 0 && post.status !== 'cancelled' && (
+        <TeeCost scope="post" id={post.id} uid={uid} />
+      )}
+
+      {uid && (isJoined || isOwner) && post.status === 'completed' && (
+        <RateGroup postId={post.id} uid={uid} userIds={[post.createdBy, ...post.joinedUserIds]} />
       )}
 
       {uid && post.status === 'completed' && (

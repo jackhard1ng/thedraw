@@ -70,6 +70,40 @@ function usePendingRequests(marketId: string): (EventRequestDoc & { id: string }
   return rows;
 }
 
+/** Players several different opponents say played better than their handicap. */
+function HandicapChecks({ marketId }: { marketId: string }) {
+  const [rows, setRows] = useState<{ id: string; displayName: string; answers: number; better: number }[]>([]);
+  useEffect(
+    () =>
+      onSnapshot(
+        query(collection(db, 'handicapFlags'), where('marketId', '==', marketId)),
+        (s) => setRows(s.docs.map((d) => ({ id: d.id, ...(d.data() as { displayName: string; answers: number; better: number }) }))),
+        () => setRows([]),
+      ),
+    [marketId],
+  );
+  if (rows.length === 0) return null;
+  return (
+    <div className="mb-6">
+      <SectionHeader>Handicaps to check</SectionHeader>
+      <p className="mb-2 text-sm text-ink-soft">
+        At least half of the people they've played say they did better than their handicap. It isn't proof. Look at their
+        results, talk to them, and set a Tour Index under Verify if it's off.
+      </p>
+      <div className="divide-y divide-rule">
+        {rows.map((r) => (
+          <Link key={r.id} to={`/players/${r.id}`} className="flex justify-between py-2 text-sm">
+            <span className="text-ink">{r.displayName}</span>
+            <span className="text-ink-soft">
+              <Num>{r.better}</Num> of <Num>{r.answers}</Num> players
+            </span>
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export function OrganizerConsole() {
   const { profile } = useAuth();
   const marketId = profile?.marketId ?? 'kc';
@@ -138,6 +172,8 @@ export function OrganizerConsole() {
         <QueueTile label="Requests" n={requests?.length ?? null} to="/organizer/requests" tone="neutral" />
         <QueueTile label="Disputes" n={disputed?.length ?? null} to="/organizer/verify" tone="tournament" />
       </div>
+
+      <HandicapChecks marketId={marketId} />
 
       <SectionHeader>Tournaments</SectionHeader>
       {tournaments === null ? (

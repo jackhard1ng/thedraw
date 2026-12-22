@@ -515,11 +515,23 @@ async function main() {
   await call(fns.submitAvailability, 'p2', { matchId: `${lm}_r1_m0`, dates: [lmday, lmday + 86400000, lmday + 2 * 86400000] });
   await call(fns.setAgreedTime, 'p1', { matchId: `${lm}_r1_m0`, agreedTime: lmday, placeId: null, bookedBy: 'p1' });
   check('a player is the default match scorekeeper', ['p1', 'p2'].includes((await db.doc(`matches/${lm}_r1_m0`).get()).data().scorekeeperUid));
+  // Match rules come first: one side alone can't open the scoring.
+  const lmId = `${lm}_r1_m0`;
+  const refused = async (p) => { try { await p; return false; } catch { return true; } };
+  check('no scoring before the rules are agreed', await refused(call(fns.saveMatchHole, 'p1', { matchId: lmId, hole: 1, scores: { [lme1]: 4, [lme2]: 6 } })));
+  await call(fns.agreeMatchRules, 'p1', { matchId: lmId, version: 0 });
+  check('one side agreeing is not enough', await refused(call(fns.saveMatchHole, 'p1', { matchId: lmId, hole: 1, scores: { [lme1]: 4, [lme2]: 6 } })));
+  await call(fns.proposeMatchRules, 'p2', { matchId: lmId, strokes: 'none', gimmes: 'leather', lie: 'down', tees: 'White' });
+  check('a changed rule needs the other side again', await refused(call(fns.saveMatchHole, 'p1', { matchId: lmId, hole: 1, scores: { [lme1]: 4, [lme2]: 6 } })));
+  check('agreeing to an out of date version is refused', await refused(call(fns.agreeMatchRules, 'p1', { matchId: lmId, version: 0 })));
+  check('an outsider cannot agree', await refused(call(fns.agreeMatchRules, 'p3', { matchId: lmId, version: 1 })));
+  await call(fns.agreeMatchRules, 'p1', { matchId: lmId, version: 1 });
   // p1 (seed 1 = entryIds[0]) wins each of 5 holes; closes out 5&4 over 9.
   for (let h = 1; h <= 5; h++) {
     await call(fns.saveMatchHole, 'p1', { matchId: `${lm}_r1_m0`, hole: h, scores: { [lme1]: 4, [lme2]: 6 } });
   }
   const liveMatch = (await db.doc(`matches/${lm}_r1_m0`).get()).data();
+  check('the rules lock at the first score', await refused(call(fns.proposeMatchRules, 'p2', { matchId: lmId, strokes: 'full', gimmes: 'none', lie: 'down', tees: '' })));
   check('match holes land live (5 entered)', Array.isArray(liveMatch.result.holes) && liveMatch.result.holes.length === 5);
   const finRes = await call(fns.finalizeMatchScores, 'p1', { matchId: `${lm}_r1_m0` });
   const afterFin = (await db.doc(`matches/${lm}_r1_m0`).get()).data();
@@ -692,6 +704,8 @@ async function main() {
   const sdM = `${sdT}_r1_m0`;
   await ensureScheduled(sdM, ['mkA', 'mkB']);
   const sdKeeper = (await db.doc(`matches/${sdM}`).get()).data().scorekeeperUid;
+  await call(fns.agreeMatchRules, 'mkA', { matchId: sdM, version: 0 });
+  await call(fns.agreeMatchRules, 'mkB', { matchId: sdM, version: 0 });
   for (let h = 1; h <= 9; h++) await call(fns.saveMatchHole, sdKeeper, { matchId: sdM, hole: h, scores: { [sdA]: 4, [sdB]: 4 } });
   await call(fns.saveMatchHole, sdKeeper, { matchId: sdM, hole: 10, scores: { [sdA]: 4, [sdB]: 5 } });
   await call(fns.finalizeMatchScores, sdKeeper, { matchId: sdM });
@@ -1171,6 +1185,70 @@ async function main() {
   check('full data promotes to supported', promo.promoted === true);
   const promoted = (await db.doc('courses/promoteMe').get()).data();
   check('tier is supported with 2 tee sets', promoted.tier === 'supported' && promoted.teeSets.length === 2);
+
+  // ================= FLOW Z: 2v2 with a friend, ratings, split tee times ====
+  console.log('\nFLOW Z: partner invites, private ratings, tee time costs');
+  await db.doc('formats/twoVTwoMatch').set({
+    id: 'twoVTwoMatch', name: '2v2 Scramble Match', teamSize: 2, scoring: 'matchPlay',
+    handicapAllowance: { type: 'scramble2', low: 0.35, high: 0.15 }, advancement: 'bracket', holes: 18,
+    flightBy: 'combinedIndex', requiresWitness: true, eligibleForMoney: true,
+  });
+  await db.doc('eventTemplates/freeTwoVTwo').set({
+    marketId: 'kc', name: '2v2 Match (free)', formatId: 'twoVTwoMatch', fieldSize: 2,
+    entryFeeMinCents: 0, entryFeeMaxCents: 0, allowedPayoutShapes: ['winnerTakeAll'],
+    adminFeePercent: 0, requiresGhinAboveCents: 999999, active: true,
+  });
+  await makeUser('z1', 'Cap, A.', 10); await makeUser('z2', 'Friend, B.', 20);
+  await makeUser('z3', 'Cap, C.', 0); await makeUser('z4', 'Friend, D.', 10);
+  await makeUser('z5', 'Late, E.', 9);
+  const zt = (await call(fns.createInstantEvent, 'z1', {
+    templateId: 'freeTwoVTwo', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
+  })).tournamentId;
+  const inv1 = (await call(fns.createPartnerInvite, 'z1', { tournamentId: zt })).inviteId;
+  check('sharing twice gives the same link', (await call(fns.createPartnerInvite, 'z1', { tournamentId: zt })).inviteId === inv1);
+  check('an invite holds no spot', (await db.doc(`tournaments/${zt}`).get()).data().entryIds.length === 0);
+  check('you cannot accept your own invite', await refused(call(fns.acceptPartnerInvite, 'z1', { inviteId: inv1 })));
+  const zAcc = await call(fns.acceptPartnerInvite, 'z2', { inviteId: inv1 });
+  check('accepting a free 2v2 enters the team', zAcc.entered && (await db.doc(`tournaments/${zt}`).get()).data().entryIds.length === 1);
+  check('a used invite cannot be used again', await refused(call(fns.acceptPartnerInvite, 'z5', { inviteId: inv1 })));
+  const inv2 = (await call(fns.createPartnerInvite, 'z3', { tournamentId: zt })).inviteId;
+  await call(fns.acceptPartnerInvite, 'z4', { inviteId: inv2 });
+  const zM = `${zt}_r1_m0`;
+  const zm = (await db.doc(`matches/${zM}`).get()).data();
+  check('two teams make one scheduled match', zm?.status === 'scheduled' && zm.entryIds.length === 2, zm?.status);
+  const { matchHandicaps } = require(path + '/lib/matchrules.js');
+  const zh = matchHandicaps([{ id: 'a', combinedIndex: 30, indexes: [10, 20] }, { id: 'b', combinedIndex: 10, indexes: [0, 10] }], { type: 'scramble2', low: 0.35, high: 0.15 }, 'full');
+  check('scramble teams get 35/15 strokes, not the sum', zh.a === 5 && zh.b === 0, zh);
+
+  // Tee time costs
+  const cost = { scope: 'match', id: zM };
+  check('an outsider cannot post a cost', await refused(call(fns.setTeeCost, 'z5', { ...cost, perPlayerCents: 5000, payTo: 'x' })));
+  await call(fns.setTeeCost, 'z1', { ...cost, perPlayerCents: 5000, payTo: 'Venmo @cap' });
+  await call(fns.markTeeShare, 'z2', { ...cost, userId: 'z2', share: 'agreed' });
+  check('nobody else can answer for you', await refused(call(fns.markTeeShare, 'z2', { ...cost, userId: 'z3', share: 'agreed' })));
+  check('only the payer can mark it received', await refused(call(fns.markTeeShare, 'z2', { ...cost, userId: 'z2', share: 'settled' })));
+  check('a second person cannot take over the tab', await refused(call(fns.setTeeCost, 'z3', { ...cost, perPlayerCents: 100, payTo: 'x' })));
+  await call(fns.markTeeShare, 'z1', { ...cost, userId: 'z2', share: 'settled' });
+  await call(fns.markTeeShare, 'z3', { ...cost, userId: 'z3', share: 'agreed' });
+  await call(fns.setTeeCost, 'z1', { ...cost, perPlayerCents: 6000, payTo: 'Venmo @cap' });
+  const zTab = (await db.doc(`teeCosts/match_${zM}`).get()).data().shares;
+  check('a new price asks again, but settled stays settled', zTab.z2 === 'settled' && zTab.z3 === 'asked', zTab);
+
+  // Ratings
+  check('no rating before the match is final', await refused(call(fns.ratePlayer, 'z1', { scope: 'match', id: zM, aboutId: 'z3', fit: 'better', again: true })));
+  const rated = async (by, n, fit) => {
+    await db.doc(`roundPosts/zp${n}`).set({ marketId: 'kc', createdBy: by, joinedUserIds: ['z3'], status: 'completed' });
+    await call(fns.ratePlayer, by, { scope: 'post', id: `zp${n}`, aboutId: 'z3', fit, again: true });
+  };
+  await rated('z1', 1, 'better'); await rated('z1', 2, 'better'); await rated('z2', 3, 'better');
+  check('one player answering twice counts once (no flag at 2)', !(await db.doc('handicapFlags/z3').get()).exists);
+  await rated('z4', 4, 'right');
+  check('three players, most say better: organizer sees it', (await db.doc('handicapFlags/z3').get()).data()?.better === 2);
+  check('nothing public before five players', !(await db.doc('playerTrust/z3').get()).exists);
+  await rated('z5', 5, 'right'); await rated('p1', 6, 'right');
+  const zTrust = (await db.doc('playerTrust/z3').get()).data();
+  check('five players: public words, flag clears under half', zTrust?.playAgain === 'nearly everyone' && zTrust.handicapRight === null && !(await db.doc('handicapFlags/z3').get()).exists, zTrust);
+  check('you cannot rate yourself', await refused(call(fns.ratePlayer, 'z3', { scope: 'post', id: 'zp1', aboutId: 'z3', fit: 'right', again: true })));
 
   console.log(`\n========== ${pass} passed, ${fail} failed ==========`);
   process.exit(fail ? 1 : 0);

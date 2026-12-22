@@ -387,7 +387,20 @@ export type MatchStatus =
   | 'voidedWeather'
   | 'voided'; // organizer voided an unplayed single-match event — everyone refunded
 
+/** What the two sides are playing by. Standard rules when absent. */
+export interface MatchRuleChoices {
+  strokes: 'full' | 'half' | 'none';
+  gimmes: 'conceded' | 'leather' | 'none';
+  lie: 'down' | 'up';
+  tees: string;
+}
+export interface MatchRules extends MatchRuleChoices {
+  agreed: string[]; // entry ids that agreed to exactly this version
+  version: number;
+}
+
 export interface Match {
+  rules?: MatchRules;
   tournamentId: string;
   round: number;
   entryIds: [string, string];

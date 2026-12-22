@@ -79,6 +79,28 @@ function Reliability({ user, userId }: { user: User; userId: string }) {
   );
 }
 
+/** Totals from the people they've played, in words, and only ever good news. */
+function Trust({ userId }: { userId: string }) {
+  const [t, setT] = useState<{ handicapRight: string | null; playAgain: string | null } | null>(null);
+  useEffect(
+    () =>
+      onSnapshot(
+        doc(db, 'playerTrust', userId),
+        (s) => setT((s.data() as { handicapRight: string | null; playAgain: string | null } | undefined) ?? null),
+        () => setT(null),
+      ),
+    [userId],
+  );
+  if (!t || (!t.handicapRight && !t.playAgain)) return null;
+  const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+  return (
+    <div className="mt-3 space-y-1 text-sm text-ink">
+      {t.handicapRight && <p>{cap(t.handicapRight)} they've played say their handicap is about right.</p>}
+      {t.playAgain && <p>{cap(t.playAgain)} would play with them again.</p>}
+    </div>
+  );
+}
+
 function stakesLine(rs: PlayerResult[]): string | null {
   if (rs.length === 0) return null;
   const paid = rs.map((r) => r.perPlayerCents).filter((c) => c > 0).sort((a, b) => a - b);
@@ -328,6 +350,7 @@ export function PlayerProfilePage() {
       <div className="mt-6">
         <SectionHeader>Reliability</SectionHeader>
         <Reliability user={user} userId={uid} />
+        <Trust userId={uid} />
       </div>
 
       <div className="mt-6">

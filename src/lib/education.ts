@@ -47,6 +47,11 @@ export function preMatchCard(args: {
   teeSets?: { name: string; rating: number }[] | null;
   /** True for a format that is EXPLICITLY scratch (handicapAllowance type 'none'). */
   scratch?: boolean;
+  /** What each side plays off in this match (matchHandicaps). Defaults to the indexes. */
+  youHcp?: number;
+  oppHcp?: number;
+  /** Set when the two sides agreed to something other than full strokes. */
+  agreedStrokes?: 'half' | 'none' | null;
   /** 9 or 18 — strokes scale with the round (half the difference over 9). */
   holes?: number;
 }): PreMatchCard {
@@ -63,9 +68,11 @@ export function preMatchCard(args: {
   } = args;
   const roundHoles = args.holes === 9 ? 9 : 18;
 
-  const youGets = youIndex >= oppIndex;
-  const high = Math.max(youIndex, oppIndex);
-  const low = Math.min(youIndex, oppIndex);
+  const youHcp = args.youHcp ?? youIndex;
+  const oppHcp = args.oppHcp ?? oppIndex;
+  const youGets = youHcp >= oppHcp;
+  const high = Math.max(youHcp, oppHcp);
+  const low = Math.min(youHcp, oppHcp);
   // Same rule the live card and the server use: the full difference over 18,
   // half of it over 9, on the hardest holes being PLAYED.
   const { strokes, holes, perHoleBase } = scratch
@@ -77,6 +84,8 @@ export function preMatchCard(args: {
   const strokesLine =
     scratch
       ? 'Scratch format: no strokes, straight up by design.'
+      : args.agreedStrokes === 'none'
+      ? 'No strokes. You both agreed to play straight up.'
       : strokes === 0
       ? 'Scratch match: no strokes given.'
       : youGets
@@ -133,8 +142,7 @@ export function preMatchCard(args: {
       'Match play, quickly: hole by hole, not total score. Low score wins the ' +
       'hole, ties are halved. Pick up when you can’t win a hole. "3&2" = up ' +
       '3 with 2 to play, match over. All square after 18 → sudden death from #1. ' +
-      'Agree ground rules ON THE FIRST TEE (gimme range, lift-clean-place, ' +
-      'lateral drops) before you play, never after. You two are the committee.',
+      'Agree on the match rules below before you tee off.',
   };
 }
 

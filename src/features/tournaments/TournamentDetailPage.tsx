@@ -45,6 +45,7 @@ import {
   useUsers,
 } from './useTournaments';
 import { PayoutGrid } from './PayoutGrid';
+import { AcceptInvite, InviteFriend, useMyInvite } from './PartnerInvite';
 import { RegistrationForm, type RegistrationValue } from './RegistrationForm';
 import { ChatThread } from '@/features/chat/ChatThread';
 
@@ -164,6 +165,8 @@ export function TournamentDetailPage() {
       .catch(() => setCourseName(null));
   }, [tournament?.placeId]);
 
+  const myInvite = useMyInvite(fbUser?.uid, id);
+  const inviteId = params.get('invite');
   const [reg, setReg] = useState<RegistrationValue>({ partnerId: '', teamName: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -322,6 +325,8 @@ export function TournamentDetailPage() {
       <button onClick={() => nav('/tournaments')} className="btn-quiet mb-4 px-0">
         ← Tournaments
       </button>
+
+      {inviteId && <div className="mb-6"><AcceptInvite inviteId={inviteId} eventName={tournament.name} /></div>}
 
       <div className="flex items-start justify-between gap-3">
         <div>
@@ -836,7 +841,22 @@ export function TournamentDetailPage() {
           )}
 
           {teamSize > 1 && (
-            <RegistrationForm teamSize={teamSize} value={reg} onChange={setReg} />
+            <RegistrationForm
+              teamSize={teamSize}
+              value={reg}
+              onChange={setReg}
+              acceptedPartner={
+                myInvite?.partnerId ? { id: myInvite.partnerId, name: myInvite.partnerName ?? 'Your friend' } : null
+              }
+            >
+              <InviteFriend
+                tournamentId={tournament.id}
+                eventName={tournament.name}
+                teamName={reg.teamName}
+                free={free}
+                invite={myInvite}
+              />
+            </RegistrationForm>
           )}
 
           <Button
