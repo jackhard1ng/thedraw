@@ -146,7 +146,7 @@ export function TeeCost({ scope, id, uid }: { scope: 'match' | 'post'; id: strin
           )}
           {mine === 'asked' && (
             <Button className="mt-3 w-full" disabled={busy} onClick={() => run(() => markTeeShare({ scope, id, userId: uid, share: 'agreed' }))}>
-              I'm good for <Num className="ml-1">{formatCents(tab.perPlayerCents)}</Num>
+              I'm good for{' '}<Num>{formatCents(tab.perPlayerCents)}</Num>
             </Button>
           )}
           {mine === 'agreed' && (

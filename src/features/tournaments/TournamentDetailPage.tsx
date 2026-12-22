@@ -89,7 +89,7 @@ function FormatExplainer({
         {format.advancement === 'bracket' ? (
           <>single-elimination <Term word="bracket" def={GLOSSARY['match play']} /></>
         ) : (
-          format.advancement
+          { singleRound: 'one round', cumulative: 'several rounds', roundRobin: 'round robin' }[format.advancement as string] ?? ''
         )}
       </p>
       <p>{SCORING_BLURB[format.scoring]}</p>
@@ -409,7 +409,7 @@ export function TournamentDetailPage() {
         />
       )}
 
-      {tournament.description && (
+      {tournament.description && !tournament.description.startsWith('Instant event') && (
         <p className="mt-3 whitespace-pre-wrap text-ink-soft">
           {tournament.description}
         </p>
@@ -519,11 +519,7 @@ export function TournamentDetailPage() {
         <SectionHeader
           right={
             <span className="text-xs text-ink-faint">
-              {tournament.prizeType === 'cashPurse'
-                ? 'Cash purse'
-                : free
-                  ? 'Prize put up by organizer'
-                  : 'Added prizes'}
+              {hosted || hasAddedPrize ? 'Put up by the host' : free ? '' : 'From entry fees'}
             </span>
           }
         >

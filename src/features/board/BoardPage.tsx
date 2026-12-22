@@ -88,7 +88,7 @@ export function BoardPage() {
         )}
       </div>
 
-      <FeaturedEvent />
+      {view === 'list' && <FeaturedEvent />}
 
       {/* Your own upcoming rounds — a drawn group is created FULL, and the
           board's default filter hides full posts, so without this section your
@@ -211,16 +211,19 @@ export function BoardPage() {
       )}
 
       {/* Floats ABOVE the bottom nav (nav is ~49px + safe-area at z-30) —
-          the primary day-one action must never be half-covered by chrome. */}
-      <Link
-        to="/post/new"
-        className="fixed inset-x-0 z-40 mx-auto block w-fit"
-        style={{ bottom: 'calc(4.5rem + env(safe-area-inset-bottom))' }}
-      >
-        <Button variant="primary" className="shadow-lg">
-          + Post a round
-        </Button>
-      </Link>
+          the primary day-one action must never be half-covered by chrome.
+          Not over the map, where it would sit on top of pins. */}
+      {view === 'list' && (
+        <Link
+          to="/post/new"
+          className="fixed inset-x-0 z-40 mx-auto block w-fit"
+          style={{ bottom: 'calc(4.5rem + env(safe-area-inset-bottom))' }}
+        >
+          <Button variant="primary" className="shadow-lg">
+            + Post a round
+          </Button>
+        </Link>
+      )}
     </div>
   );
 }

@@ -185,7 +185,7 @@ export const createInstantEvent = onCall<{
     createdBy: uid, // creator MAY compete — the platform takes the fee, not them
     createdFromTemplateId: templateId,
     name: req.data.name?.slice(0, 80) || tpl.name,
-    description: `Instant event · ${tpl.name}`,
+    description: '',
     entryFeeCents,
     adminFeePercent: tpl.adminFeePercent, // the 10% tier
     payoutTable, // FROZEN at creation

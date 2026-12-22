@@ -87,7 +87,7 @@ export function preMatchCard(args: {
       : args.agreedStrokes === 'none'
       ? 'No strokes. You both agreed to play straight up.'
       : strokes === 0
-      ? 'Scratch match: no strokes given.'
+      ? 'It comes out even, so nobody gets strokes.'
       : youGets
         ? `You get ${strokes} stroke${strokes === 1 ? '' : 's'}.`
         : `${oppName} gets ${strokes} stroke${strokes === 1 ? '' : 's'}.`;
@@ -134,14 +134,14 @@ export function preMatchCard(args: {
 
   return {
     heading: `${roundLabel(entriesRemaining)} · ${youName} vs. ${oppName}`,
-    indexes: `You: ${youIndex.toFixed(1)}   ${oppName}: ${oppIndex.toFixed(1)}`,
+    indexes: `You: ${youIndex.toFixed(1)}, ${oppName}: ${oppIndex.toFixed(1)}`,
     strokes: strokesLine,
     strokeHoles,
     teeAlternative,
     primer:
       'Match play, quickly: hole by hole, not total score. Low score wins the ' +
-      'hole, ties are halved. Pick up when you can’t win a hole. "3&2" = up ' +
-      '3 with 2 to play, match over. All square after 18 → sudden death from #1. ' +
+      'hole, ties are halved. Pick up when you can’t win a hole. "3&2" means ' +
+      '3 up with 2 to play, so it ends there. Tied after 18 means sudden death from the 1st. ' +
       'Agree on the match rules below before you tee off.',
   };
 }
@@ -180,8 +180,11 @@ export function strokesRule(format: {
   if (a && a.type === 'none') {
     return 'Scratch: no strokes for anyone, by design. Straight up.';
   }
+  if (format.scoring === 'matchPlay' && a?.type === 'scramble2') {
+    return `Each team plays off ${Math.round((a.low ?? 0.35) * 100)}% of its lower index plus ${Math.round((a.high ?? 0.15) * 100)}% of its higher one. The team with the bigger number gets the difference, on the hardest holes on the card.`;
+  }
   if (format.scoring === 'matchPlay') {
-    return 'Strokes: the difference between your two indexes (half of it over 9 holes), taken on the hardest holes on the card. Equal indexes = scratch match, no strokes.';
+    return 'The difference between your two indexes (half of it over 9 holes), taken on the hardest holes on the card. If your indexes are equal, nobody gets strokes.';
   }
   if (!a) {
     return 'No strokes. Everyone plays straight up. Your gross score is your score.';
