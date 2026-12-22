@@ -1328,6 +1328,13 @@ async function main() {
   check('no match from $20 to $200 costs us more than its fee', stakes.every((s) => matchNet(s, 1) > 0 && matchNet(s, 2) > 0));
   check('a whole-dollar pot pays whole-dollar prizes', splitPurse(3400, [70, 30]).join() === '2400,1000', splitPurse(3400, [70, 30]));
 
+  // ---- League chat alerts everyone else in the league ----
+  await db.doc('tourSeries/chatLeague').set({ marketId: 'kc', name: 'Chat League', status: 'active' });
+  await db.doc('threads/chatLeague').set({ memberIds: ['p1', 'p2', 'p3'] });
+  await fns.onChatMessage.run({ params: { threadId: 'chatLeague', messageId: 'm1' }, data: { data: () => ({ authorId: 'p1', authorName: 'P One', text: 'Who is in Tuesday?' }) } });
+  const lgNotes = (await db.collection('notifications').where('threadId', '==', 'chatLeague').get()).docs.map((d) => d.data());
+  check('league chat alerts the others and links to the league', lgNotes.map((n) => n.userId).sort().join() === 'p2,p3' && lgNotes.every((n) => n.link === '/tour'), lgNotes);
+
   // ---- What the card is actually charged, with a stand-in for Stripe ----
   const stripeLib = require(path + '/lib/lib/stripe.js');
   const asked = { held: [], charged: [], refunded: [] };

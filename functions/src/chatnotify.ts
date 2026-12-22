@@ -9,6 +9,7 @@
  *   roundPosts/{id}  — post + draw-group chat (creator + joined)
  *   matches/{id}     — match chat (both captains)
  *   tournaments/{id} — field chat (all entered captains)
+ *   tourSeries/{id}  — league chat (everyone who has entered a week)
  */
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { db, Timestamp } from './shared';
@@ -42,6 +43,10 @@ async function threadParticipants(threadId: string): Promise<string[]> {
       .get();
     return entries.docs.flatMap((d) => (d.data() as { userIds: string[] }).userIds);
   }
+  if ((await db.doc(`tourSeries/${threadId}`).get()).exists) {
+    const thread = (await db.doc(`threads/${threadId}`).get()).data() as { memberIds?: string[] } | undefined;
+    return thread?.memberIds ?? [];
+  }
   return [];
 }
 
@@ -65,7 +70,9 @@ export const onChatMessage = onDocumentCreated(
       ? `/post/${threadId}`
       : isMatch
         ? `/matches/${threadId}`
-        : `/tournaments/${threadId}`;
+        : (await db.doc(`tourSeries/${threadId}`).get()).exists
+          ? '/tour'
+          : `/tournaments/${threadId}`;
 
     // GAME-DAY OVERRIDE: within 12h of a match's agreed tee time, every
     // message notifies. "I'm on the tee, where are you?" must never be eaten
