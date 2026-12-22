@@ -104,7 +104,7 @@ export function Onboarding() {
       </p>
 
       <div className="space-y-5">
-        <Field label="Name" hint="Real name — no usernames.">
+        <Field label="Name" hint="Real name, no usernames.">
           <input
             className="field-input"
             autoComplete="name"
@@ -138,7 +138,7 @@ export function Onboarding() {
         {!fbUser?.phoneNumber && (
           <Field
             label="Mobile number (recommended)"
-            hint="Deadline-critical alerts — a confirmed tee time, a match deadline — arrive by text. Without it you'll rely on the in-app inbox."
+            hint="Deadline-critical alerts (a confirmed tee time, a match deadline) arrive by text. Without it you'll rely on the in-app inbox."
           >
             <input
               className="field-input tnum"
@@ -211,7 +211,7 @@ export function Onboarding() {
           </Field>
         )}
         {source === 'thirdParty' && (
-          <Field label="Link to your record" hint="18Birdies, Golfshot, TheGrint — a screenshot link works too.">
+          <Field label="Link to your record" hint="18Birdies, Golfshot, TheGrint. A screenshot link works too.">
             <input
               className="field-input"
               inputMode="url"

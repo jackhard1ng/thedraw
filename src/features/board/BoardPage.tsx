@@ -32,7 +32,7 @@ function FilterChip({
     <button
       type="button"
       onClick={onClick}
-      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-display uppercase tracking-wide transition-colors ${
+      className={`shrink-0 rounded-md border px-3 py-1.5 text-sm font-display transition-colors ${
         active
           ? 'border-ink bg-ink text-paper'
           : 'border-rule-strong text-ink-soft hover:border-ink'
@@ -54,14 +54,18 @@ export function BoardPage() {
   const [filters, setFilters] = useState<BoardFilters>(DEFAULT_FILTERS);
 
   const visible = useMemo(
-    () => (posts ? applyFilters(posts, filters) : []),
-    [posts, filters],
+    () => {
+      // Rounds you're in already show under "Your upcoming rounds".
+      const mine = new Set((myRounds ?? []).map((p) => p.id));
+      return posts ? applyFilters(posts, filters).filter((p) => !mine.has(p.id)) : [];
+    },
+    [posts, filters, myRounds],
   );
 
   return (
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
       <div className="mb-4 flex items-baseline justify-between">
-        <h1 className="text-2xl">The Board</h1>
+        <h1 className="text-3xl">The board</h1>
       </div>
 
       {/* Your own upcoming rounds — a drawn group is created FULL, and the
@@ -69,7 +73,7 @@ export function BoardPage() {
           own Saturday game would be invisible. */}
       {myRounds && myRounds.length > 0 && (
         <div className="mb-4">
-          <p className="mb-2 font-display uppercase tracking-wide text-xs text-ink-soft">
+          <p className="mb-2 font-display text-sm text-ink-soft">
             Your upcoming rounds
           </p>
           <div className="space-y-3">
@@ -82,7 +86,7 @@ export function BoardPage() {
 
       <DrawCard />
 
-      <div className="mb-4 flex gap-2 overflow-x-auto pb-1">
+      <div className="mb-4 flex flex-wrap gap-2">
         <FilterChip
           active={filters.bookedOnly}
           onClick={() => setFilters((f) => ({ ...f, bookedOnly: !f.bookedOnly }))}
@@ -133,14 +137,14 @@ export function BoardPage() {
         <Spinner />
       ) : visible.length === 0 ? (
         <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">
-          <p className="font-display uppercase tracking-wide text-ink-soft">
+          <p className="font-display text-ink-soft">
             Nothing on the board right now
           </p>
           <p className="mt-1 text-sm text-ink-faint">
-            Enter the draw above and we'll build you a group — or turn on
+            Enter the draw above and we'll build you a group, or turn on
             alerts (
             <Link to="/me" className="text-tournament underline underline-offset-2">
-              Profile → Alerts
+              Alerts in your profile
             </Link>
             ) to get pinged the moment someone at your level posts. Have a tee
             time already? Post it and someone will fill it.

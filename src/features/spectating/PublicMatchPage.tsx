@@ -36,7 +36,7 @@ function PlayerBlock({
   const info = entryDisplay(entry, users);
   return (
     <div className={`flex-1 ${won ? 'text-tournament' : 'text-ink'}`}>
-      <p className="font-display uppercase tracking-wide text-lg">{info.name}</p>
+      <p className="font-display text-lg">{info.name}</p>
       <p className="mt-1 text-sm text-ink-faint">
         Index <Num>{formatIndex(info.index)}</Num>
         {entry.flight ? ` · Flight ${entry.flight}` : ''}
@@ -78,7 +78,7 @@ export function PublicMatchPage() {
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
       <div className="text-center">
-        <p className="font-display uppercase tracking-widest text-xs text-ink-faint">
+        <p className="font-display text-sm text-ink-faint">
           The Draw{tournament ? ` · ${tournament.name}` : ''}
         </p>
         <h1 className="mt-1 text-2xl text-tournament">{roundLabel(remaining)}</h1>
@@ -95,7 +95,7 @@ export function PublicMatchPage() {
 
         {match.status === 'complete' ? (
           <p className="text-center text-ink">
-            <span className="font-display uppercase tracking-wide text-tournament">
+            <span className="font-display text-tournament">
               {winner ? entryDisplay(twoEntries.find((e) => e.id === winner)!, users).name : ''}
             </span>{' '}
             won <Num>{match.result.margin}</Num>

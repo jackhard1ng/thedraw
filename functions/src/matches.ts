@@ -87,7 +87,7 @@ export const useExtension = onCall<{ matchId: string }>(async (req) => {
       await notify({
         userId: oe.captainId,
         title: 'Scheduling deadline extended',
-        body: `Your opponent used their one extension — the new deadline is ${new Date(newDeadline).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/Chicago' })}.`,
+        body: `Your opponent used their one extension. The new deadline is ${new Date(newDeadline).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/Chicago' })}.`,
         link: `/matches/${req.data.matchId}`,
       });
     }
@@ -184,7 +184,7 @@ export const markTeeBooked = onCall<{ matchId: string; booked: boolean }>(async 
         await notify({
           userId: oe.captainId,
           title: 'Tee time booked',
-          body: 'Your opponent booked the tee time — you’re set. Details in the match chat.',
+          body: 'Your opponent booked the tee time. You’re set. Details in the match chat.',
           link: `/matches/${req.data.matchId}`,
         });
       }
@@ -207,7 +207,7 @@ export const submitResult = onCall<{
   // Only before a result exists: a reported result can't be overwritten (that
   // would restart the 48h clock or re-open a finished match) — dispute instead.
   if (!['scheduling', 'scheduled', 'awaitingResult'].includes(match.status)) {
-    throw new HttpsError('failed-precondition', 'A result is already in — confirm it or dispute it.');
+    throw new HttpsError('failed-precondition', 'A result is already in. Confirm it or dispute it.');
   }
   if (!isValidMargin(req.data.margin)) throw new HttpsError('invalid-argument', 'Enter a result margin, e.g. "3&2".');
   if (!loserOf(match.entryIds, req.data.winnerEntryId)) {
@@ -242,10 +242,10 @@ export const confirmResult = onCall<{ matchId: string }>(async (req) => {
     throw new HttpsError('failed-precondition', 'There is no result waiting for confirmation.');
   }
   if (match.result?.disputed) {
-    throw new HttpsError('failed-precondition', 'This result is disputed — an organizer will rule on it.');
+    throw new HttpsError('failed-precondition', 'This result is disputed. An organizer will rule on it.');
   }
   if (entryId === match.result?.submittedBy) {
-    throw new HttpsError('failed-precondition', 'The other side confirms — you submitted it.');
+    throw new HttpsError('failed-precondition', 'The other side confirms. You submitted it.');
   }
   await finalizeMatch(req.data.matchId, entryId);
   return { ok: true };
@@ -259,10 +259,10 @@ export const disputeResult = onCall<{ matchId: string; note: string }>(async (re
   const disputerEntry = await actorEntry(match, uid);
   if (!disputerEntry) throw new HttpsError('permission-denied', 'You are not in this match.');
   if (match.status !== 'awaitingConfirmation') {
-    throw new HttpsError('failed-precondition', 'There is no reported result to dispute yet — talk it through in the match chat.');
+    throw new HttpsError('failed-precondition', 'There is no reported result to dispute yet. Talk it through in the match chat.');
   }
   if (disputerEntry === match.result?.submittedBy) {
-    throw new HttpsError('failed-precondition', 'You reported this result — your opponent confirms or disputes it.');
+    throw new HttpsError('failed-precondition', 'You reported this result. Your opponent confirms or disputes it.');
   }
   const t = (await db.doc(`tournaments/${match.tournamentId}`).get()).data() as { marketId: string; name: string } | undefined;
   await ref.update({ 'result.disputed': true });
@@ -361,8 +361,8 @@ export async function finalizeMatch(matchId: string, confirmedBy: string | null)
       const won = entryId === winner;
       await notify({
         userId: u,
-        title: won ? 'Result final — you win' : 'Result final',
-        body: `${match.result?.margin ? `${match.result.margin}. ` : ''}${auto ? 'Confirmed automatically after 48h of silence. ' : ''}${won ? 'On to the next round if there is one.' : 'Tough one — your record and the bracket are updated.'}`,
+        title: won ? 'Result final: you win' : 'Result final',
+        body: `${match.result?.margin ? `${match.result.margin}. ` : ''}${auto ? 'Confirmed automatically after 48h of silence. ' : ''}${won ? 'On to the next round if there is one.' : 'Tough one. Your record and the bracket are updated.'}`,
         link: `/matches/${matchId}`,
       });
     }
@@ -411,7 +411,7 @@ export async function forfeitMatch(
       await notify({
         userId: u,
         title: 'Match forfeited',
-        body: `${reason} You're out of this event, and the forfeit is on your record for a year — reply to deadlines to keep it clean.`,
+        body: `${reason} You're out of this event, and the forfeit is on your record for a year. Reply to deadlines to keep it clean.`,
         deadlineCritical: true,
         link: `/matches/${matchId}`,
       });
@@ -426,7 +426,7 @@ export async function forfeitMatch(
       await notify({
         userId: u,
         title: isFinal ? 'You win by forfeit' : 'You advance',
-        body: `Your opponent forfeited (${reason.toLowerCase()}). ${isFinal ? 'The result is yours — any winnings follow automatically.' : 'Watch for your next-round pairing.'}`,
+        body: `Your opponent forfeited (${reason.toLowerCase()}). ${isFinal ? 'The result is yours. Any winnings follow automatically.' : 'Watch for your next-round pairing.'}`,
         deadlineCritical: true,
         link: `/matches/${matchId}`,
       });
@@ -464,7 +464,7 @@ export const submitRoundScore = onCall<{
   // Only an open card: re-submitting a posted, disputed, final or DNF card would
   // restart the 48h clock and sidestep a dispute entirely.
   if ((cardSnap.data() as { status: string }).status !== 'awaitingResult') {
-    throw new HttpsError('failed-precondition', 'This card is already posted — confirm or dispute it instead.');
+    throw new HttpsError('failed-precondition', 'This card is already posted. Confirm or dispute it instead.');
   }
   if (!Number.isInteger(gross) || gross <= 0) throw new HttpsError('invalid-argument', 'Enter a valid gross score.');
   // Net = gross − the playing handicap FROZEN at draw time. Null handicap
@@ -498,13 +498,13 @@ async function canAttestCard(
     .limit(1)
     .get();
   if (mine.empty) return 'Only players in this event can confirm or dispute a card.';
-  if (sc.submittedBy && sc.submittedBy === uid) return 'You posted this card — someone else in the group confirms it.';
+  if (sc.submittedBy && sc.submittedBy === uid) return 'You posted this card. Someone else in the group confirms it.';
   if (mine.docs[0].id === sc.entryId) {
     const own = (await db.doc(`entries/${sc.entryId}`).get()).data() as { userIds?: string[] } | undefined;
     // An auto-posted card (the DNF sweep) has no marker behind it — the
     // player can't vouch for their own; someone else in the field does.
     if (!sc.submittedBy || sc.submittedBy === 'auto' || (own?.userIds ?? []).includes(sc.submittedBy)) {
-      return 'You posted your own card — a playing partner confirms it.';
+      return 'You posted your own card. A playing partner confirms it.';
     }
   }
   return null;

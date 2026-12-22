@@ -45,8 +45,8 @@ export interface SeriesSchedule {
  * green. Organizers edit them per league; the defaults are Jack's:
  */
 export const DEFAULT_LEAGUE_RULES =
-  'Green fees are paid at the course each week — your entry covers the purse and platform only. ' +
-  'No gimmes — putt everything out. ' +
+  'Green fees are paid at the course each week. Your entry covers the purse and platform only. ' +
+  'No gimmes. Putt everything out. ' +
   'Double par is the max on any hole: pick up and write it down. ' +
   'Play it as it lies; agree any local relief on the first tee. ' +
   'Scores are attested by your group.';
@@ -155,7 +155,7 @@ async function createStopInternal(
     seriesId,
     weekNumber,
     name: `${series.name} · Week ${weekNumber}`,
-    description: `Tour stop — ${series.season}`,
+    description: `Tour stop: ${series.season}`,
     rules: series.rules ?? DEFAULT_LEAGUE_RULES,
     entryFeeCents: s.entryFeeCents,
     adminFeePercent: s.entryFeeCents > 0 ? s.adminFeePercent : 0,
@@ -249,7 +249,7 @@ export async function tourSweep(now: number) {
           await notify({
             userId: u,
             title: `${s.name}: Week ${nextWeek} is open`,
-            body: `${course?.name ?? 'This week’s course'} — enter now. Missed weeks are fine: your best ${s.schedule.countBest} weeks count.`,
+            body: `${course?.name ?? 'This week’s course'}. Enter now. Missed weeks are fine: your best ${s.schedule.countBest} weeks count.`,
             link: `/tournaments/${tid}`,
           });
         }

@@ -11,7 +11,7 @@ export function toDate(ts: Ts | Date | null | undefined): Date | null {
   return ts instanceof Date ? ts : ts.toDate();
 }
 
-/** "Sat Aug 22 · 8:10 AM" in the given market timezone. */
+/** "Sat, Aug 22 at 8:10 AM" in the given market timezone. */
 export function formatTeeTime(ts: Ts | Date | null, timeZone = 'America/Chicago'): string {
   const d = toDate(ts);
   if (!d) return 'TBD';
@@ -26,7 +26,7 @@ export function formatTeeTime(ts: Ts | Date | null, timeZone = 'America/Chicago'
     minute: '2-digit',
     timeZone,
   }).format(d);
-  return `${date} · ${time}`;
+  return `${date} at ${time}`;
 }
 
 /** Relative "in 3 days" / "2 days ago" for deadlines and post ages. */

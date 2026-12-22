@@ -75,7 +75,7 @@ export function LogRoundPage() {
       <SectionHeader>Log a round</SectionHeader>
       <p className="mb-6 text-sm text-ink-soft">
         A quick record for your card. Kept separate from your verified index.
-        Only rounds played through a board post can be attested by your group —
+        Only rounds played through a board post can be attested by your group,
         and attested rounds are what count toward money-event eligibility.
       </p>
 
@@ -113,14 +113,14 @@ export function LogRoundPage() {
           </Field>
         </div>
 
-        <Field label="Tees" hint="Relative position conveys difficulty — no rating needed.">
+        <Field label="Tees" hint="Relative position conveys difficulty. No rating needed.">
           <div className="flex flex-wrap gap-2">
             {TEES.map(([val, label]) => (
               <button
                 key={val}
                 type="button"
                 onClick={() => setTee(val)}
-                className={`rounded-full border px-3 py-1 text-xs font-display uppercase ${
+                className={`rounded-md border px-3 py-1.5 text-sm font-display capitalize ${
                   tee === val ? 'border-ink bg-ink text-paper' : 'border-rule-strong text-ink-soft'
                 }`}
               >
@@ -130,7 +130,7 @@ export function LogRoundPage() {
           </div>
         </Field>
 
-        <Field label="When" hint="Optional — defaults to now.">
+        <Field label="When" hint="Optional. Defaults to now.">
           <input
             type="date"
             className="field-input tnum"

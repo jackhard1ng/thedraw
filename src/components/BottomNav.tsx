@@ -68,7 +68,7 @@ export function BottomNav() {
             to={it.to}
             end={it.end}
             className={({ isActive }) =>
-              `relative flex-1 py-2 text-center font-display uppercase tracking-wide text-[0.65rem] transition-colors ${
+              `relative flex-1 py-2 text-center font-display text-sm font-medium transition-colors ${
                 isActive ? 'text-tournament' : 'text-ink-faint hover:text-ink-soft'
               }`
             }

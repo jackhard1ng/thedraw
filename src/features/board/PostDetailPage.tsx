@@ -10,6 +10,8 @@ import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { usePost } from './useRoundPosts';
 import { attestRound, confirmTeeTime, joinRound, leaveRound, rerunPost } from '@/lib/callable';
+import { useCourseName } from '@/features/courses/useCourseName';
+import { FORMAT_LABEL, VIBE_LABEL } from './RoundPostCard';
 import type { Round } from '@/types/models';
 import { PlacesAutocomplete, type CoursePick } from '@/features/courses/PlacesAutocomplete';
 import { PushNudge } from '@/features/notifications/PushNudge';
@@ -63,11 +65,11 @@ function GroupScores({
 
   return (
     <Card className="p-4">
-      <p className="mb-1 font-display uppercase tracking-wide text-sm text-ink">
+      <p className="mb-1 font-display text-sm text-ink">
         Group scores
       </p>
       <p className="mb-3 text-xs text-ink-faint">
-        Attested rounds count toward money-event eligibility — vouch for the
+        Attested rounds count toward money-event eligibility. Vouch for the
         scores you watched happen.
       </p>
       {rounds.length === 0 && (
@@ -166,7 +168,7 @@ function ConfirmTeeTime({ postId, hasCourse }: { postId: string; hasCourse: bool
   return (
     <div className="mt-4 rounded-sm border border-rule bg-paper-sunken p-3">
       <p className="mb-2 text-sm text-ink">
-        Lock it in — everyone in the group gets a text.
+        Lock it in. Everyone in the group gets a text.
       </p>
       <input
         type="datetime-local"
@@ -228,6 +230,7 @@ export function PostDetailPage() {
   const { fbUser } = useAuth();
   const nav = useNavigate();
   const { post, loading } = usePost(postId);
+  const courseName = useCourseName(post?.course.placeId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -279,6 +282,7 @@ export function PostDetailPage() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl">{post.title || timing}</h1>
+            {courseName && <p className="mt-1 font-medium text-ink">{courseName}</p>}
             {post.title && <p className="mt-1 text-ink-soft">{timing}</p>}
             {post.creatorName && (
               <p className="mt-1 text-sm text-ink-soft">
@@ -310,9 +314,9 @@ export function PostDetailPage() {
           ) : (
             <Badge tone="neutral">Needs booking</Badge>
           )}
-          {post.vibe !== 'open' && <Badge>{post.vibe}</Badge>}
+          {post.vibe !== 'open' && <Badge>{VIBE_LABEL[post.vibe]}</Badge>}
           {post.stakes === 'money' && <Badge tone="neutral">Stakes welcome</Badge>}
-          {post.format !== 'open' && <Badge>{post.format}</Badge>}
+          {post.format !== 'open' && <Badge>{FORMAT_LABEL[post.format]}</Badge>}
           {post.hosting?.isMemberHosted && <Badge tone="neutral">Member-hosted</Badge>}
         </div>
 
@@ -322,12 +326,12 @@ export function PostDetailPage() {
 
         {post.stakes === 'money' && (
           <p className="mt-4 rounded-sm border border-rule bg-paper-sunken p-3 text-xs text-ink-soft">
-            This game has player-arranged stakes — settled between players, The
-            Draw touches none of it. Want it guaranteed?{' '}
+            This game has player-arranged stakes, settled between
+            the players. The Draw never touches the money. Want it guaranteed?{' '}
             <Link to="/tournaments/new-game" className="text-tournament underline underline-offset-2">
               Make it an official match
-            </Link>{' '}
-            — each stake is held on the player's card, charged once the match is set, and the winner is paid automatically.
+            </Link>
+            . Each stake is held on the player's card, charged once the match is set, and the winner is paid automatically.
           </p>
         )}
 
@@ -369,7 +373,7 @@ export function PostDetailPage() {
           committing (and reach each person's profile / report menu). */}
       {post.joinedUserIds.length > 0 && (
         <div className="mt-4">
-          <p className="mb-1 font-display uppercase tracking-wide text-xs text-ink-soft">
+          <p className="mb-1 font-display text-sm text-ink-soft">
             In this group
           </p>
           <Roster userIds={[post.createdBy, ...post.joinedUserIds]} meId={uid} />
@@ -419,7 +423,7 @@ function RunItBack({ postId }: { postId: string }) {
     <Card className="border-tournament/30 p-4">
       <p className="text-sm text-ink">Good group?</p>
       <p className="mt-1 text-xs text-ink-faint">
-        One tap posts the same round for next week — everyone here is invited
+        One tap posts the same round for next week. Everyone here is invited
         automatically and gets a text.
       </p>
       <Button

@@ -59,7 +59,7 @@ export function RegistrationForm({
   if (teamSize <= 1) {
     return (
       <p className="text-sm text-ink-soft">
-        Singles event — you enter as yourself. No partner needed.
+        Singles event. You enter as yourself. No partner needed.
       </p>
     );
   }
@@ -68,7 +68,7 @@ export function RegistrationForm({
     <div className="space-y-4">
       <Field
         label="Partner"
-        hint={picked ? undefined : 'Search by name — they need an account in your market.'}
+        hint={picked ? undefined : 'Search by name. They need an account in your market.'}
       >
         {picked ? (
           <div className="flex items-center justify-between rounded-sm border border-pine/40 bg-pine/10 p-3 text-sm">
@@ -119,7 +119,7 @@ export function RegistrationForm({
             )}
             {!searching && text.trim().length >= 2 && hits.length === 0 && (
               <p className="mt-1 text-xs text-ink-faint">
-                No match — they may need to sign up first, or paste their Player
+                No match. They may need to sign up first, or paste their Player
                 ID (on their profile):
               </p>
             )}
@@ -144,7 +144,7 @@ export function RegistrationForm({
       </Field>
       <p className="rounded-sm border border-rule bg-paper-sunken p-3 text-xs text-ink-soft">
         You pay the full team entry on your card; if you win, the prize pays
-        each of you your share individually — no settling up afterward.
+        each of you your share individually. No settling up afterward.
       </p>
     </div>
   );

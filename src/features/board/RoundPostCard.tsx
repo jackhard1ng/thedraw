@@ -6,14 +6,15 @@ import { Link } from 'react-router-dom';
 import { Badge, Card, Num } from '@/components/ui';
 import { formatTeeTime, relativeDays } from '@/lib/format';
 import { formatIndex } from '@/lib/handicap';
+import { useCourseName } from '@/features/courses/useCourseName';
 import type { PostWithId } from './useRoundPosts';
 
-const VIBE_LABEL: Record<string, string> = {
+export const VIBE_LABEL: Record<string, string> = {
   casual: 'Casual',
   competitive: 'Competitive',
   open: 'Any vibe',
 };
-const FORMAT_LABEL: Record<string, string> = {
+export const FORMAT_LABEL: Record<string, string> = {
   justGolf: 'Just golf',
   singlesMatch: 'Singles match',
   twoVTwo: '2v2',
@@ -26,21 +27,23 @@ function timingLabel(p: PostWithId): string {
   if (mode === 'fixed') return formatTeeTime(fixedTime);
   if (mode === 'window') return `Window from ${formatTeeTime(windowStart)}`;
   if (mode === 'flexible' && flexibleDays?.length) {
-    return `Flexible · ${flexibleDays.map((d) => d[0].toUpperCase() + d.slice(1, 3)).join(', ')}`;
+    return `Flexible: ${flexibleDays.map((d) => d[0].toUpperCase() + d.slice(1, 3)).join(', ')}`;
   }
   return 'Flexible timing';
 }
 
 export function RoundPostCard({ post }: { post: PostWithId }) {
+  const courseName = useCourseName(post.course.placeId);
   const full = post.slotsFilled >= post.slotsTotal;
   return (
     <Card className="p-4">
       <Link to={`/post/${post.id}`} className="block">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="truncate font-display uppercase tracking-wide text-ink">
+            <p className="truncate font-display text-lg font-semibold text-ink">
               {post.title || timingLabel(post)}
             </p>
+            {courseName && <p className="truncate text-sm font-medium text-ink">{courseName}</p>}
             {post.title && (
               <p className="text-sm text-ink-soft">{timingLabel(post)}</p>
             )}
@@ -80,12 +83,12 @@ export function RoundPostCard({ post }: { post: PostWithId }) {
             {relativeDays(post.createdAt)}
           </span>
           {full ? (
-            <span className="font-display uppercase tracking-wide text-ink-faint">
+            <span className="font-display text-ink-faint">
               Full
             </span>
           ) : (
-            <span className="font-display uppercase tracking-wide text-tournament">
-              {post.slotsTotal - post.slotsFilled} open →
+            <span className="font-display text-tournament">
+              {post.slotsTotal - post.slotsFilled} open
             </span>
           )}
         </div>

@@ -153,7 +153,7 @@ export function CreatePostPage() {
                     key={d}
                     type="button"
                     onClick={() => toggleDay(d)}
-                    className={`rounded-full border px-3 py-1 text-xs font-display uppercase ${
+                    className={`rounded-md border px-3 py-1.5 text-sm font-display capitalize ${
                       flexibleDays.includes(d)
                         ? 'border-ink bg-ink text-paper'
                         : 'border-rule-strong text-ink-soft'
@@ -182,7 +182,7 @@ export function CreatePostPage() {
                 onChange={(e) => setRecurrence(e.target.checked)}
                 className="h-4 w-4 accent-tournament"
               />
-              Make this a standing game — re-posts itself every week
+              Make this a standing game that re-posts itself every week
             </label>
           )}
         </div>
@@ -270,7 +270,7 @@ export function CreatePostPage() {
                   <option value="justGolf">Just golf</option>
                   <option value="singlesMatch">Singles match</option>
                   <option value="twoVTwo">2v2</option>
-                  <option value="skins">Skins (you score it — no app payouts yet)</option>
+                  <option value="skins">Skins (you score it, no app payouts yet)</option>
                 </select>
               </Field>
               <Field label="Handicap">
@@ -307,7 +307,7 @@ export function CreatePostPage() {
                     official match
                   </Link>{' '}
                   instead: both stakes are held on card, charged once the match is
-                  set, and the winner is paid automatically — nobody has to ask.
+                  set, and the winner is paid automatically. Nobody has to ask.
                 </p>
               </div>
             )}

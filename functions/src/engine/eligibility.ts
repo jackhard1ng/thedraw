@@ -96,7 +96,7 @@ export function checkEligibility(
   const meetsAttested = rules.minAttestedRounds != null && stats.attestedRounds >= rules.minAttestedRounds;
   const meetsGhin = user.handicap.source === 'ghin' && user.handicap.verifiedAtMs != null;
   if (!meetsEvents && !meetsAttested && !meetsGhin) {
-    reasons.push(`Need ${rules.minEventsCompleted ?? 0} completed events or ${rules.minAttestedRounds ?? 0} attested rounds first — or verify a GHIN index for instant access.`);
+    reasons.push(`Need ${rules.minEventsCompleted ?? 0} completed events or ${rules.minAttestedRounds ?? 0} attested rounds first, or verify a GHIN index for instant access.`);
   }
   if (rules.minAttendanceRate != null && stats.attendanceRate < rules.minAttendanceRate) {
     reasons.push(`Attendance below ${Math.round(rules.minAttendanceRate * 100)}%.`);

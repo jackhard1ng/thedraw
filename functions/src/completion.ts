@@ -105,7 +105,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
       }
       await db.doc(`entries/${e.id}`).update({ paymentStatus: 'refunded' });
       for (const u of e.userIds) {
-        await notify({ userId: u, title: `${t.name}: no scores posted`, body: 'Nobody in the field posted a score, so there\'s no result — every entry was refunded in full.', deadlineCritical: true, link: `/tournaments/${tournamentId}` });
+        await notify({ userId: u, title: `${t.name}: no scores posted`, body: 'Nobody in the field posted a score, so there\'s no result. Every entry was refunded in full.', deadlineCritical: true, link: `/tournaments/${tournamentId}` });
       }
     }
     await tRef.update({ status: 'cancelled' });
@@ -242,7 +242,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
             console.error(`payout failed for ${member}: ${(err as Error).message}`);
             await notify({
               userId: member,
-              title: `You won ${dollars} — action needed`,
+              title: `You won ${dollars}: action needed`,
               body: `${t.name}: finish payout setup to receive your prize. It retries automatically once you're set up.`,
               deadlineCritical: true,
               link: '/payouts',
@@ -251,7 +251,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
         } else {
           await notify({
             userId: member,
-            title: `You won ${dollars} — set up payouts`,
+            title: `You won ${dollars}: set up payouts`,
             body: `${t.name}: set up payouts to receive your prize. It pays out to your own account automatically once you're set up.`,
             deadlineCritical: true,
             link: '/payouts',

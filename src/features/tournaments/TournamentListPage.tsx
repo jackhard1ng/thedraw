@@ -41,7 +41,7 @@ const STATUS_LABEL: Record<TournamentStatus, string> = {
 };
 
 function statusTone(s: TournamentStatus): BadgeTone {
-  if (s === 'inProgress') return 'tournament';
+  if (s === 'inProgress') return 'live';
   if (s === 'open') return 'fresh';
   return 'neutral';
 }
@@ -60,7 +60,7 @@ function TournamentCard({
       <Link to={`/tournaments/${t.id}`} className="block">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="truncate font-display uppercase tracking-wide text-ink">
+            <p className="truncate font-display text-ink">
               {t.name}
             </p>
             <p className="text-sm text-ink-soft">{formatName}</p>
@@ -90,8 +90,8 @@ function TournamentCard({
               : `${STATUS_LABEL[t.status]}`}
           </span>
           {t.status === 'open' && (
-            <span className="font-display uppercase tracking-wide text-tournament">
-              View →
+            <span className="font-display text-tournament">
+              View
             </span>
           )}
         </div>
@@ -137,7 +137,7 @@ function YourGames({ uid, formatName }: { uid: string; formatName: (id: string) 
   if (rows.length === 0) return null;
   return (
     <div className="mb-6">
-      <p className="mb-2 font-display uppercase tracking-wide text-xs text-ink-soft">Your games</p>
+      <p className="mb-2 font-display text-sm text-ink-soft">Your games</p>
       <div className="space-y-3">
         {rows.map((t) => (
           <TournamentCard key={t.id} t={t} formatName={formatName(t.formatId)} />
@@ -168,14 +168,14 @@ export function TournamentListPage() {
         <div className="flex items-baseline gap-4">
           <Link
             to="/tour"
-            className="font-display uppercase tracking-wide text-xs text-ink-soft underline underline-offset-2 hover:text-ink"
+            className="font-display text-sm text-ink-soft underline underline-offset-2 hover:text-ink"
           >
             The Tour
           </Link>
           {/* Instant events (addendum §2) — self-serve template instantiation */}
           <Link
             to="/tournaments/new-game"
-            className="font-display uppercase tracking-wide text-xs text-tournament underline underline-offset-2"
+            className="font-display text-sm text-tournament underline underline-offset-2"
           >
             + Start a game
           </Link>
@@ -190,7 +190,7 @@ export function TournamentListPage() {
             key={tb}
             type="button"
             onClick={() => setTab(tb)}
-            className={`flex-1 rounded-sm border px-3 py-2 text-xs font-display uppercase tracking-wide transition-colors ${
+            className={`flex-1 rounded-sm border px-3 py-2 text-sm font-display transition-colors ${
               tab === tb
                 ? 'border-ink bg-ink text-paper'
                 : 'border-rule-strong text-ink-soft hover:border-ink'
@@ -205,21 +205,21 @@ export function TournamentListPage() {
         <Spinner />
       ) : sorted.length === 0 ? (
         <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">
-          <p className="font-display uppercase tracking-wide text-ink-soft">
+          <p className="font-display text-ink-soft">
             No {tab === 'open' ? 'open' : tab === 'live' ? 'live' : 'past'} events
           </p>
           {tab === 'open' && (
             <>
               <p className="mx-auto mt-2 max-w-xs text-sm text-ink-faint">
                 Challenge someone to a heads-up match for a few bucks, or spin up
-                a small tournament. Your stake is only held — never charged unless
+                a small tournament. Your stake is only held, never charged unless
                 the game runs.
               </p>
               <Link
                 to="/tournaments/new-game"
-                className="mt-4 inline-block rounded-sm bg-ink px-4 py-2 font-display uppercase tracking-wide text-xs text-paper"
+                className="mt-4 inline-block rounded-sm bg-ink px-4 py-2 font-display text-sm text-paper"
               >
-                Start a game →
+                Start a game
               </Link>
             </>
           )}

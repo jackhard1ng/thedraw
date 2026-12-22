@@ -18,14 +18,14 @@ export const verifyHandicap = onCall<{ userId: string; source: 'ghin' | 'thirdPa
   // An organizer may NOT verify their own handicap — self-verification is the
   // cheapest sandbag (declare a soft 14, stamp it verified, farm net money).
   if (req.data.userId === uid) {
-    throw new HttpsError('permission-denied', 'You can’t verify your own handicap — another organizer or an admin must.');
+    throw new HttpsError('permission-denied', 'You can’t verify your own handicap. Another organizer or an admin must.');
   }
   // Stamping "GHIN-verified" requires a GHIN number actually on file — the
   // badge is meaningless (and the anti-sandbag gate defeated) if any click
   // makes source 'ghin'. The organizer confirms the number against the public
   // GHIN lookup out of band; this at least forces the number to exist.
   if (req.data.source === 'ghin' && !target.handicap?.ghinNumber) {
-    throw new HttpsError('failed-precondition', 'This player has no GHIN number on file — they must add one before you can verify a GHIN source.');
+    throw new HttpsError('failed-precondition', 'This player has no GHIN number on file. They must add one before you can verify a GHIN source.');
   }
   await db.doc(`users/${req.data.userId}`).update({
     'handicap.source': req.data.source,
@@ -43,7 +43,7 @@ export const verifyHandicap = onCall<{ userId: string; source: 'ghin' | 'thirdPa
   await notify({
     userId: req.data.userId,
     title: 'Handicap verified',
-    body: 'An organizer verified your index — the green badge is on your card and money events are open to you.',
+    body: 'An organizer verified your index. The green badge is on your card and money events are open to you.',
     link: '/me',
   });
   return { ok: true };
@@ -53,7 +53,7 @@ export const adjustTourIndex = onCall<{ userId: string; tourIndex: number; note:
   const uid = requireAuth(req.auth);
   const target = await getUser(req.data.userId);
   await requireOrganizer(uid, target.marketId);
-  if (!req.data.note?.trim()) throw new HttpsError('invalid-argument', 'A note is required — always explain a Tour Index change.');
+  if (!req.data.note?.trim()) throw new HttpsError('invalid-argument', 'A note is required. Always explain a Tour Index change.');
   // Never modifies their GHIN/external index — a separate competition handicap.
   await db.doc(`users/${req.data.userId}`).update({ tourIndex: req.data.tourIndex });
   await db.collection('users').doc(req.data.userId).collection('tourIndexLog').add({
@@ -77,7 +77,7 @@ async function assertNotCompetitor(uid: string, entryIds: string[]) {
     if (!entryId) continue;
     const e = (await db.doc(`entries/${entryId}`).get()).data() as { userIds: string[] } | undefined;
     if (e?.userIds.includes(uid)) {
-      throw new HttpsError('permission-denied', 'You are a competitor in this match — a different organizer or admin must rule.');
+      throw new HttpsError('permission-denied', 'You are a competitor in this match. A different organizer or admin must rule.');
     }
   }
 }
@@ -104,14 +104,14 @@ export const voidUnplayedMatch = onCall<{ matchId: string; note?: string }>(asyn
   const entriesSnap = await db.collection('entries').where('tournamentId', '==', match.tournamentId).get();
   const live = entriesSnap.docs.filter((d) => (d.data() as { status: string }).status !== 'withdrawn');
   if (live.length !== 2) {
-    throw new HttpsError('failed-precondition', 'Only a single-match event can be voided — rule a winner for a bracket match.');
+    throw new HttpsError('failed-precondition', 'Only a single-match event can be voided. Rule a winner for a bracket match.');
   }
   for (const d of live) {
     const e = d.data() as { paymentStatus: string; paymentIntentId?: string | null; userIds: string[] };
     if (e.paymentStatus === 'captured' && e.paymentIntentId && stripeEnabled()) {
       await refundIntent(e.paymentIntentId, `refund-${d.id}`);
       await writeLedger(
-        { type: 'refund', amountCents: t.entryFeeCents ?? 0, fromUserId: null, toUserId: e.userIds[0], tournamentId: match.tournamentId, matchId: req.data.matchId, stripeRef: e.paymentIntentId, note: 'match voided by organizer — full refund' },
+        { type: 'refund', amountCents: t.entryFeeCents ?? 0, fromUserId: null, toUserId: e.userIds[0], tournamentId: match.tournamentId, matchId: req.data.matchId, stripeRef: e.paymentIntentId, note: 'match voided by organizer, full refund' },
         `voidrefund_${d.id}`,
       );
     }
@@ -119,7 +119,7 @@ export const voidUnplayedMatch = onCall<{ matchId: string; note?: string }>(asyn
     for (const u of e.userIds) {
       await notify({
         userId: u,
-        title: t.entryFeeCents > 0 ? 'Match voided — refunded' : 'Match voided',
+        title: t.entryFeeCents > 0 ? 'Match voided and refunded' : 'Match voided',
         body: `An organizer voided ${t.name}${req.data.note ? ` (${String(req.data.note).slice(0, 140)})` : ''}. ${t.entryFeeCents > 0 ? 'Both stakes were refunded in full.' : 'Nothing goes on either record.'}`,
         deadlineCritical: true,
         link: `/matches/${req.data.matchId}`,
@@ -203,7 +203,7 @@ export const resolveScoreDispute = onCall<{ scorecardId: string; gross: number }
   // are playing in.
   const mine = await db.collection('entries').where('tournamentId', '==', sc.tournamentId).where('userIds', 'array-contains', uid).limit(1).get();
   if (!mine.empty) {
-    throw new HttpsError('permission-denied', 'You are competing in this event — a different organizer must rule.');
+    throw new HttpsError('permission-denied', 'You are competing in this event. A different organizer must rule.');
   }
   if (!Number.isInteger(req.data.gross) || req.data.gross <= 0) {
     throw new HttpsError('invalid-argument', 'Enter the ruled gross score as a whole number.');

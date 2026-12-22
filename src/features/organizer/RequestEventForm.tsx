@@ -62,7 +62,7 @@ export function RequestEventForm() {
   if (done) {
     return (
       <div className="mx-auto max-w-sheet px-4 py-10 text-center">
-        <p className="font-display uppercase tracking-wide text-pine">Request submitted</p>
+        <p className="font-display text-pine">Request submitted</p>
         <p className="mt-1 text-sm text-ink-soft">
           An organizer will review it. You'll be notified when it's approved.
         </p>

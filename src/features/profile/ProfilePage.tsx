@@ -72,7 +72,7 @@ function AwardsList({ userId }: { userId: string }) {
   if (awards.length === 0) {
     return (
       <p className="text-sm text-ink-faint">
-        No placements yet — they land here the moment an event completes.
+        No placements yet. They land here the moment an event completes.
       </p>
     );
   }
@@ -188,7 +188,7 @@ function PushButton() {
       <span className="text-ink">
         Device notifications
         <span className="block text-xs text-ink-faint">
-          Banners for draws, deadlines, and chat — like any app. On iPhone, add
+          Banners for draws, deadlines, and chat, like any app. On iPhone, add
           to Home Screen first.
         </span>
       </span>
@@ -304,7 +304,7 @@ function VerificationRequest({
       </p>
       {state === 'requested' ? (
         <p className="mt-2 text-xs text-pine">
-          Verification requested — the market organizer checks your record and
+          Verification requested. The market organizer checks your record and
           you'll get a notification when it's done.
         </p>
       ) : (
@@ -340,7 +340,7 @@ function PhoneRow({ userId }: { userId: string }) {
           <span className="block text-xs text-ink-faint">
             {phone
               ? `Deadline-critical texts go to ${phone}.`
-              : 'No number on file — you won’t get deadline texts, only inbox and push.'}
+              : 'No number on file. You won’t get deadline texts, only inbox and push.'}
           </span>
         </span>
         <Button variant="ghost" className="px-3 py-1.5 text-xs" onClick={() => { setValue(phone); setEditing(true); }}>
@@ -445,7 +445,7 @@ function UpdateIndex({ current, verified }: { current: number; verified: boolean
               const r = await updateMyIndex({ index: parsed });
               setMsg(
                 r.data.reverify
-                  ? 'Saved. Your index went up, so the verified badge is pending until an organizer re-checks it — request filed.'
+                  ? 'Saved. Your index went up, so the verified badge is pending until an organizer re-checks it. Request filed.'
                   : 'Saved.',
               );
               setOpen(false);
@@ -505,7 +505,7 @@ function AreaPrefs({ userId, marketId, areas }: { userId: string; marketId: stri
               disabled={busy}
               onClick={() => toggleArea(a.id)}
               title={a.hint}
-              className={`rounded-full border px-3 py-1 text-xs font-display uppercase tracking-wide transition-colors ${
+              className={`rounded-full border px-3 py-1 text-sm font-display transition-colors ${
                 on
                   ? 'border-tournament bg-tournament text-paper'
                   : 'border-rule-strong text-ink-soft'
@@ -574,7 +574,7 @@ export function ProfilePage() {
       <Card className="mt-6 p-4">
         <div className="flex items-center justify-between">
           <div>
-            <p className="font-display uppercase tracking-wide text-xs text-ink-faint">
+            <p className="font-display text-sm text-ink-faint">
               Handicap
             </p>
             <p className="mt-1 text-xl">

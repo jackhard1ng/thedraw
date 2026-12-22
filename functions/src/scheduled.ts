@@ -73,7 +73,7 @@ export async function abandonedSeatSweep(now: number) {
     await notify({
       userId: e.captainId,
       title: 'Your spot was released',
-      body: `You didn't finish adding a card for ${t.name}, so the seat went back to the field. Nothing was charged — you can rejoin if there's room.`,
+      body: `You didn't finish adding a card for ${t.name}, so the seat went back to the field. Nothing was charged. You can rejoin if there's room.`,
       link: `/tournaments/${e.tournamentId}`,
     });
   }
@@ -120,7 +120,7 @@ export async function unplayedMatchSweep(now: number) {
         await notify({
           userId: u,
           title: 'Did your match happen?',
-          body: 'The tee time has passed with no result. Finish the live card or report the result so it settles. If it didn’t happen, say so in the match chat — after 3 days an organizer steps in.',
+          body: 'The tee time has passed with no result. Finish the live card or report the result so it settles. If it didn’t happen, say so in the match chat. After 3 days an organizer steps in.',
           deadlineCritical: true,
           link: `/matches/${d.id}`,
         });
@@ -145,7 +145,7 @@ export async function unplayedMatchSweep(now: number) {
         await notify({
           userId: u,
           title: 'Your match went to an organizer',
-          body: 'No result was reported, so an organizer will rule on it — tell them what happened in the match chat.',
+          body: 'No result was reported, so an organizer will rule on it. Tell them what happened in the match chat.',
           deadlineCritical: true,
           link: `/matches/${d.id}`,
         });
@@ -187,7 +187,7 @@ async function settlePendingPayouts() {
       await notify({
         userId: row.toUserId,
         title: `$${(row.amountCents / 100).toFixed(2)} on the way`,
-        body: 'Payout setup complete — your prize money just went out to your bank.',
+        body: 'Payout setup complete. Your prize money just went out to your bank.',
         deadlineCritical: true,
         link: '/me',
       });
@@ -274,7 +274,7 @@ async function remindBeforeDeadlines(now: number) {
         await notify({
           userId: u,
           title: 'Match deadline tomorrow',
-          body: 'Post at least 3 dates you can play before the deadline — no response counts as a forfeit.',
+          body: 'Post at least 3 dates you can play before the deadline. No response counts as a forfeit.',
           deadlineCritical: true,
           link: `/matches/${d.id}`,
         });
@@ -325,7 +325,7 @@ async function enforceSchedulingDeadlines(now: number) {
       for (const id of entryIds) {
         const e = (await db.doc(`entries/${id}`).get()).data() as any;
         for (const u of e?.userIds ?? []) {
-          await notify({ userId: u, title: 'No overlapping dates', body: 'You both posted availability but nothing lines up. Use your extension or agree on a date in the match chat — an organizer steps in if it stays stuck.', deadlineCritical: true, link: `/matches/${d.id}` });
+          await notify({ userId: u, title: 'No overlapping dates', body: 'You both posted availability but nothing lines up. Use your extension or agree on a date in the match chat. An organizer steps in if it stays stuck.', deadlineCritical: true, link: `/matches/${d.id}` });
         }
       }
     }
@@ -401,7 +401,7 @@ export async function dnfSweep(now: number) {
     await notify({
       userId: sc.userId,
       title: `Round ${sc.round}: recorded as DNF`,
-      body: 'The deadline passed with no score, so this round closed as a DNF. The event moves on without it — jump back in next round.',
+      body: 'The deadline passed with no score, so this round closed as a DNF. The event moves on without it. Jump back in next round.',
       link: `/tournaments/${sc.tournamentId}/leaderboard`,
     });
   }
@@ -446,7 +446,7 @@ async function weatherSweep(now: number) {
         for (const id of entryIds) {
           const e = (await db.doc(`entries/${id}`).get()).data() as any;
           for (const u of e?.userIds ?? []) {
-            await notify({ userId: u, title: 'Match voided — weather', body: 'Dangerous weather at your course. The tee time is voided and the match is back to scheduling — post fresh dates. If you booked it, check the course’s rain policy.', deadlineCritical: true, link: `/matches/${d.id}` });
+            await notify({ userId: u, title: 'Match voided: weather', body: 'Dangerous weather at your course. The tee time is voided and the match is back to scheduling. Post fresh dates. If you booked it, check the course’s rain policy.', deadlineCritical: true, link: `/matches/${d.id}` });
           }
         }
       }

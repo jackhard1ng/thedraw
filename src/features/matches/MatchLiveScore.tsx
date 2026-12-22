@@ -65,7 +65,7 @@ export function MatchLiveScore({
   const [error, setError] = useState<string | null>(null);
 
   const leadLine = state.allSquareAfterRegulation
-    ? `All square after ${totalHoles} — sudden death from hole ${totalHoles + 1}`
+    ? `All square after ${totalHoles}, sudden death from hole ${totalHoles + 1}`
     : state.winnerEntryId && state.margin
       ? `${nameOf(state.winnerEntryId)} wins ${state.margin}`
       : state.up === 0
@@ -104,7 +104,7 @@ export function MatchLiveScore({
   return (
     <Card className="p-4">
       <div className="flex items-center justify-between">
-        <p className="font-display uppercase tracking-wide text-xs text-tournament">● Live scoring</p>
+        <p className="font-display text-sm text-tournament">● Live scoring</p>
         {inMatch && !isKeeper && (
           <button
             className="text-xs text-ink-faint underline underline-offset-2"
@@ -134,7 +134,7 @@ export function MatchLiveScore({
       {isKeeper && (
         <div className="mt-4 border-t border-rule pt-3">
           <div className="mb-2 flex items-center justify-between">
-            <span className="font-display uppercase tracking-wide text-xs text-ink-soft">Enter hole</span>
+            <span className="font-display text-sm text-ink-soft">Enter hole</span>
             <div className="flex items-center gap-2 text-sm">
               <button className="btn-quiet px-2" onClick={() => setHole(Math.max(1, hole - 1))} disabled={hole <= 1}>
                 −
@@ -205,7 +205,7 @@ export function MatchLiveScore({
       {!isKeeper && (
         <>
           <p className="mt-3 border-t border-rule pt-3 text-xs text-ink-faint">
-            {match.scorekeeperUid ? 'The scorekeeper is entering holes.' : 'No scorekeeper yet — tap “Keep score” to take it.'}{' '}
+            {match.scorekeeperUid ? 'The scorekeeper is entering holes.' : 'No scorekeeper yet. Tap “Keep score” to take it.'}{' '}
             Watch it update live.
           </p>
           {error && <p className="mt-2 text-sm text-tournament">{error}</p>}

@@ -42,14 +42,14 @@ function PublicShell({ children }: { children: React.ReactNode }) {
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-paper-raised/95 p-3 text-center backdrop-blur">
         <a
           href="/"
-          className="font-display uppercase tracking-wide text-sm text-tournament"
+          className="font-display text-sm text-tournament"
           onClick={() => {
             // Remember where they were, so a shared event link survives signup
             // and drops them back on the game instead of a strange board.
             localStorage.setItem(RETURN_TO_KEY, window.location.pathname);
           }}
         >
-          The Draw — sign in to play →
+          Sign in to play
         </a>
       </div>
     </div>

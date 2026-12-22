@@ -71,7 +71,7 @@ export const updateCourseData = onCall<{
   const uid = requireAuth(req.auth);
   const ref = db.doc(`courses/${req.data.placeId}`);
   const course = (await ref.get()).data() as { marketId: string } | undefined;
-  if (!course) throw new HttpsError('not-found', 'Course not found — select it once via search first.');
+  if (!course) throw new HttpsError('not-found', 'Course not found. Select it once via search first.');
   await requireOrganizer(uid, course.marketId);
 
   const patch: Record<string, unknown> = {};

@@ -127,7 +127,7 @@ export function InstantEventPage() {
     <div className="mx-auto max-w-sheet px-4 py-6">
       <SectionHeader>Start a game</SectionHeader>
       <p className="mb-5 text-sm text-ink-soft">
-        Pick a template, set the details, and it's live — a real game with a
+        Pick a template, set the details, and it's live, a real game with a
         published purse and an itemized platform fee. Challenge one person to a{' '}
         <span className="text-ink">heads-up match</span>, or spin up a small
         tournament. You can play in it.
@@ -146,7 +146,7 @@ export function InstantEventPage() {
             className={`p-3 ${tpl?.id === t.id ? 'border-tournament ring-1 ring-tournament' : ''}`}
           >
             <div className="flex items-center justify-between">
-              <span className="font-display uppercase tracking-wide">{t.name}</span>
+              <span className="font-display">{t.name}</span>
               <span className="text-xs text-ink-faint">
                 <Num>{t.fieldSize}</Num>{' '}
                 {t.formatId.toLowerCase().includes('scramble') ? 'teams' : 'players'}
@@ -208,7 +208,7 @@ export function InstantEventPage() {
           {isHeadsUp && (
             <p className="rounded-sm border border-tournament/30 bg-tournament/5 p-3 text-xs text-ink-soft">
               <span className="text-ink">Heads-up match.</span> You and one
-              opponent. It's net match play — the higher handicap gets strokes,
+              opponent. It's net match play. The higher handicap gets strokes,
               so a 4 and a 14 play an even game. Winner takes the pot; the only
               cut is the platform fee.
             </p>
@@ -216,7 +216,7 @@ export function InstantEventPage() {
 
           {tpl.netCapable && (
             <p className="rounded-sm border border-pine/30 bg-pine/5 p-3 text-xs text-ink-soft">
-              This game pays <span className="text-ink">two divisions</span> —
+              This game pays <span className="text-ink">two divisions</span>:
               low gross and low net (handicaps applied). The payout below is
               split evenly between them, so your higher-handicap buddies have a
               real shot. Net uses the course rating when it's on file, otherwise
@@ -262,7 +262,7 @@ export function InstantEventPage() {
                 At a full field of <Num>{tpl.fieldSize}</Num>.{' '}
                 {tpl.fieldSizeMin && tpl.fieldSizeMin < tpl.fieldSize ? (
                   <>
-                    Runs at <Num>{tpl.fieldSizeMin}</Num>+ players — cards are
+                    Runs at <Num>{tpl.fieldSizeMin}</Num>+ players. Cards are
                     charged only if the event runs, and the purse scales with
                     the field.
                   </>
@@ -293,7 +293,7 @@ export function InstantEventPage() {
           )}
 
           <Button variant="primary" className="w-full" disabled={!valid || busy} onClick={submit}>
-            {busy ? 'Creating…' : 'Create — it goes live now'}
+            {busy ? 'Creating…' : 'Create game'}
           </Button>
         </div>
       )}

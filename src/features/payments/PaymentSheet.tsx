@@ -38,7 +38,7 @@ function SheetInner({
         : stripe.confirmSetup({ elements, redirect: 'if_required' });
     const { error: err } = await confirm;
     if (err) {
-      setError(err.message ?? 'Payment failed — try another card.');
+      setError(err.message ?? 'Payment failed. Try another card.');
       setBusy(false);
       return;
     }
@@ -90,7 +90,7 @@ export function PaymentSheet({
     return (
       <p className="text-sm text-ink-soft">
         Card payments aren't available yet on this deployment. Nothing was
-        charged and your spot is not held — check back soon.
+        charged and your spot is not held. Check back soon.
       </p>
     );
   }

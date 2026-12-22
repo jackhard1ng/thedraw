@@ -58,6 +58,8 @@ export function DrawCard() {
     (r) => r.day === day && Math.abs(r.index - myIndex) <= 8,
   ).length;
 
+  const dayName = day[0].toUpperCase() + day.slice(1);
+
   async function toggle() {
     setBusy(true);
     setError(null);
@@ -74,11 +76,11 @@ export function DrawCard() {
   return (
     <Card className="mb-4 border-tournament/30 p-4">
       <div className="flex items-baseline justify-between">
-        <p className="font-display uppercase tracking-wide text-ink">
+        <p className="font-display text-ink">
           Enter the draw
         </p>
         <span className="text-xs text-ink-faint">
-          <Num>{countForDay}</Num> near your level in for {day.slice(0, 3)}
+          <Num>{countForDay}</Num> near your level for {dayName}
         </span>
       </div>
       <p className="mt-1 text-sm text-ink-soft">
@@ -86,12 +88,12 @@ export function DrawCard() {
       </p>
       <p className="mt-1 text-xs text-ink-faint">
         {(profile?.areas?.length ?? 0) > 0 ? (
-          <>Matching in: {profile!.areas!.map((a) => areaLabel(marketId, a)).join(', ')} · </>
+          <>Matching in: {profile!.areas!.map((a) => areaLabel(marketId, a)).join(', ')}. </>
         ) : (
-          <>Matching anywhere in the metro · </>
+          <>Matching anywhere in the metro. </>
         )}
         <Link to="/profile" className="text-tournament underline underline-offset-2">
-          set your areas
+          Set your areas
         </Link>
       </p>
 
@@ -101,7 +103,7 @@ export function DrawCard() {
             key={d.key}
             type="button"
             onClick={() => setDay(d.key)}
-            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-display uppercase tracking-wide transition-colors ${
+            className={`shrink-0 rounded-md border px-3 py-1.5 text-sm font-display transition-colors ${
               day === d.key
                 ? 'border-tournament bg-tournament text-paper'
                 : 'border-rule-strong text-ink-soft'
@@ -131,8 +133,8 @@ export function DrawCard() {
         {busy
           ? '…'
           : mine
-            ? `You're in ${day.slice(0, 3)}'s draw — tap to withdraw`
-            : `Put me in ${day.slice(0, 3)}'s draw`}
+            ? `Leave ${dayName}'s draw`
+            : `Put me in ${dayName}'s draw`}
       </Button>
       {mine && (
         <p className="mt-2 text-xs text-ink-faint">

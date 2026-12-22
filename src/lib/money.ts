@@ -75,7 +75,7 @@ export function itemizeEntry(entryFeeCents: Cents, adminFeePercent: number) {
     entryFeeCents,
     prizeCents,
     adminCents,
-    line: `${formatCents(entryFeeCents)} entry — ${formatCents(
+    line: `${formatCents(entryFeeCents)} entry: ${formatCents(
       prizeCents,
     )} prize fund, ${formatCents(adminCents)} tournament administration`,
   };

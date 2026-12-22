@@ -233,7 +233,7 @@ export const cancelTournament = onCall<{ tournamentId: string }>(async (req) => 
   // money is captured the event plays out (or an organizer voids a specific
   // unplayed match, which refunds) — cancelling here would strand captured money.
   if (t.status !== 'draft' && t.status !== 'open') {
-    throw new HttpsError('failed-precondition', 'This event has already locked — money is captured, so it can’t be cancelled here.');
+    throw new HttpsError('failed-precondition', 'This event has already locked. Money is captured, so it can’t be cancelled here.');
   }
   await voidAllAuthorizations(req.data.tournamentId);
   await ref.update({ status: 'cancelled' });
@@ -471,7 +471,7 @@ export const confirmEntryPayment = onCall<{ entryId: string }>(async (req) => {
   if (e.paymentMode === 'setup' && e.setupIntentId) {
     const si = await retrieveSetupIntent(e.setupIntentId);
     if (si.status !== 'succeeded' || !si.payment_method) {
-      throw new HttpsError('failed-precondition', 'Card was not saved — try again.');
+      throw new HttpsError('failed-precondition', 'Card was not saved. Try again.');
     }
     await eRef.update({
       paymentStatus: 'methodSaved',
@@ -484,7 +484,7 @@ export const confirmEntryPayment = onCall<{ entryId: string }>(async (req) => {
   if (e.paymentIntentId) {
     const pi = await retrievePaymentIntent(e.paymentIntentId);
     if (pi.status !== 'requires_capture') {
-      throw new HttpsError('failed-precondition', 'Payment was not completed — try again.');
+      throw new HttpsError('failed-precondition', 'Payment was not completed. Try again.');
     }
     await eRef.update({ paymentStatus: 'authorized' });
     await maybeLockWhenFull(e.tournamentId); // last paid seat → lock now (#2)
@@ -617,7 +617,7 @@ export async function runClose(tournamentId: string) {
     await Promise.all(
       entries.flatMap((e) =>
         (e.userIds as string[]).map((u) =>
-          notify({ userId: u, title: `${t.name} cancelled`, body: "It didn't fill — your hold was released and nothing was charged.", deadlineCritical: true, link: `/tournaments/${tournamentId}` }),
+          notify({ userId: u, title: `${t.name} cancelled`, body: "It didn't fill. Your hold was released and nothing was charged.", deadlineCritical: true, link: `/tournaments/${tournamentId}` }),
         ),
       ),
     );
@@ -840,9 +840,9 @@ export async function runClose(tournamentId: string) {
           body:
             format?.scoring === 'matchPlay'
               ? entries.length === 2
-                ? 'Your match is set — confirm the tee time, chat, and keep score inside.'
-                : 'The draw is made — open your match to schedule it.'
-              : 'The field is locked — your group and live scoring are on the event page.',
+                ? 'Your match is set. Confirm the tee time, chat, and keep score inside.'
+                : 'The draw is made. Open your match to schedule it.'
+              : 'The field is locked. Your group and live scoring are on the event page.',
           deadlineCritical: true,
           link: `/tournaments/${tournamentId}`,
         }),

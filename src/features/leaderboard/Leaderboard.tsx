@@ -29,7 +29,7 @@ export function LbTable({
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-ink text-left font-display uppercase tracking-wide text-xs text-ink-soft">
+          <tr className="border-b border-ink text-left font-display text-sm text-ink-soft">
             <th className="py-1 pr-2">Pos</th>
             <th className="py-1 pr-2">Player</th>
             <th className="py-1 pr-2 text-right">Hcp</th>
@@ -103,8 +103,8 @@ export function Leaderboard({ tournamentId }: { tournamentId: string }) {
   return (
     <div className="space-y-8">
       {anyLive && (
-        <p className="font-display uppercase tracking-wide text-xs text-tournament">
-          ● Live — scores update as groups play
+        <p className="font-display text-sm text-tournament">
+          ● Live. Scores update as groups play
         </p>
       )}
       <div>
@@ -112,7 +112,7 @@ export function Leaderboard({ tournamentId }: { tournamentId: string }) {
         <LbTable rows={gross} inputs={inputs} roundCount={roundCount} />
       </div>
       <p className="text-xs text-ink-faint">
-        The small figure under each round is your differential — strokes above or
+        The small figure under each round is your differential, strokes above or
         below your index that round. An asterisk marks a score still awaiting a
         partner's confirmation.
       </p>
@@ -121,7 +121,7 @@ export function Leaderboard({ tournamentId }: { tournamentId: string }) {
           <h2 className="mb-2 border-b border-ink pb-1 text-lg">Net</h2>
           {net.length === 0 ? (
             <p className="text-sm text-ink-faint">
-              No net scores yet — needs course handicaps from a supported course.
+              No net scores yet. Needs course handicaps from a supported course.
             </p>
           ) : (
             <LbTable rows={net} inputs={inputs} roundCount={roundCount} />

@@ -31,7 +31,7 @@ const monthYear = (ts: Ts | null | undefined) =>
 function sourceExplainer(user: User): string {
   const h = user.handicap;
   if (h.source === 'self') {
-    return `Self-declared — they entered this number themselves; nobody has checked it. Updated ${shortDate(h.updatedAt ?? user.createdAt)}.`;
+    return `Self-declared. They entered this number themselves; nobody has checked it. Updated ${shortDate(h.updatedAt ?? user.createdAt)}.`;
   }
   if (!h.verifiedAt) {
     return `${h.source === 'ghin' ? 'GHIN' : 'Linked record'} claimed, not yet checked by an organizer. Updated ${shortDate(h.updatedAt ?? user.createdAt)}.`;
@@ -64,7 +64,7 @@ function Reliability({ user, userId }: { user: User; userId: string }) {
   return (
     <div className="space-y-1 text-sm">
       {committed === 0 ? (
-        <p className="text-ink-faint">New to The Draw — no committed rounds yet.</p>
+        <p className="text-ink-faint">New to The Draw. No committed rounds yet.</p>
       ) : (
         <p className="text-ink">
           Played <Num>{played}</Num> of <Num>{committed}</Num> committed rounds
@@ -168,7 +168,7 @@ function HeadToHead({ userId, viewerId }: { userId: string; viewerId: string }) 
   if (!rows || record.n === 0) return null;
   return (
     <Card className="mt-4 p-3 text-sm">
-      <span className="font-display uppercase tracking-wide text-xs text-ink-faint">You vs them</span>
+      <span className="font-display text-sm text-ink-faint">You vs them</span>
       <span className="ml-2 text-ink">
         <Num>{record.w}</Num>–<Num>{record.l}</Num> in <Num>{record.n}</Num> match{record.n === 1 ? '' : 'es'}
       </span>
@@ -298,7 +298,7 @@ export function PlayerProfilePage() {
       <Card className="mt-6 p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="font-display uppercase tracking-wide text-xs text-ink-faint">Plays off</p>
+            <p className="font-display text-sm text-ink-faint">Plays off</p>
             <p className="mt-1 text-xl">
               <Num>{indexLine(user.handicap, user.tourIndex)}</Num>
             </p>
@@ -319,8 +319,8 @@ export function PlayerProfilePage() {
         <p className="mt-3 border-t border-rule pt-2 text-xs text-ink-soft">{sourceExplainer(user)}</p>
         {user.tourIndex != null && (
           <p className="mt-1 text-xs text-ink-soft">
-            Tour Index <Num>{formatIndex(user.tourIndex)}</Num> is set by an organizer from their play here —
-            it's the number used when they enter competitions.
+            Tour Index <Num>{formatIndex(user.tourIndex)}</Num> is set by an organizer from their play here.
+            It's the number used when they enter competitions.
           </p>
         )}
       </Card>

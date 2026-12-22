@@ -42,12 +42,12 @@ export function PayoutGrid({
           .sort((a, b) => a.r.place - b.r.place);
         return (
           <div key={div} className="mb-4">
-            <p className="mb-1 font-display uppercase tracking-wide text-xs text-ink-faint">
-              {div} division
+            <p className="mb-1 font-display text-sm text-ink-faint">
+              {div === 'net' ? 'Net' : 'Gross'} division
             </p>
             <table className="w-full text-sm">
               <thead>
-                <tr className="border-b border-ink text-left font-display uppercase tracking-wide text-xs text-ink-soft">
+                <tr className="border-b border-ink text-left font-display text-sm text-ink-soft">
                   <th className="py-1">Place</th>
                   <th className="py-1 text-right">Share</th>
                   {cents && <th className="py-1 text-right">Projected</th>}

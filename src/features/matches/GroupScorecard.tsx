@@ -80,9 +80,9 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
   if (group.status === 'closed') {
     return (
       <Card className="p-4">
-        <p className="font-display uppercase tracking-wide text-xs text-ink-faint">Your group</p>
+        <p className="font-display text-sm text-ink-faint">Your group</p>
         <p className="mt-1 text-sm text-ink-soft">
-          Cards are posted — confirm yours below. Final scores:
+          Cards are posted. Confirm yours below. Final scores:
         </p>
         <div className="mt-2 divide-y divide-rule text-sm">
           {group.entryIds.map((eid) => (
@@ -99,7 +99,7 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
   return (
     <Card className="p-4">
       <div className="flex items-center justify-between">
-        <p className="font-display uppercase tracking-wide text-xs text-tournament">
+        <p className="font-display text-sm text-tournament">
           ● Live · your group
         </p>
         {!isKeeper && (
@@ -137,13 +137,13 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
         <div className="mt-4 border-t border-rule pt-3">
           <div className="mb-3 flex gap-2 text-xs">
             <button
-              className={`flex-1 rounded-sm border px-2 py-1 font-display uppercase tracking-wide ${!paper ? 'border-ink bg-ink text-paper' : 'border-rule-strong text-ink-soft'}`}
+              className={`flex-1 rounded-sm border px-2 py-1 font-display ${!paper ? 'border-ink bg-ink text-paper' : 'border-rule-strong text-ink-soft'}`}
               onClick={() => setPaper(false)}
             >
               Hole by hole
             </button>
             <button
-              className={`flex-1 rounded-sm border px-2 py-1 font-display uppercase tracking-wide ${paper ? 'border-ink bg-ink text-paper' : 'border-rule-strong text-ink-soft'}`}
+              className={`flex-1 rounded-sm border px-2 py-1 font-display ${paper ? 'border-ink bg-ink text-paper' : 'border-rule-strong text-ink-soft'}`}
               onClick={() => setPaper(true)}
             >
               Paper (totals)
@@ -153,7 +153,7 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
           {!paper ? (
             <>
               <div className="mb-2 flex items-center justify-between">
-                <span className="font-display uppercase tracking-wide text-xs text-ink-soft">
+                <span className="font-display text-sm text-ink-soft">
                   Enter hole
                 </span>
                 <div className="flex items-center gap-2 text-sm">
@@ -222,7 +222,7 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
           ) : (
             <>
               <p className="mb-2 text-xs text-ink-faint">
-                Played on paper? Enter each player’s final total — they confirm it
+                Played on paper? Enter each player’s final total. They confirm it
                 the same way.
               </p>
               <div className="space-y-2">

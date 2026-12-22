@@ -25,8 +25,8 @@ export function CreateLeagueForm() {
   const [courses, setCourses] = useState<CoursePick[]>([]);
   const [flightCut, setFlightCut] = useState(''); // optional index split, e.g. "12"
   const [rules, setRules] = useState(
-    'Green fees are paid at the course each week — your entry covers the purse and platform only. ' +
-      'No gimmes — putt everything out. ' +
+    'Green fees are paid at the course each week. Your entry covers the purse and platform only. ' +
+      'No gimmes. Putt everything out. ' +
       'Double par is the max on any hole: pick up and write it down. ' +
       'Play it as it lies; agree any local relief on the first tee. ' +
       'Scores are attested by your group.',
@@ -88,7 +88,7 @@ export function CreateLeagueForm() {
         </Field>
         <Field
           label="Week 1 first tee"
-          hint="This fixes the league night — every week repeats 7 days later."
+          hint="This fixes the league night. Every week repeats 7 days later."
         >
           <input
             type="datetime-local"
@@ -147,7 +147,7 @@ export function CreateLeagueForm() {
 
         <Field
           label="Course rotation"
-          hint="Add courses in order — week 1 plays the first, week 2 the second, and it loops. One course = same place every week."
+          hint="Add courses in order. Week 1 plays the first, week 2 the second, and it loops. One course = same place every week."
         >
           <PlacesAutocomplete onSelect={(c) => setCourses((cs) => [...cs, c])} />
           {courses.length > 0 && (
@@ -172,7 +172,7 @@ export function CreateLeagueForm() {
 
         <Field
           label="Flight split (optional)"
-          hint="An index cutoff, e.g. 15 — makes two flights (A/B: 15.0 & under, C/D: 15.1+) that compete separately each week. 8 or 24 split at the other tier lines."
+          hint="An index cutoff, e.g. 15. Makes two flights (A/B: 15.0 & under, C/D: 15.1+) that compete separately each week. 8 or 24 split at the other tier lines."
         >
           <input
             className="field-input tnum"
@@ -185,7 +185,7 @@ export function CreateLeagueForm() {
 
         <Field
           label="House rules"
-          hint="Shown on every week's page before anyone enters. Edit freely — rules go league to league; these defaults keep the arguments off the green."
+          hint="Shown on every week's page before anyone enters. Edit freely. Rules go league to league; these defaults keep the arguments off the green."
         >
           <textarea
             className="field-input min-h-28"
@@ -201,7 +201,7 @@ export function CreateLeagueForm() {
           the Tour page with one persistent league chat across all {weeks} weeks.
         </Card>
         <Button variant="primary" className="w-full" disabled={!valid || busy} onClick={submit}>
-          {busy ? 'Creating season…' : 'Create the season — week 1 goes live now'}
+          {busy ? 'Creating season…' : 'Create the season. Week 1 goes live now'}
         </Button>
       </div>
     </div>

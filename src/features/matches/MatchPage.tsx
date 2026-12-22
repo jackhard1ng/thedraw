@@ -68,7 +68,7 @@ function MyWinnings({ tournamentId, uid }: { tournamentId: string; uid: string }
   if (!cents) return null;
   return (
     <p className="mt-2 text-sm text-ink">
-      You won <span className="tnum">${(cents / 100).toFixed(2)}</span> — it goes straight to your payout
+      You won <span className="tnum">${(cents / 100).toFixed(2)}</span>. It goes straight to your payout
       account.{' '}
       <Link to="/payouts" className="text-tournament underline underline-offset-2">
         Check payouts
@@ -82,7 +82,7 @@ function CommitteeNote() {
   return (
     <p className="rounded-sm border border-rule bg-paper-sunken p-3 text-xs text-ink-soft">
       You and your opponent are the committee. Agree the result between you. If you
-      can't, either of you can dispute it and an organizer rules — but a disputed
+      can't, either of you can dispute it and an organizer rules, but a disputed
       result costs both players time, so settle it on the course when you can.
     </p>
   );
@@ -382,21 +382,21 @@ export function MatchPage() {
     match.status === 'complete'
       ? `${entryName(match.result.winnerEntryId ?? '')} won ${match.result.margin ?? ''}`.trim()
       : match.status === 'forfeited'
-        ? `${match.forfeitedBy ? `${entryName(match.forfeitedBy)} forfeited` : 'Forfeited'} — ${entryName(match.result.winnerEntryId ?? '')} advances${match.forfeitReason ? `. ${match.forfeitReason}` : ''}`
+        ? `${match.forfeitedBy ? `${entryName(match.forfeitedBy)} forfeited` : 'Forfeited'}. ${entryName(match.result.winnerEntryId ?? '')} advances${match.forfeitReason ? `. ${match.forfeitReason}` : ''}`
         : match.status === 'voided'
-          ? 'Voided — match not played. Any stakes were refunded in full.'
-          : 'Voided — weather';
+          ? 'Voided. Match not played. Any stakes were refunded in full.'
+          : 'Voided: weather';
 
   const STATUS_LABEL: Record<string, string> = {
     pendingOpponent: 'Waiting on an opponent',
     scheduling: 'Scheduling',
     scheduled: 'Scheduled',
     awaitingResult: 'Awaiting result',
-    awaitingConfirmation: match.result?.disputed ? 'Disputed — on hold' : 'Awaiting confirmation',
+    awaitingConfirmation: match.result?.disputed ? 'Disputed, on hold' : 'Awaiting confirmation',
     complete: 'Final',
     forfeited: 'Forfeited',
-    voidedWeather: 'Voided — weather',
-    voided: 'Voided — refunded',
+    voidedWeather: 'Voided: weather',
+    voided: 'Voided, refunded',
   };
 
   // submittedBy is an ENTRY id, not a uid — compare against my entry.
@@ -412,18 +412,18 @@ export function MatchPage() {
           TBD slot it would invent "Opponent: 0.0 — you get 8 strokes". */}
       {match.status === 'pendingOpponent' || twoEntries.length < 2 ? (
         <Card className="p-5">
-          <p className="font-display uppercase tracking-wide text-ink">
+          <p className="font-display text-ink">
             Waiting on your opponent
           </p>
           <p className="mt-2 text-sm text-ink-soft">
             The other side of the draw hasn't finished. You'll get a text the
-            moment your opponent is set — the 48-hour scheduling clock starts
+            moment your opponent is set. The 48-hour scheduling clock starts
             then, not before.
           </p>
         </Card>
       ) : (
       <Card className="border-tournament/40 p-5">
-        <p className="font-display uppercase tracking-wide text-tournament">
+        <p className="font-display text-tournament">
           {card.heading}
         </p>
         <p className="mt-2">
@@ -474,7 +474,7 @@ export function MatchPage() {
             </div>
 
             <div>
-              <p className="mb-2 font-display uppercase tracking-wide text-xs text-ink-soft">
+              <p className="mb-2 font-display text-sm text-ink-soft">
                 Availability log
               </p>
               <ul className="space-y-1 text-sm">
@@ -497,11 +497,11 @@ export function MatchPage() {
 
             {overlapTimes.length > 0 && myEntry && (
               <div>
-                <p className="mb-2 font-display uppercase tracking-wide text-xs text-pine">
-                  Overlapping times — lock one in
+                <p className="mb-2 font-display text-sm text-pine">
+                  Overlapping times. Lock one in
                 </p>
                 <p className="mb-2 text-xs text-ink-faint">
-                  Tapping Set commits both players immediately — your opponent
+                  Tapping Set commits both players immediately. Your opponent
                   gets a text with the time.
                 </p>
                 <div className="space-y-2">
@@ -564,17 +564,17 @@ export function MatchPage() {
 
             {/* Book the tee time (#3) — the one step the app can't do for you. */}
             <div className="rounded-sm border border-rule p-3">
-              <p className="font-display uppercase tracking-wide text-xs text-ink-soft">
+              <p className="font-display text-sm text-ink-soft">
                 Book the tee time
               </p>
               {match.teeBooked ? (
                 <p className="mt-1 text-sm text-pine">
-                  ✓ Booked by {users[match.teeBooked.by]?.displayName ?? 'a player'} — you're set.
+                  ✓ Booked by {users[match.teeBooked.by]?.displayName ?? 'a player'}. You're set.
                 </p>
               ) : (
                 <>
                   <p className="mt-1 text-xs text-ink-faint">
-                    One of you reserves the slot at {course?.name ?? 'the course'} — green
+                    One of you reserves the slot at {course?.name ?? 'the course'}. Green
                     fees are paid there.
                   </p>
                   {course?.bookingUrl ? (
@@ -582,7 +582,7 @@ export function MatchPage() {
                       href={course.bookingUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="mt-2 inline-block font-display uppercase tracking-wide text-sm text-tournament underline underline-offset-2"
+                      className="mt-2 inline-block font-display text-sm text-tournament underline underline-offset-2"
                     >
                       Book at {course.name} ↗
                     </a>
@@ -614,7 +614,7 @@ export function MatchPage() {
             <MatchLiveScore match={match} entries={twoEntries} course={course} nameOf={entryName} />
             {myEntry && (
               <>
-                <p className="font-display uppercase tracking-wide text-xs text-ink-soft">
+                <p className="font-display text-sm text-ink-soft">
                   Or report the result manually
                 </p>
                 <ResultForm matchId={match.id} entries={twoEntries} nameOf={entryName} onError={setError} />
@@ -624,7 +624,7 @@ export function MatchPage() {
                   onClick={async () => {
                     if (
                       !window.confirm(
-                        'Cancel this tee time?\n\n· More than 72h out: free reschedule (one per season), no mark on your record\n· 24–72h out: reschedule with a late-cancel mark on your record\n· Under 24h: the match is forfeited to your opponent\n\nIf you booked the tee time, cancel it with the course — green fees follow the course’s own policy.',
+                        'Cancel this tee time?\n\n· More than 72h out: free reschedule (one per season), no mark on your record\n· 24–72h out: reschedule with a late-cancel mark on your record\n· Under 24h: the match is forfeited to your opponent\n\nIf you booked the tee time, cancel it with the course. Green fees follow the course’s own policy.',
                       )
                     )
                       return;
@@ -664,8 +664,8 @@ export function MatchPage() {
               // A filed dispute HOLDS the result — the 48h auto-confirm copy
               // would be a lie here, and the disputer needs to see it landed.
               <div className="rounded-sm border border-tournament/30 bg-tournament/10 p-3 text-sm">
-                <p className="font-display uppercase tracking-wide text-xs text-tournament">
-                  Disputed — on hold
+                <p className="font-display text-sm text-tournament">
+                  Disputed, on hold
                 </p>
                 <p className="mt-1 text-ink-soft">
                   The dispute went to the market organizer with both players'
@@ -693,7 +693,7 @@ export function MatchPage() {
           match.status === 'voided' ||
           match.status === 'voidedWeather') && (
           <div className="rounded-sm border border-tournament/30 bg-tournament/10 p-4">
-            <p className="font-display uppercase tracking-wide text-tournament">{outcome}</p>
+            <p className="font-display text-tournament">{outcome}</p>
             {match.result.scorecardPhotoUrl && (
               <a
                 href={match.result.scorecardPhotoUrl}

@@ -104,7 +104,7 @@ export const submitReport = onCall<{
   await notify({
     userId: uid,
     title: 'Report received',
-    body: 'Thanks — an organizer will review this. You won’t be identified to the person you reported.',
+    body: 'Thanks. An organizer will review this. You won’t be identified to the person you reported.',
     link: '/inbox',
   });
 
@@ -127,7 +127,7 @@ export const submitReport = onCall<{
         notify({
           userId: orgId,
           title: `${reporters.size} reports against one ${targetType}`,
-          body: 'Multiple independent reports on the same target — worth a look now.',
+          body: 'Multiple independent reports on the same target. Worth a look now.',
           deadlineCritical: true,
           link: '/organizer',
         }),

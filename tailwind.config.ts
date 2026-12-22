@@ -9,30 +9,31 @@ export default {
   theme: {
     extend: {
       colors: {
-        // Base: cool bracket-sheet white
+        // Base: plain white, with a warm neutral for insets
         paper: {
-          DEFAULT: '#F4F6FA',
-          raised: '#FBFCFE',
-          sunken: '#E9EDF4',
+          DEFAULT: '#FFFFFF',
+          raised: '#FFFFFF',
+          sunken: '#F1F2EE',
         },
         // Ink: navy-black, high contrast
         ink: {
           DEFAULT: '#0E1A2B',
-          soft: '#3A4A61',
-          faint: '#69788F',
+          soft: '#3F4753',
+          faint: '#646B75',
         },
-        // Rule lines: cool gray-blue — bracket rails, table dividers
+        // Rule lines: neutral gray for bracket rails and table dividers
         rule: {
-          DEFAULT: '#CBD5E3',
-          strong: '#AFBDD1',
+          DEFAULT: '#DCDED8',
+          strong: '#B4B8AF',
         },
         // Accent: championship blue for advancement, wins, and live state
         tournament: {
           DEFAULT: '#0A46C2',
           soft: '#2E66DE',
         },
-        // Retired accent (was the orange ball); the mark's ball is white now.
-        ball: '#FFFFFF',
+        // Flag yellow: things happening now (live events, unread alerts). Always
+        // paired with ink text; never used for body copy.
+        flag: '#FFCF33',
         // Support: slate steel, secondary only (replaces pine)
         pine: {
           DEFAULT: '#33567A',

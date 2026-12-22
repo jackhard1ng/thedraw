@@ -34,7 +34,7 @@ export function SavedCard() {
       <Card className="p-5">
         <p className="text-ink-soft">
           Save a card once for one-tap re-entry into future events. Your card lives
-          with Stripe, not with The Draw — we never see or store card numbers.
+          with Stripe, not with The Draw. We never see or store card numbers.
         </p>
 
         {saved ? (

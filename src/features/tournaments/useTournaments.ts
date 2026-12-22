@@ -312,6 +312,6 @@ export function entryDisplay(
   if (entry.displayNames?.length) {
     return { name: entry.displayNames.join(' / '), index: entry.combinedIndex };
   }
-  const names = entry.userIds.map((uid) => users[uid]?.displayName ?? '—');
+  const names = entry.userIds.map((uid) => users[uid]?.displayName ?? '-');
   return { name: names.join(' / '), index: entry.combinedIndex };
 }

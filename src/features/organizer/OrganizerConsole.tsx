@@ -115,7 +115,7 @@ export function OrganizerConsole() {
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
       <div className="mb-4 flex items-baseline justify-between">
         <h1 className="text-2xl">Organizer</h1>
-        <span className="text-xs uppercase tracking-widest text-ink-faint">
+        <span className="text-xs text-ink-faint">
           {marketId.toUpperCase()}
         </span>
       </div>
@@ -153,7 +153,7 @@ export function OrganizerConsole() {
               <Link key={t.id} to={`/tournaments/${t.id}`}>
                 <Card className="flex items-center justify-between p-3">
                   <div>
-                    <p className="font-display uppercase tracking-wide text-ink">{t.name}</p>
+                    <p className="font-display text-ink">{t.name}</p>
                     <p className="text-xs text-ink-faint">
                       <Num>{t.entryIds?.length ?? 0}</Num>/<Num>{t.maxEntries}</Num> · closes{' '}
                       {relativeDays(t.registrationCloses)}
@@ -177,7 +177,7 @@ export function OrganizerConsole() {
             {reports.map((r, i) => (
               <Card key={i} className="p-3 text-sm">
                 <p className="text-ink">
-                  <span className="font-display uppercase tracking-wide">{r.targetType}</span> ·{' '}
+                  <span className="font-display">{r.targetType}</span> ·{' '}
                   {r.reason}
                 </p>
                 {r.context && <p className="mt-1 text-ink-faint">{r.context}</p>}
@@ -210,7 +210,7 @@ function QueueTile({
         <p className={`text-2xl ${tone === 'tournament' && n ? 'text-tournament' : 'text-ink'}`}>
           <Num>{n ?? '–'}</Num>
         </p>
-        <p className="font-display uppercase tracking-wide text-xs text-ink-faint">{label}</p>
+        <p className="font-display text-sm text-ink-faint">{label}</p>
       </Card>
     </Link>
   );

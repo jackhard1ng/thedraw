@@ -313,7 +313,7 @@ async function placeIntoSlot(tid: string, round: number, index: number, slot: nu
       await notify({
         userId: u,
         title: `Round ${round}: you play ${nameOf(1 - i)}`,
-        body: 'Your next match is live. Post your availability within 48 hours — silence forfeits.',
+        body: 'Your next match is live. Post your availability within 48 hours. Silence forfeits.',
         deadlineCritical: true,
         link: `/matches/${id}`,
       });

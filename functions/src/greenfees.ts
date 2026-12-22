@@ -64,7 +64,7 @@ export const cancelScheduledMatch = onCall<{ matchId: string }>(async (req) => {
       'scheduling.agreedTime': null,
       'scheduling.deadline': Timestamp.fromMillis(Date.now() + 48 * H),
     });
-    await notifyOpponent('Your opponent used their free reschedule (72h+ notice). Back to scheduling — post fresh dates.');
+    await notifyOpponent('Your opponent used their free reschedule (72h+ notice). Back to scheduling. Post fresh dates.');
     return { ok: true, outcome: 'rescheduled' };
   }
 
@@ -78,7 +78,7 @@ export const cancelScheduledMatch = onCall<{ matchId: string }>(async (req) => {
       'scheduling.deadline': Timestamp.fromMillis(Date.now() + 48 * H),
     });
     await writeReputation(uid, 'lateCancel', req.data.matchId, Date.now());
-    await notifyOpponent('Your opponent cancelled 24–72h out (late-cancel on their record). Back to scheduling — post fresh dates.');
+    await notifyOpponent('Your opponent cancelled 24–72h out (late-cancel on their record). Back to scheduling. Post fresh dates.');
     return { ok: true, outcome: 'rescheduled-late' };
   }
 

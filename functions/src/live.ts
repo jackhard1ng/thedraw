@@ -253,9 +253,9 @@ export const finalizeMatchScores = onCall<{ matchId: string }>(async (req) => {
   const state = netMatchState(holes, m.entryIds, chByEntry, holeHandicapOrder, totalHoles);
   if (!state.winnerEntryId || !state.margin) {
     if (state.allSquareAfterRegulation) {
-      throw new HttpsError('failed-precondition', 'All square after the round — play extra holes (sudden death), enter them, then finish.');
+      throw new HttpsError('failed-precondition', 'All square after the round. Play extra holes (sudden death), enter them, then finish.');
     }
-    throw new HttpsError('failed-precondition', 'The match isn’t decided yet — enter more holes.');
+    throw new HttpsError('failed-precondition', 'The match isn’t decided yet. Enter more holes.');
   }
   // The scorekeeper's own entry is the "submitter"; the OTHER side confirms —
   // so a keeper can never self-confirm (the §4 marker still holds).

@@ -76,9 +76,9 @@ export function preMatchCard(args: {
 
   const strokesLine =
     scratch
-      ? 'Scratch format — no strokes, straight up by design.'
+      ? 'Scratch format: no strokes, straight up by design.'
       : strokes === 0
-      ? 'Scratch match — no strokes given.'
+      ? 'Scratch match: no strokes given.'
       : youGets
         ? `You get ${strokes} stroke${strokes === 1 ? '' : 's'}.`
         : `${oppName} gets ${strokes} stroke${strokes === 1 ? '' : 's'}.`;
@@ -88,12 +88,12 @@ export function preMatchCard(args: {
   let strokeHoles: string | null = null;
   if (strokes > 0) {
     if (perHoleBase > 0 && holes.length && courseName) {
-      strokeHoles = `A stroke on every hole, plus another on holes ${holes.join(', ')} — the ${holes.length} hardest at ${courseName}.`;
+      strokeHoles = `A stroke on every hole, plus another on holes ${holes.join(', ')}, the ${holes.length} hardest at ${courseName}.`;
     } else if (holes.length && courseName) {
-      strokeHoles = `At ${courseName} those fall on holes ${holes.join(', ')} — the ${holes.length} hardest on the card.`;
+      strokeHoles = `At ${courseName} those fall on holes ${holes.join(', ')}, the ${holes.length} hardest on the card.`;
     } else {
       strokeHoles =
-        'Take them on the lowest-numbered holes in the HANDICAP row of the course scorecard — 1 is the hardest.';
+        'Take them on the lowest-numbered holes in the HANDICAP row of the course scorecard. 1 is the hardest.';
     }
   }
 
@@ -118,8 +118,8 @@ export function preMatchCard(args: {
       const receiver = youGets ? 'you' : oppName;
       teeAlternative =
         `Or level it by tees: ${receiver} play${youGets ? '' : 's'} the ${best.fwd} tees while the other plays the ${best.back}` +
-        ` — that covers ${best.covered} of the ${strokes} strokes` +
-        (leftover > 0 ? `, with ${leftover} still taken on the hardest hole${leftover === 1 ? '' : 's'}.` : ' — dead even, no strokes.');
+        `. That covers ${best.covered} of the ${strokes} strokes` +
+        (leftover > 0 ? `, with ${leftover} still taken on the hardest hole${leftover === 1 ? '' : 's'}.` : ', dead even, no strokes.');
     }
   }
 
@@ -133,8 +133,8 @@ export function preMatchCard(args: {
       'Match play, quickly: hole by hole, not total score. Low score wins the ' +
       'hole, ties are halved. Pick up when you can’t win a hole. "3&2" = up ' +
       '3 with 2 to play, match over. All square after 18 → sudden death from #1. ' +
-      'Agree ground rules ON THE FIRST TEE — gimme range, lift-clean-place, ' +
-      'lateral drops — before you play, never after. You two are the committee.',
+      'Agree ground rules ON THE FIRST TEE (gimme range, lift-clean-place, ' +
+      'lateral drops) before you play, never after. You two are the committee.',
   };
 }
 
@@ -170,19 +170,19 @@ export function strokesRule(format: {
     | { type?: string; percent?: number; low?: number; high?: number }
     | null;
   if (a && a.type === 'none') {
-    return 'Scratch — no strokes for anyone, by design. Straight up.';
+    return 'Scratch: no strokes for anyone, by design. Straight up.';
   }
   if (format.scoring === 'matchPlay') {
     return 'Strokes: the difference between your two indexes (half of it over 9 holes), taken on the hardest holes on the card. Equal indexes = scratch match, no strokes.';
   }
   if (!a) {
-    return 'No strokes — everyone plays straight up. Your gross score is your score.';
+    return 'No strokes. Everyone plays straight up. Your gross score is your score.';
   }
   if (typeof a.percent === 'number') {
     return `Net event: you play off ${Math.round(a.percent * 100)}% of your course handicap at the designated course, frozen when the draw is made.`;
   }
   if (typeof a.low === 'number' && typeof a.high === 'number') {
-    return `Team allowance: ${Math.round(a.low * 100)}% of the lower index plus ${Math.round(a.high * 100)}% of the higher — your team plays off the combined number.`;
+    return `Team allowance: ${Math.round(a.low * 100)}% of the lower index plus ${Math.round(a.high * 100)}% of the higher. Your team plays off the combined number.`;
   }
   return 'Stroke allocation is shown on your scorecard before the round.';
 }
@@ -190,13 +190,13 @@ export function strokesRule(format: {
 /** One-sentence glossary — tapping any term returns this inline. No manual (§5). */
 export const GLOSSARY: Record<string, string> = {
   '3&2': 'You were 3 holes up with only 2 left to play, so the match ended early.',
-  halved: 'The hole was tied — neither player wins it, and the match score is unchanged.',
+  halved: 'The hole was tied. Neither player wins it, and the match score is unchanged.',
   conceded: 'Your opponent gave you the hole or the putt; you pick up without finishing.',
   gross: 'Your raw score, before any handicap strokes are applied.',
   net: 'Your score after subtracting your handicap strokes.',
-  'match play': 'A format scored hole by hole — win more holes than your opponent, not fewer total strokes.',
-  'stroke play': 'A format scored by total strokes over the round — lowest total wins.',
+  'match play': 'A format scored hole by hole. Win more holes than your opponent, not fewer total strokes.',
+  'stroke play': 'A format scored by total strokes over the round. Lowest total wins.',
   flight: 'A group of players with similar handicaps competing only against each other.',
   scramble: 'A team format where everyone hits, you pick the best shot, and all play from there.',
-  index: 'Your handicap index — a portable measure of your ability, lower is better.',
+  index: 'Your handicap index, a portable measure of your ability. Lower is better.',
 };

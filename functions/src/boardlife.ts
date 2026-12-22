@@ -56,7 +56,7 @@ export async function boardSweep(now: number) {
         await notify({
           userId: u,
           title: 'How was the round?',
-          body: 'Log your score and attest your group — attested rounds count toward money-event eligibility.',
+          body: 'Log your score and attest your group. Attested rounds count toward money-event eligibility.',
           link: `/post/${d.id}`,
         });
       }
@@ -114,7 +114,7 @@ async function sweepTargetDatedPosts(now: number) {
       for (const u of [p.createdBy, ...p.joinedUserIds]) {
         await notify({
           userId: u,
-          title: 'Group closed — no tee time',
+          title: 'Group closed: no tee time',
           body: 'The day came and went without a confirmed tee time, so the group was closed. If you played anyway, log the round; either way the next draw is one tap.',
           link: '/',
         });
@@ -123,7 +123,7 @@ async function sweepTargetDatedPosts(now: number) {
       await d.ref.update({ bookerNudgeSent: true });
       await notify({
         userId: p.createdBy,
-        title: "You're the booker — lock it in",
+        title: "You're the booker. Lock it in",
         body: `${p.title ?? 'Your round'} is coming up and no tee time is confirmed. Book one and hit "Confirm the tee time" so your group gets locked in.`,
         deadlineCritical: true,
         link: `/post/${d.id}`,
@@ -187,7 +187,7 @@ export const confirmTeeTime = onCall<{
     await notify({
       userId: u,
       title: 'Tee time confirmed',
-      body: `${when}${req.data.courseName ? ` at ${req.data.courseName}` : ''} — you're locked in.`,
+      body: `${when}${req.data.courseName ? ` at ${req.data.courseName}` : ''}. You're locked in.`,
       deadlineCritical: true,
       link: `/post/${req.data.postId}`,
     });
@@ -266,7 +266,7 @@ export const rerunPost = onCall<{ postId: string }>(async (req) => {
     await notify({
       userId: u,
       title: 'Running it back',
-      body: `${user.displayName} rebooked your group for next week — you're already in. Tap to see it (or leave if you can't make it).`,
+      body: `${user.displayName} rebooked your group for next week. You're already in. Tap to see it (or leave if you can't make it).`,
       deadlineCritical: true,
       link: `/post/${newRef.id}`,
     });
@@ -286,7 +286,7 @@ export const attestRound = onCall<{ roundId: string }>(async (req) => {
     | undefined;
   if (!round) throw new HttpsError('not-found', 'Round not found.');
   if (round.userId === uid) {
-    throw new HttpsError('failed-precondition', 'A playing partner attests your round — not you.');
+    throw new HttpsError('failed-precondition', 'A playing partner attests your round, not you.');
   }
   if (round.source !== 'selfReported') {
     throw new HttpsError('failed-precondition', 'Already attested.');
@@ -334,7 +334,7 @@ export const onRoundPosted = onDocumentCreated('roundPosts/{postId}', async (eve
     await notify({
       userId: followerId,
       title: 'Someone you follow posted a round',
-      body: `${post.title ?? 'A new round'} just went on the board — you follow the poster.`,
+      body: `${post.title ?? 'A new round'} just went on the board. You follow the poster.`,
       link: `/post/${event.params.postId}`,
     });
   }

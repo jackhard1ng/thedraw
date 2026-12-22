@@ -137,7 +137,7 @@ export function BracketBoard({
 
           return (
             <div key={round} className="flex flex-col">
-              <p className="mb-2 border-b border-ink pb-1 pl-2 font-display uppercase tracking-widest text-xs text-ink-soft">
+              <p className="mb-2 border-b border-ink pb-1 pl-2 font-display text-sm text-ink-soft">
                 {roundLabel(entriesRemainingAt(round, size))}
               </p>
               <div className="flex flex-1 flex-col justify-around">

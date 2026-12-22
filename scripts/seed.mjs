@@ -167,7 +167,7 @@ const TEMPLATES = [
     // event is the apprenticeship path toward money-event eligibility.
     id: 'freeNine',
     marketId: 'kc',
-    name: 'Open Nine — Free',
+    name: 'Open Nine (free)',
     formatId: 'twilightNine',
     fieldSize: 8,
     fieldSizeMin: 4,

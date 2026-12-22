@@ -44,7 +44,7 @@ export const updateMyIndex = onCall<{ index: number }>(async (req) => {
         displayName: user.displayName,
         ghinNumber: user.handicap.ghinNumber ?? null,
         sourceUrl: user.handicap.sourceUrl ?? null,
-        note: `Index raised ${prev.toFixed(1)} → ${index.toFixed(1)} — re-verify.`,
+        note: `Index raised ${prev.toFixed(1)} → ${index.toFixed(1)}. Re-verify.`,
         status: 'open',
         createdAt: FieldValue.serverTimestamp(),
       });

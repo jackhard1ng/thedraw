@@ -14,9 +14,9 @@ export default defineConfig({
         name: 'The Draw',
         short_name: 'The Draw',
         description:
-          'Find a game worth playing — competitive golf in Kansas City.',
+          'Find a game worth playing: competitive golf in Kansas City.',
         theme_color: '#0A46C2',
-        background_color: '#F4F6FA',
+        background_color: '#FFFFFF',
         display: 'standalone',
         start_url: '/',
         // PNG sizes real installs use (iOS home screen ignores SVG); the SVG

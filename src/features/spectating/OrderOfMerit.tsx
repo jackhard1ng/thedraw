@@ -109,7 +109,7 @@ export function OrderOfMerit() {
 
       const standings: Standing[] = userIds.map((uid) => {
         const s = acc.get(uid)!;
-        return { userId: uid, name: names[uid] ?? '—', ...s };
+        return { userId: uid, name: names[uid] ?? '-', ...s };
       });
       standings.sort((a, b) => b.points - a.points);
       if (!cancelled) setRows(standings);
@@ -125,7 +125,7 @@ export function OrderOfMerit() {
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
       <div className="mb-4 flex items-baseline justify-between">
         <h1 className="text-2xl">Order of Merit</h1>
-        <span className="text-xs uppercase tracking-widest text-ink-faint">
+        <span className="text-xs text-ink-faint">
           {marketId.toUpperCase()}
         </span>
       </div>
@@ -140,7 +140,7 @@ export function OrderOfMerit() {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-ink text-left font-display uppercase tracking-wide text-xs text-ink-soft">
+              <tr className="border-b border-ink text-left font-display text-sm text-ink-soft">
                 <th className="py-1 pr-2">Pos</th>
                 <th className="py-1 pr-2">Player</th>
                 <th className="py-1 pr-2 text-right">Events</th>

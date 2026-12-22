@@ -84,7 +84,7 @@ export function sourceBadge(
   if (source === 'self') return { label: 'Self-declared', tone: 'expired' };
   if (!verifiedAt) {
     return {
-      label: source === 'ghin' ? 'GHIN — pending' : 'Link — pending',
+      label: source === 'ghin' ? 'GHIN pending' : 'Link pending',
       tone: 'expired',
     };
   }

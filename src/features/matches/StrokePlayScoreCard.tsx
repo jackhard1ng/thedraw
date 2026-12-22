@@ -17,9 +17,9 @@ import { useTournamentEntries, useTournamentScorecards } from '@/features/tourna
 
 const CARD_STATUS_LABEL: Record<string, string> = {
   awaitingResult: 'Waiting on your score',
-  awaitingConfirmation: 'Submitted — awaiting a partner’s confirmation',
+  awaitingConfirmation: 'Submitted, awaiting a partner’s confirmation',
   complete: 'Official',
-  disputed: 'Disputed — on hold until an organizer rules',
+  disputed: 'Disputed, on hold until an organizer rules',
   dnf: 'Did not finish',
 };
 
@@ -105,7 +105,7 @@ export function StrokePlayScoreCard({
     <div className="space-y-6">
       <Card className="p-4">
         <div className="flex items-center justify-between">
-          <p className="font-display uppercase tracking-wide text-ink">Your card</p>
+          <p className="font-display text-ink">Your card</p>
           <div className="flex items-center gap-2 text-sm">
             <span className="text-ink-faint">Round</span>
             <input
@@ -127,7 +127,7 @@ export function StrokePlayScoreCard({
             {myCard.courseHandicap != null && (
               <p className="text-xs text-ink-soft">
                 Your playing handicap for this round is{' '}
-                <Num>{myCard.courseHandicap}</Num> (frozen at the draw) — submit
+                <Num>{myCard.courseHandicap}</Num> (frozen at the draw). Submit
                 gross; net is computed for you.
               </p>
             )}
@@ -171,11 +171,11 @@ export function StrokePlayScoreCard({
 
       {toConfirm.length > 0 && (
         <div>
-          <p className="mb-2 font-display uppercase tracking-wide text-xs text-ink-soft">
+          <p className="mb-2 font-display text-sm text-ink-soft">
             Confirm a card
           </p>
           <p className="mb-2 text-xs text-ink-faint">
-            You're vouching that the score is right — you watched it happen, or
+            You're vouching that the score is right: you watched it happen, or
             it's your own card as your scorekeeper posted it.
           </p>
           <div className="space-y-2">
@@ -218,7 +218,7 @@ function ConfirmRow({
       <div className="flex items-center justify-between">
         <div className="text-sm">
           <span className="text-ink">
-            {playerName} — R<Num>{round}</Num> · gross <Num>{gross}</Num>
+            {playerName}, R<Num>{round}</Num> · gross <Num>{gross}</Num>
           </span>
           {deadline && (
             <span className="ml-2 text-xs text-ink-faint">
@@ -256,7 +256,7 @@ function ConfirmRow({
       {disputing && (
         <div className="mt-3 space-y-2 border-t border-rule pt-3">
           <p className="text-xs text-ink-faint">
-            Only flag a card you believe is wrong — it holds the event (and any
+            Only flag a card you believe is wrong. It holds the event (and any
             payout) until an organizer rules. Say what's off.
           </p>
           <input

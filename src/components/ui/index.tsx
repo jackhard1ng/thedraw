@@ -36,7 +36,7 @@ export function Rule({ className = '' }: { className?: string }) {
   return <hr className={`sheet-rule ${className}`} />;
 }
 
-export type BadgeTone = 'fresh' | 'stale' | 'expired' | 'tournament' | 'neutral';
+export type BadgeTone = 'fresh' | 'stale' | 'expired' | 'tournament' | 'live' | 'neutral';
 
 /** Verification and status badges. Shown as a fact, never a star rating (§4). */
 export function Badge({
@@ -51,11 +51,12 @@ export function Badge({
     stale: 'bg-stale/10 text-stale border-stale/40',
     expired: 'bg-ink-faint/10 text-ink-faint border-ink-faint/30',
     tournament: 'bg-tournament/10 text-tournament border-tournament/30',
+    live: 'bg-flag text-ink border-flag',
     neutral: 'bg-paper-sunken text-ink-soft border-rule',
   };
   return (
     <span
-      className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-xs font-display uppercase tracking-wide ${map[tone]}`}
+      className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-sm font-display font-medium ${map[tone]}`}
     >
       {children}
     </span>
@@ -75,9 +76,9 @@ export function Card({
   return (
     <div
       onClick={onClick}
-      className={`rise-in rounded-md border border-rule bg-paper-raised shadow-sm transition-all duration-150 ${
+      className={`rounded-md border border-rule bg-paper-raised transition-colors duration-150 ${
         onClick
-          ? 'cursor-pointer hover:-translate-y-0.5 hover:border-rule-strong hover:shadow-md'
+          ? 'cursor-pointer hover:border-rule-strong'
           : ''
       } ${className}`}
     >
@@ -113,7 +114,7 @@ export function SectionHeader({
 }) {
   return (
     <div className="flex items-baseline justify-between border-b border-ink pb-1 mb-3">
-      <h2 className="text-lg">{children}</h2>
+      <h2 className="text-xl">{children}</h2>
       {right}
     </div>
   );

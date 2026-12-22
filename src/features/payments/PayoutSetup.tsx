@@ -46,7 +46,7 @@ export function PayoutSetup() {
       <Card className="p-5">
         <p className="text-ink-soft">
           Winnings go straight to <span className="text-ink">your own</span>{' '}
-          payout account through Stripe — we never keep a balance of your money.
+          payout account through Stripe. We never keep a balance of your money.
           The only fee is the small platform fee shown before you enter; nothing
           comes out of a payout after that.
         </p>
@@ -57,14 +57,14 @@ export function PayoutSetup() {
           </div>
         ) : onboarded ? (
           <div className="mt-4 rounded-sm border border-pine/40 bg-pine/10 p-3 text-sm text-pine">
-            Payouts are active. Winnings land in your bank automatically —
+            Payouts are active. Winnings land in your bank automatically,
             anything that was waiting pays out within the hour.
           </div>
         ) : (
           <>
             {started && (
               <p className="mt-4 text-sm text-tournament">
-                Onboarding was started but not finished — Stripe can't pay you
+                Onboarding was started but not finished. Stripe can't pay you
                 yet. Pick up where you left off:
               </p>
             )}

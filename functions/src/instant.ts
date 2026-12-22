@@ -206,8 +206,8 @@ export const createInstantEvent = onCall<{
     roundDeadlineDays: 1,
     // Baseline ground rules on every money game — the rest is first-tee talk.
     rules:
-      'Green fees are paid at the course — your entry is purse and platform only. ' +
-      'No gimmes outside match play — putt everything out. ' +
+      'Green fees are paid at the course. Your entry is purse and platform only. ' +
+      'No gimmes outside match play. Putt everything out. ' +
       'Agree any local relief (lift-clean-place, lateral drops) on the first tee, never after.',
     status: 'open', // live immediately — no review, no waiting
     entryIds: [],

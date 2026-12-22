@@ -98,8 +98,8 @@ export function ResultsFeed() {
         const size = sizeByTournament.get(m.data.tournamentId) ?? 2;
         return {
           id: m.id,
-          winner: winEntry ? entryDisplay(winEntry, users).name : '—',
-          loser: loseEntry ? entryDisplay(loseEntry, users).name : '—',
+          winner: winEntry ? entryDisplay(winEntry, users).name : '-',
+          loser: loseEntry ? entryDisplay(loseEntry, users).name : '-',
           margin: m.data.result.margin ?? '',
           round: roundLabel(entriesRemainingAt(m.data.round, size)),
           at: m.data.result.confirmedAt?.toMillis() ?? m.data.result.submittedAt?.toMillis() ?? 0,
@@ -119,7 +119,7 @@ export function ResultsFeed() {
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
       <div className="mb-4 flex items-baseline justify-between">
         <h1 className="text-2xl">Results</h1>
-        <span className="text-xs uppercase tracking-widest text-ink-faint">
+        <span className="text-xs text-ink-faint">
           {marketId.toUpperCase()}
         </span>
       </div>
@@ -135,7 +135,7 @@ export function ResultsFeed() {
           {items.map((it) => (
             <Card key={it.id} className="p-3">
               <p className="text-ink">
-                <span className="font-display uppercase tracking-wide text-tournament">
+                <span className="font-display text-tournament">
                   {it.winner}
                 </span>{' '}
                 def. {it.loser} <Num>{it.margin}</Num>

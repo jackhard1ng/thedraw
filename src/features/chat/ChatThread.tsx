@@ -58,7 +58,7 @@ export function ChatThread({ threadId }: { threadId: string }) {
     } catch {
       // A rejected write must not eat the message — restore it for retry.
       setText(body);
-      setSendError("Message didn't send — check your connection and try again.");
+      setSendError("Message didn't send. Check your connection and try again.");
     }
   }
 
@@ -80,7 +80,7 @@ export function ChatThread({ threadId }: { threadId: string }) {
                 }`}
               >
                 {!mine && (
-                  <p className="mb-0.5 text-xs font-display uppercase tracking-wide text-ink-faint">
+                  <p className="mb-0.5 text-sm font-display text-ink-faint">
                     {m.authorName}
                   </p>
                 )}

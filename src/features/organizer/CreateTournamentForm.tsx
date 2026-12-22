@@ -190,7 +190,7 @@ export function CreateTournamentForm() {
         )}
 
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Min entries" hint="Below this, every hold is released — nobody is charged.">
+          <Field label="Min entries" hint="Below this, every hold is released. Nobody is charged.">
             <input
               type="number"
               className="field-input tnum"
@@ -299,7 +299,7 @@ export function CreateTournamentForm() {
               {free ? 'What it’s played for' : 'Sponsored prizes'}
             </SectionHeader>
             <p className="mb-2 text-xs text-ink-faint">
-              Put up by you or a sponsor — not pooled from entry fees. Shown on the
+              Put up by you or a sponsor, not pooled from entry fees. Shown on the
               event page before anyone enters.
             </p>
             <div className="space-y-2">
@@ -424,7 +424,7 @@ export function CreateTournamentForm() {
         </div>
         {profile && profile.role !== 'organizer' && profile.role !== 'admin' && (
           <p className="text-xs text-tournament">
-            Only organizers can create tournaments — the server will reject this.
+            Only organizers can create tournaments. The server will reject this.
           </p>
         )}
       </div>
