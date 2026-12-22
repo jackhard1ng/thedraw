@@ -117,9 +117,8 @@ export async function maybeCompleteTournament(tournamentId: string) {
   const isCash = t.entryFeeCents > 0 && t.prizeType === 'cashPurse';
   if (isCash) {
     const activeCount = entries.filter((e) => e.status !== 'withdrawn').length;
-    const { adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent, { teamSize: format?.teamSize ?? 1, maxEntries: t.maxEntries });
-    const collected = t.entryFeeCents * activeCount;
-    const pool = Math.max(0, collected - adminCents * activeCount);
+    // The fee was charged on top, so every stake goes to the prizes.
+    const pool = t.entryFeeCents * activeCount;
     assignments = computePayouts(pool, t.payoutTable as PayoutRow[], standings, t.doubleDipRule);
   }
   // Prize money the host put up. A place nobody finished in stays with the
@@ -175,8 +174,8 @@ export async function maybeCompleteTournament(tournamentId: string) {
   // --- Payouts (only for cash-purse events) ---
   if (isCash) {
     const activeCount = entries.filter((e) => e.status !== 'withdrawn').length;
-    const { adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent, { teamSize: format?.teamSize ?? 1, maxEntries: t.maxEntries });
-    const collectedCents = t.entryFeeCents * activeCount;
+    const { adminCents, chargeCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent, { teamSize: format?.teamSize ?? 1, maxEntries: t.maxEntries });
+    const collectedCents = chargeCents * activeCount;
     const adminTotal = adminCents * activeCount;
     // (The prize pool itself was computed above, before awards were written.)
 
@@ -191,8 +190,8 @@ export async function maybeCompleteTournament(tournamentId: string) {
       | undefined;
     if (market?.marketOrganizerId && (market.organizerSharePercent ?? 0) > 0) {
       // Share is computed on the fee NET of card processing (~2.9% + 30¢ per
-      // entry) — on a capped-fee $500 head-to-head the processing eats most of
-      // the $40 fee, and sharing the gross would put the platform underwater.
+      // entry). On a small match the processing eats a big part of
+      // the fee, and sharing the gross would put the platform underwater.
       const processingCents = Math.round(collectedCents * 0.029) + 30 * activeCount;
       const orgBase = Math.max(0, adminTotal - processingCents);
       const orgCut = Math.round((orgBase * market.organizerSharePercent!) / 100);

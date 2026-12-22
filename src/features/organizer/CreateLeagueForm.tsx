@@ -118,7 +118,7 @@ export function CreateLeagueForm() {
         </div>
 
         <div className="grid grid-cols-3 gap-4">
-          <Field label="Weekly entry" hint="Blank = free.">
+          <Field label="Weekly stake" hint="Blank = free.">
             <input
               className="field-input tnum"
               inputMode="decimal"
@@ -127,7 +127,7 @@ export function CreateLeagueForm() {
               onChange={(e) => setFee(e.target.value)}
             />
           </Field>
-          <Field label="Fee (%)" hint="6 is standard: $3 on a $20 entry.">
+          <Field label="Fee (%)" hint="6 is standard: adds $3 to a $20 stake.">
             <input
               type="number" min={0} max={30}
               className="field-input tnum"

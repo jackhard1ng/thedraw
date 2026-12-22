@@ -106,8 +106,8 @@ export function TermsPage() {
           Joining is free. When you join a game with a stake, your card is{' '}
           <em>held</em>, not charged. The stake is captured only when the field
           locks; if the game doesn’t fill or is canceled, the hold is released and
-          you are never charged. The winner receives the pot minus a small platform
-          fee, shown itemized before you join (whole dollars, never more than $20 per player). Winnings transfer directly to your own connected
+          you are never charged. Every stake goes to the prizes. A platform
+          fee is added on top of your stake, and the total is shown before you join (whole dollars, $3 to $20 per player). Winnings transfer directly to your own connected
           payout account. The Draw never keeps a balance of your money. Free
           launch events have no player payment at all. See the{' '}
           <Link to="/refunds" className="underline">Refund &amp; Cancellation Policy</Link>{' '}
@@ -115,8 +115,8 @@ export function TermsPage() {
         </p>
         <p>
           <strong>Green fees always stay with the course.</strong> You pay the
-          course directly for your round; The Draw never handles green fees. Stakes
-          cover the pot and the stated platform fee only.
+          course directly for your round; The Draw never handles green fees. What you
+          pay to enter covers your stake and the stated platform fee only.
         </p>
       </div>
 
@@ -276,8 +276,8 @@ export function RefundsPage() {
           you. If you pull out after that or don’t show, your stake stays in the
           pot. In a heads-up match the match is forfeited to your opponent, and
           a reliability mark is recorded on your profile. A match neither player
-          could play can be voided by an organizer, and both stakes are refunded
-          in full. If something genuinely went wrong (injury,
+          could play can be voided by an organizer, and both players are refunded
+          in full, fee included. If something genuinely went wrong (injury,
           emergency, a course closure), email us and we’ll look at it.
         </p>
       </div>

@@ -185,11 +185,11 @@ export function InstantEventPage() {
               />
             </Field>
             {isFreeTemplate ? (
-              <Field label="Entry fee">
+              <Field label="Stake">
                 <p className="field-input flex items-center text-pine">Free</p>
               </Field>
             ) : (
-              <Field label="Entry fee" hint={feeError ?? undefined}>
+              <Field label="Stake" hint={feeError ?? undefined}>
                 <input
                   className="field-input tnum"
                   inputMode="numeric"
@@ -205,8 +205,8 @@ export function InstantEventPage() {
             <p className="rounded-sm border border-tournament/30 bg-tournament/5 p-3 text-xs text-ink-soft">
               <span className="text-ink">Heads-up match.</span> You and one
               opponent. It's net match play. The higher handicap gets strokes,
-              so a 4 and a 14 play an even game. Winner takes the pot; the only
-              cut is the platform fee.
+              so a 4 and a 14 play an even game. The winner gets the
+              whole pot. The fee is added on top when you enter.
             </p>
           )}
 
@@ -273,11 +273,10 @@ export function InstantEventPage() {
 
           {!isFreeTemplate && (
             <p className="rounded-sm border border-rule p-3 text-xs text-ink-faint">
-              <span className="text-ink">How the money works:</span> each player's
-              entry is <span className="text-ink">held on their card, not charged</span>.
+              <span className="text-ink">How the money works:</span> each
+              player's stake plus the fee is <span className="text-ink">held on their card, not charged</span>.
               It's captured only once the field locks and the game is on;{' '}
-              {isHeadsUp ? 'the winner takes the pot' : 'it pays out per the grid above'},
-              minus the platform fee. If it doesn't fill, every hold is released
+              {isHeadsUp ? 'the winner gets the whole pot' : 'every stake is paid out per the grid above'}. If it doesn't fill, every hold is released
               and nobody pays. Green fees are always paid separately at the course.
             </p>
           )}

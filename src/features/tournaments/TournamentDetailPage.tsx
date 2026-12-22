@@ -3,7 +3,7 @@
  * an informed decision is shown BEFORE any payment (spec §5/§7):
  *   - the format + scoring in plain language, glossary terms tappable inline,
  *   - the FULL payout grid by division/place (with a sum-to-100 guard),
- *   - the itemized entry fee, verbatim: "$X entry — $Y prize fund, $Z admin",
+ *   - the itemized entry fee, verbatim: "$X to enter: $Y to the prizes, $Z fee",
  *   - eligibility, with the ineligibility reasons listed word-for-word.
  *
  * Reads come straight from Firestore; the entry itself goes through the
@@ -522,7 +522,7 @@ export function TournamentDetailPage() {
         <SectionHeader
           right={
             <span className="text-xs text-ink-faint">
-              {hosted || hasAddedPrize ? 'Put up by the host' : free ? '' : 'From entry fees'}
+              {hosted || hasAddedPrize ? 'Put up by the host' : free ? '' : 'From player stakes'}
             </span>
           }
         >
@@ -560,7 +560,7 @@ export function TournamentDetailPage() {
 
       {/* Entry fee itemization (§7) — skipped for free events */}
       <div className="mt-6">
-        <SectionHeader>Entry fee</SectionHeader>
+        <SectionHeader>Cost to enter</SectionHeader>
         {free ? (
           <Card className="p-4">
             <p className="text-lg text-pine">Free to enter: no entry fee, no cut.</p>
@@ -579,7 +579,7 @@ export function TournamentDetailPage() {
             <p className="mt-3 border-t border-rule pt-2 text-xs text-ink-faint">
               Most games on The Draw run on a pot: each player’s stake is held
               on their card, charged only once the field locks, and the winner
-              is paid the pot minus a small platform fee. This one’s on the house.
+              is paid the whole pot. A small fee is added when you enter. This one’s on the house.
             </p>
             <p className="mt-1 text-xs text-ink-faint">
               Green fees are always paid directly to the course.
@@ -593,22 +593,20 @@ export function TournamentDetailPage() {
             <Rule className="my-3" />
             <div className="space-y-1 text-sm">
               <div className="flex justify-between">
-                <span className="text-ink-soft">Entry</span>
-                <Num>{formatCents(item.entryFeeCents)}</Num>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-ink-soft">Prize fund</span>
+                <span className="text-ink-soft">Goes to the prizes</span>
                 <Num className="text-pine">{formatCents(item.prizeCents)}</Num>
               </div>
               <div className="flex justify-between">
-                <span className="text-ink-soft">
-                  Fee
-                </span>
+                <span className="text-ink-soft">Fee</span>
                 <Num>{formatCents(item.adminCents)}</Num>
+              </div>
+              <div className="flex justify-between border-t border-rule pt-1 font-semibold">
+                <span className="text-ink">You pay</span>
+                <Num>{formatCents(item.chargeCents)}</Num>
               </div>
             </div>
             {/* What the fee buys — shown at the moment of payment, so nobody
-                wonders. Capped at $20/entry: the fee prices the work, not the pot. */}
+                wonders. $3 to $20 a player: the fee prices the work, not the pot. */}
             <p className="mt-3 border-t border-rule pt-2 text-xs text-ink-faint">
               The fee covers entry collection, the draw, scheduling and results
               machinery, dispute arbitration, and automatic payout to winners.
@@ -696,15 +694,15 @@ export function TournamentDetailPage() {
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-soft">
             <li>
-              Your <Num className="text-ink">{formatCents(tournament.entryFeeCents)}</Num> is{' '}
+              Your <Num className="text-ink">{formatCents(item.chargeCents)}</Num> is{' '}
               <span className="text-ink">held, not charged</span>, when you join.
             </li>
             <li>It's captured only once the field locks and the game is on.</li>
             <li>
               {winnerTakeAll
-                ? 'Winner takes the pot'
-                : 'Winners are paid per the grid above'}
-              , minus a small platform fee.
+                ? 'The winner gets the whole pot.'
+                : 'Every stake goes to the prizes, paid per the grid above.'}{' '}
+              The fee is already in your price.
             </li>
             <li>If it doesn't fill or is canceled, the hold is released. You pay nothing.</li>
             <li>Green fees are paid separately, at the course.</li>
@@ -734,7 +732,7 @@ export function TournamentDetailPage() {
         <Card className="p-4">
           <p className="mb-1 font-display text-sm text-ink">
             {pendingPayment.paymentMode === 'authorize'
-              ? `Hold ${formatCents(tournament.entryFeeCents)} on your card`
+              ? `Hold ${formatCents(item.chargeCents)} on your card`
               : 'Save your card for this entry'}
           </p>
           <p className="mb-4 text-xs text-ink-faint">
@@ -747,7 +745,7 @@ export function TournamentDetailPage() {
             mode={pendingPayment.paymentMode}
             submitLabel={
               pendingPayment.paymentMode === 'authorize'
-                ? `Hold ${formatCents(tournament.entryFeeCents)}`
+                ? `Hold ${formatCents(item.chargeCents)}`
                 : 'Save card & enter'
             }
             onSuccess={async () => {
@@ -822,7 +820,7 @@ export function TournamentDetailPage() {
               ? 'Registration closed'
               : free
                 ? 'Enter free'
-                : `Enter for ${formatCents(tournament.entryFeeCents)}`}
+                : `Enter for ${formatCents(item.chargeCents)}`}
         </Button>
       ) : (
         <div className="space-y-4">
@@ -875,7 +873,7 @@ export function TournamentDetailPage() {
                   ? 'Registration closed'
                   : free
                     ? 'Enter free'
-                    : `Enter for ${formatCents(tournament.entryFeeCents)}`}
+                    : `Enter for ${formatCents(item.chargeCents)}`}
           </Button>
           )}
           {error && <p className="text-sm text-tournament">{error}</p>}

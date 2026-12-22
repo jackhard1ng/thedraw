@@ -11,7 +11,7 @@ import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { Badge, Card, Num, Spinner } from '@/components/ui';
 import type { BadgeTone } from '@/components/ui';
-import { formatCents } from '@/lib/money';
+import { formatCents, itemizeEntry } from '@/lib/money';
 import { formatTeeTime, relativeDays } from '@/lib/format';
 import type { Tournament, TournamentStatus } from '@/types/models';
 import {
@@ -50,12 +50,15 @@ function statusTone(s: TournamentStatus): BadgeTone {
 function TournamentCard({
   t,
   formatName,
+  teamSize,
 }: {
   t: TournamentWithId;
   formatName: string;
+  teamSize: number;
 }) {
   const field = t.entryIds?.length ?? 0;
   const free = t.entryFeeCents === 0;
+  const price = itemizeEntry(t.entryFeeCents, t.adminFeePercent, { teamSize, maxEntries: t.maxEntries }).chargeCents;
   return (
     <Card className="p-4">
       <Link to={`/tournaments/${t.id}`} className="block">
@@ -74,9 +77,9 @@ function TournamentCard({
             {free ? (
               <span className="text-pine">Free</span>
             ) : (
-              <Num className="text-ink">{formatCents(t.entryFeeCents)}</Num>
+              <Num className="text-ink">{formatCents(price)}</Num>
             )}{' '}
-            entry
+            to enter
           </span>
           <span>
             <Num>{field}</Num>/<Num>{t.maxEntries}</Num> entered
@@ -107,7 +110,7 @@ function TournamentCard({
 }
 
 /** The games you're in that aren't settled yet — the first thing you look for. */
-function YourGames({ uid, formatName }: { uid: string; formatName: (id: string) => string }) {
+function YourGames({ uid, formats }: { uid: string; formats: ReturnType<typeof useFormats> }) {
   const entries = useUserEntries(uid);
   const ids = useMemo(
     () =>
@@ -146,7 +149,7 @@ function YourGames({ uid, formatName }: { uid: string; formatName: (id: string) 
       <p className="mb-2 font-display text-sm text-ink-soft">Your games</p>
       <div className="space-y-3">
         {rows.map((t) => (
-          <TournamentCard key={t.id} t={t} formatName={formatName(t.formatId)} />
+          <TournamentCard key={t.id} t={t} formatName={formats[t.formatId]?.name ?? t.formatId} teamSize={formats[t.formatId]?.teamSize ?? 1} />
         ))}
       </div>
     </div>
@@ -188,7 +191,7 @@ export function TournamentListPage() {
         </div>
       </div>
 
-      {fbUser && <YourGames uid={fbUser.uid} formatName={(id) => formats[id]?.name ?? id} />}
+      {fbUser && <YourGames uid={fbUser.uid} formats={formats} />}
 
       <div className="mb-4 flex gap-2">
         {(['open', 'live', 'past'] as Tab[]).map((tb) => (
@@ -237,6 +240,7 @@ export function TournamentListPage() {
               key={t.id}
               t={t}
               formatName={formats[t.formatId]?.name ?? t.formatId}
+              teamSize={formats[t.formatId]?.teamSize ?? 1}
             />
           ))}
         </div>

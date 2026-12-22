@@ -5,6 +5,7 @@
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, FieldValue, Timestamp, requireAuth, requireOrganizer, getUser, writeLedger } from './shared';
+import { itemizeEntry } from './engine/money';
 import { refundIntent, stripeEnabled } from './lib/stripe';
 import { finalizeMatch } from './matches';
 import { maybeCompleteTournament } from './completion';
@@ -96,7 +97,7 @@ export const voidUnplayedMatch = onCall<{ matchId: string; note?: string }>(asyn
     | undefined;
   if (!match) throw new HttpsError('not-found', 'Match not found.');
   const tRef = db.doc(`tournaments/${match.tournamentId}`);
-  const t = (await tRef.get()).data() as { marketId: string; name: string; entryIds: string[]; entryFeeCents: number } | undefined;
+  const t = (await tRef.get()).data() as { marketId: string; name: string; entryIds: string[]; entryFeeCents: number; adminFeePercent: number; maxEntries: number; formatId: string } | undefined;
   if (!t) throw new HttpsError('not-found', 'Event not found.');
   await requireOrganizer(uid, t.marketId);
   if (!rulable(match)) throw new HttpsError('failed-precondition', 'Only a disputed or overdue match can be voided.');
@@ -106,12 +107,17 @@ export const voidUnplayedMatch = onCall<{ matchId: string; note?: string }>(asyn
   if (live.length !== 2) {
     throw new HttpsError('failed-precondition', 'Only a single-match event can be voided. Rule a winner for a bracket match.');
   }
+  const format = (await db.doc(`formats/${t.formatId}`).get()).data() as { teamSize?: number } | undefined;
+  const { chargeCents } = itemizeEntry(t.entryFeeCents ?? 0, t.adminFeePercent ?? 0, {
+    teamSize: format?.teamSize ?? 1,
+    maxEntries: t.maxEntries,
+  });
   for (const d of live) {
     const e = d.data() as { paymentStatus: string; paymentIntentId?: string | null; userIds: string[] };
     if (e.paymentStatus === 'captured' && e.paymentIntentId && stripeEnabled()) {
       await refundIntent(e.paymentIntentId, `refund-${d.id}`);
       await writeLedger(
-        { type: 'refund', amountCents: t.entryFeeCents ?? 0, fromUserId: null, toUserId: e.userIds[0], tournamentId: match.tournamentId, matchId: req.data.matchId, stripeRef: e.paymentIntentId, note: 'match voided by organizer, full refund' },
+        { type: 'refund', amountCents: chargeCents, fromUserId: null, toUserId: e.userIds[0], tournamentId: match.tournamentId, matchId: req.data.matchId, stripeRef: e.paymentIntentId, note: 'match voided by organizer, full refund' },
         `voidrefund_${d.id}`,
       );
     }
@@ -120,7 +126,7 @@ export const voidUnplayedMatch = onCall<{ matchId: string; note?: string }>(asyn
       await notify({
         userId: u,
         title: t.entryFeeCents > 0 ? 'Match voided and refunded' : 'Match voided',
-        body: `An organizer voided ${t.name}${req.data.note ? ` (${String(req.data.note).slice(0, 140)})` : ''}. ${t.entryFeeCents > 0 ? 'Both stakes were refunded in full.' : 'Nothing goes on either record.'}`,
+        body: `An organizer voided ${t.name}${req.data.note ? ` (${String(req.data.note).slice(0, 140)})` : ''}. ${t.entryFeeCents > 0 ? 'Both players were refunded in full, fee included.' : 'Nothing goes on either record.'}`,
         deadlineCritical: true,
         link: `/matches/${req.data.matchId}`,
       });

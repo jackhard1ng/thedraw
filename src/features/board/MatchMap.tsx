@@ -9,10 +9,10 @@ import { db } from '@/lib/firebase';
 import { Button, Card, Num, Spinner } from '@/components/ui';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { formatTeeTime } from '@/lib/format';
-import { formatCents } from '@/lib/money';
+import { formatCents, itemizeEntry } from '@/lib/money';
 import { loadCourses, type DirectoryCourse } from '@/lib/courseDirectory';
 import type { RoundPost } from '@/types/models';
-import { useTournamentsAnywhere, type TournamentWithId } from '@/features/tournaments/useTournaments';
+import { useFormats, useTournamentsAnywhere, type TournamentWithId } from '@/features/tournaments/useTournaments';
 import { RoundPostCard } from './RoundPostCard';
 import { applyFilters, type BoardFilters, type PostWithId } from './useRoundPosts';
 import type { Bounds } from './MapCanvas';
@@ -33,6 +33,8 @@ function useOpenPosts(blockedIds: Set<string>): PostWithId[] {
 }
 
 function GameCard({ game, course }: { game: TournamentWithId; course: DirectoryCourse }) {
+  const teamSize = useFormats()[game.formatId]?.teamSize ?? 1;
+  const { chargeCents } = itemizeEntry(game.entryFeeCents, game.adminFeePercent, { teamSize, maxEntries: game.maxEntries });
   return (
     <Card className="p-4">
       <Link to={`/tournaments/${game.id}`} className="block">
@@ -40,7 +42,7 @@ function GameCard({ game, course }: { game: TournamentWithId; course: DirectoryC
         <p className="truncate text-sm font-medium text-ink">{course.name}</p>
         {game.startsAt && <p className="text-sm text-ink-soft">{formatTeeTime(game.startsAt)}</p>}
         <p className="mt-2 text-sm text-ink-soft">
-          {game.entryFeeCents > 0 ? `${formatCents(game.entryFeeCents)} entry` : 'Free entry'}
+          {game.entryFeeCents > 0 ? `${formatCents(chargeCents)} to enter` : 'Free entry'}
           <span className="ml-4">
             <Num>{game.entryIds?.length ?? 0}</Num>/<Num>{game.maxEntries}</Num> entered
           </span>

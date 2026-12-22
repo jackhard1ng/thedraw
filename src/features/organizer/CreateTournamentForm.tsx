@@ -170,7 +170,7 @@ export function CreateTournamentForm() {
         </Field>
 
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Entry fee ($)" hint="Whole dollars. 0 for a free event.">
+          <Field label="Stake ($)" hint="Whole dollars. All of it goes to prizes. 0 for a free event.">
             <input
               className="field-input tnum"
               value={entryFee}

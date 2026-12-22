@@ -440,7 +440,10 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
       }
       if (paymentMode === 'authorize') {
         const pi = await authorizeEntryFee({
-          amountCents: t.entryFeeCents,
+          amountCents: itemizeEntry(t.entryFeeCents, t.adminFeePercent, {
+            teamSize: format.teamSize,
+            maxEntries: t.maxEntries,
+          }).chargeCents,
           customerId,
           tournamentId,
           entryId: entryRef.id,
@@ -657,7 +660,7 @@ export async function runClose(tournamentId: string) {
     return;
   }
 
-  const { prizeCents, adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent, {
+  const { prizeCents, adminCents, chargeCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent, {
     teamSize: (await getFormat(t.formatId)).teamSize,
     maxEntries: t.maxEntries,
   });
@@ -675,7 +678,7 @@ export async function runClose(tournamentId: string) {
         } else if (e.paymentStatus === 'methodSaved' && e.paymentMethodId) {
           const captainPriv = await getPrivate(e.captainId);
           const pi = await chargeSavedMethod({
-            amountCents: t.entryFeeCents,
+            amountCents: chargeCents,
             customerId: captainPriv.stripeCustomerId as string,
             paymentMethodId: e.paymentMethodId,
             tournamentId,
@@ -719,7 +722,7 @@ export async function runClose(tournamentId: string) {
           try { await refundIntent(piId); } catch (err) { console.error(`refund failed for ${e.id}: ${(err as Error).message}`); }
         }
         await db.doc(`entries/${e.id}`).update({ paymentStatus: 'refunded' });
-        await notify({ userId: e.captainId, title: `${t.name} cancelled`, body: 'Too many payment failures left the field short. Your stake was refunded in full.', deadlineCritical: true, link: `/tournaments/${tournamentId}` });
+        await notify({ userId: e.captainId, title: `${t.name} cancelled`, body: 'Too many payment failures left the field short. Your full payment was refunded, fee included.', deadlineCritical: true, link: `/tournaments/${tournamentId}` });
       }
       await tRef.update({ status: 'cancelled' });
       return;
