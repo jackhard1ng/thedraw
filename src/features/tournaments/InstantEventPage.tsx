@@ -10,6 +10,7 @@ import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Card, Field, Num, SectionHeader } from '@/components/ui';
+import { useFormats } from './useTournaments';
 import { dollarsToCents, formatCents, itemizeEntry, splitPurse } from '@/lib/money';
 import { createInstantEvent } from '@/lib/callable';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
@@ -40,6 +41,7 @@ export function InstantEventPage() {
   const nav = useNavigate();
   const [templates, setTemplates] = useState<Template[] | null>(null);
   const [tpl, setTpl] = useState<Template | null>(null);
+  const formats = useFormats();
   const [course, setCourse] = useState<CoursePick | null>(null);
   const [startsAt, setStartsAt] = useState('');
   const [fee, setFee] = useState('');
@@ -91,7 +93,7 @@ export function InstantEventPage() {
 
   const valid =
     !!tpl && !!startsAt && !feeError && !!shape && (isFreeTemplate || feeCents > 0);
-  const item = tpl && feeCents ? itemizeEntry(feeCents, tpl.adminFeePercent) : null;
+  const item = tpl && feeCents ? itemizeEntry(feeCents, tpl.adminFeePercent, { teamSize: formats[tpl.formatId]?.teamSize ?? 1, maxEntries: tpl.fieldSize }) : null;
   const pool = item && tpl ? item.prizeCents * tpl.fieldSize : 0;
   const shapeShares = shape ? SHAPE_LABEL[shape]?.shares ?? [] : [];
   const prizes = pool && shapeShares.length ? splitPurse(pool, shapeShares) : [];

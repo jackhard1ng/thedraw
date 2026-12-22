@@ -117,7 +117,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
   const isCash = t.entryFeeCents > 0 && t.prizeType === 'cashPurse';
   if (isCash) {
     const activeCount = entries.filter((e) => e.status !== 'withdrawn').length;
-    const { adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent);
+    const { adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent, { teamSize: format?.teamSize ?? 1, maxEntries: t.maxEntries });
     const collected = t.entryFeeCents * activeCount;
     const pool = Math.max(0, collected - adminCents * activeCount);
     assignments = computePayouts(pool, t.payoutTable as PayoutRow[], standings, t.doubleDipRule);
@@ -175,7 +175,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
   // --- Payouts (only for cash-purse events) ---
   if (isCash) {
     const activeCount = entries.filter((e) => e.status !== 'withdrawn').length;
-    const { adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent);
+    const { adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent, { teamSize: format?.teamSize ?? 1, maxEntries: t.maxEntries });
     const collectedCents = t.entryFeeCents * activeCount;
     const adminTotal = adminCents * activeCount;
     // (The prize pool itself was computed above, before awards were written.)

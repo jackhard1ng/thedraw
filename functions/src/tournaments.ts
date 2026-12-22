@@ -657,7 +657,10 @@ export async function runClose(tournamentId: string) {
     return;
   }
 
-  const { prizeCents, adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent);
+  const { prizeCents, adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent, {
+    teamSize: (await getFormat(t.formatId)).teamSize,
+    maxEntries: t.maxEntries,
+  });
 
   // Collect the money — capture holds, charge saved methods. Per-entry
   // isolation: one declined card drops THAT entry, never jams the event.

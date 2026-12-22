@@ -239,7 +239,10 @@ export function TournamentDetailPage() {
     (tournament.payoutTable ?? []).every((r) => r.place === 1);
   const hasAddedPrize =
     tournament.prizeType === 'sponsoredPrizes' && (tournament.sponsoredPrizes?.length ?? 0) > 0;
-  const item = itemizeEntry(tournament.entryFeeCents, tournament.adminFeePercent);
+  const item = itemizeEntry(tournament.entryFeeCents, tournament.adminFeePercent, {
+    teamSize: format?.teamSize ?? 1,
+    maxEntries: tournament.maxEntries,
+  });
   const field = tournament.entryIds?.length ?? 0;
   const full = field >= tournament.maxEntries;
   const projectedN = Math.max(field, tournament.minEntries);
@@ -609,7 +612,7 @@ export function TournamentDetailPage() {
             <p className="mt-3 border-t border-rule pt-2 text-xs text-ink-faint">
               The fee covers entry collection, the draw, scheduling and results
               machinery, dispute arbitration, and automatic payout to winners.
-              It is never more than $20 per entry.
+              It is never more than $20 per player.
             </p>
             <p className="mt-2 text-xs text-pine">
               You're only charged if the game is on. Enter and your card is held

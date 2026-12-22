@@ -127,7 +127,7 @@ export function CreateLeagueForm() {
               onChange={(e) => setFee(e.target.value)}
             />
           </Field>
-          <Field label="Fee (%)" hint="$1 plus this percent, in whole dollars. 6 is standard.">
+          <Field label="Fee (%)" hint="6 is standard: $3 on a $20 entry.">
             <input
               type="number" min={0} max={30}
               className="field-input tnum"

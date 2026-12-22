@@ -74,7 +74,10 @@ export function CreateTournamentForm() {
     feeError = true;
   }
   const free = feeCents === 0;
-  const item = itemizeEntry(feeCents, adminFeePercent);
+  const item = itemizeEntry(feeCents, adminFeePercent, {
+    teamSize: formats[formatId]?.teamSize ?? 1,
+    maxEntries,
+  });
 
   const usesPrizes = free || prizeType === 'sponsoredPrizes';
   const cleanPrizes = prizes
@@ -174,7 +177,7 @@ export function CreateTournamentForm() {
               onChange={(e) => setEntryFee(e.target.value)}
             />
           </Field>
-          <Field label="Fee (%)" hint="$1 plus this percent, in whole dollars, $20 at most. 6 is standard.">
+          <Field label="Fee (%)" hint="6 is standard. The exact fee shows below.">
             <input
               type="number"
               className="field-input tnum"

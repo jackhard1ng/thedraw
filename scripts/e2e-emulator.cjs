@@ -215,22 +215,23 @@ async function main() {
   const t2 = (await db.doc(`tournaments/${tid2}`).get()).data();
   check('paid tournament complete', t2.status === 'complete', t2.status);
 
-  // Money: collected 3×5000=15000; admin = 3×400=1200; pool=13800
-  // Tie for 1st: e1+e2 split (70%+30%) of 13800 = 13800 → 6900 each. e3 gets 0.
+  // Money: collected 3×5000=15000; admin = 3×500=1500; pool=13500
+  // Tie for 1st: e1+e2 split (70%+30%) of 13500 = 13500 → 6750 each. e3 gets 0.
   const ledger = await db.collection('ledger').where('tournamentId', '==', tid2).get();
   const payouts = ledger.docs.map((d) => d.data()).filter((r) => r.type === 'payout');
   const total = payouts.reduce((a, r) => a + r.amountCents, 0);
-  check('pool = 13800 ($4 fee)', total === 13800, total);
+  check('pool = 13500 ($5 fee)', total === 13500, total);
   const byUser2 = {};
   payouts.forEach((r) => { byUser2[r.toUserId] = (byUser2[r.toUserId] ?? 0) + r.amountCents; });
-  check('tie split: p1 = 6900', byUser2.p1 === 6900, byUser2);
-  check('tie split: p2 = 6900', byUser2.p2 === 6900, byUser2);
+  check('tie split: p1 = 6750', byUser2.p1 === 6750, byUser2);
+  check('tie split: p2 = 6750', byUser2.p2 === 6750, byUser2);
   check('team got nothing (3rd of 2 places)', !byUser2.p3 && !byUser2.p4, byUser2);
 
   // FLOW B2 — team WINS: verify even individual transfers
   const tid3 = 'paidTest2';
+  await db.doc('formats/teamStroke').set({ ...(await db.doc('formats/grossFoursome').get()).data(), id: 'teamStroke', teamSize: 2 });
   await db.doc(`tournaments/${tid3}`).set({
-    marketId: 'kc', formatId: 'grossFoursome', createdBy: 'org1', name: 'Team Win Test',
+    marketId: 'kc', formatId: 'teamStroke', createdBy: 'org1', name: 'Team Win Test',
     description: '', entryFeeCents: 10000, adminFeePercent: 6,
     payoutTable: [{ division: 'gross', place: 1, sharePercent: 100 }],
     divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse',
@@ -244,13 +245,13 @@ async function main() {
   await db.doc(`scorecards/${tid3}_t3e1_1`).set({ tournamentId: tid3, entryId: 't3e1', userId: 'p3', round: 1, placeId: 'x', gross: 68, courseHandicap: null, net: null, holes: null, submittedBy: 'p3', confirmedBy: 'org1', confirmDeadline: null, scorecardPhotoUrl: null, status: 'complete' });
   await db.doc(`scorecards/${tid3}_t3e2_1`).set({ tournamentId: tid3, entryId: 't3e2', userId: 'p1', round: 1, placeId: 'x', gross: 71, courseHandicap: null, net: null, holes: null, submittedBy: 'p1', confirmedBy: 'org1', confirmDeadline: null, scorecardPhotoUrl: null, status: 'complete' });
   await maybeCompleteTournament(tid3);
-  // collected 2×10000=20000; admin=1400; pool=18600; team of 2 wins → 9300 each
+  // collected 2×10000=20000; admin=2×2×400=1600; pool=18400; team of 2 wins → 9200 each
   const l3 = await db.collection('ledger').where('tournamentId', '==', tid3).get();
   const pay3 = l3.docs.map((d) => d.data()).filter((r) => r.type === 'payout');
   const by3 = {};
   pay3.forEach((r) => { by3[r.toUserId] = r.amountCents; });
-  check('team split individually: p3 = 9300', by3.p3 === 9300, by3);
-  check('team split individually: p4 = 9300', by3.p4 === 9300, by3);
+  check('team split individually: p3 = 9200', by3.p3 === 9200, by3);
+  check('team split individually: p4 = 9200', by3.p4 === 9200, by3);
   check('2 separate transfers, never lumped', pay3.length === 2, pay3.length);
 
   // Small stake: 2 × $20, $2 fee each → pool 3600
@@ -1309,7 +1310,10 @@ async function main() {
   check('others can still enter', !!(await call(fns.enterTournament, 'z1', { tournamentId: ho2 })).entryId);
   const { itemizeEntry, splitPurse } = require(path + '/lib/engine/money.js');
   check('fees are whole dollars: $20→$2, $50→$4, $100→$7, $200→$13, $500→$20',
-    [[2000, 200], [5000, 400], [10000, 700], [20000, 1300], [50000, 2000]].every(([e, f]) => itemizeEntry(e, 6).adminCents === f));
+    [[2000, 200], [5000, 400], [10000, 700], [20000, 1300], [50000, 2000]].every(([e, f]) => itemizeEntry(e, 6, { teamSize: 1, maxEntries: 2 }).adminCents === f));
+  check('a tournament is $1 more: $20→$3, $50→$5, $100→$8',
+    [[2000, 300], [5000, 500], [10000, 800]].every(([e, f]) => itemizeEntry(e, 6, { teamSize: 1, maxEntries: 8 }).adminCents === f));
+  check('a 2v2 team pays per partner: $40 team entry → $4', itemizeEntry(4000, 6, { teamSize: 2, maxEntries: 2 }).adminCents === 400);
   check('a whole-dollar pot pays whole-dollar prizes', splitPurse(3400, [70, 30]).join() === '2400,1000', splitPurse(3400, [70, 30]));
 
   console.log(`\n========== ${pass} passed, ${fail} failed ==========`);

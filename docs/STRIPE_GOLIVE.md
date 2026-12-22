@@ -108,7 +108,7 @@ games.
 
 Confirm on a real close that the split matches the ledger:
 
-- [ ] Admin fee respects the floor/cap ($1 + 6% in whole dollars, $20/entry cap).
+- [ ] Admin fee respects the floor/cap (whole dollars, see itemizeEntry; $20/player cap).
 - [ ] Purse split (largest-remainder) sums exactly to the captured pool minus
       admin fee — no missing or phantom cent.
 - [ ] Ties split evenly; team winnings pay each teammate individually.

@@ -28,22 +28,34 @@ export function splitPurse(poolCents: Cents, shares: number[]): Cents[] {
 }
 
 /**
- * The fee per entry: $1 plus the event's percentage, rounded to a whole dollar,
- * never over $20. At the standard 6% that's $2 on $20, $4 on $50, $7 on $100.
+ * The fee per PLAYER: a base plus the event's percentage of their share of the
+ * entry, rounded to a whole dollar, never over $20. At the standard 6%:
+ *   one match (two sides):  $2 on $20, $4 on $50, $7 on $100
+ *   three or more entries:  $3 on $20, $5 on $50, $8 on $100
+ * A team entry pays it once per partner, since each winning partner is paid
+ * separately and each payout has a cost.
  */
-export const BASE_ADMIN_FEE_CENTS_PER_ENTRY = 100;
-export const MAX_ADMIN_FEE_CENTS_PER_ENTRY = 2000;
+export const MATCH_BASE_FEE_CENTS = 100;
+export const TOURNAMENT_BASE_FEE_CENTS = 200;
+export const MAX_FEE_CENTS_PER_PLAYER = 2000;
 
 /** "$X entry — $Y prize fund, $Z tournament administration" (§7.3). */
-export function itemizeEntry(entryFeeCents: Cents, adminFeePercent: number) {
-  // The $1 base goes toward card processing on a small stake. The $20 cap is
-  // because running a $500 match is the same work as a $50 one. A 0% event is
-  // genuinely free of fees.
-  const feeCents =
-    Math.round((BASE_ADMIN_FEE_CENTS_PER_ENTRY + (entryFeeCents * adminFeePercent) / 100) / 100) * 100;
+/** `maxEntries` decides match or tournament: it's published, so the fee can't move as the field fills. */
+export function itemizeEntry(
+  entryFeeCents: Cents,
+  adminFeePercent: number,
+  { teamSize, maxEntries }: { teamSize: number; maxEntries: number },
+) {
+  // The $20 cap is because running a $500 match is the same work as a $50 one.
+  // A 0% event is genuinely free of fees.
+  const base = maxEntries > 2 ? TOURNAMENT_BASE_FEE_CENTS : MATCH_BASE_FEE_CENTS;
+  const perPlayer = Math.min(
+    MAX_FEE_CENTS_PER_PLAYER,
+    Math.round((base + ((entryFeeCents / teamSize) * adminFeePercent) / 100) / 100) * 100,
+  );
   const adminCents =
     adminFeePercent > 0 && entryFeeCents > 0
-      ? Math.min(entryFeeCents, MAX_ADMIN_FEE_CENTS_PER_ENTRY, feeCents)
+      ? Math.min(entryFeeCents, perPlayer * teamSize)
       : 0;
   const prizeCents = entryFeeCents - adminCents;
   return { entryFeeCents, prizeCents, adminCents };
