@@ -1,7 +1,7 @@
 /**
  * The inbox — where every notification can be caught up on, whatever happened
  * to SMS or push. Tapping a row marks it read and follows its link; unread rows
- * carry the blue spine.
+ * carry the green spine.
  */
 import { useNavigate } from 'react-router-dom';
 import { doc, updateDoc, writeBatch } from 'firebase/firestore';

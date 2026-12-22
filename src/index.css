@@ -37,7 +37,7 @@
     @apply border-t border-rule;
   }
 
-  /* Primary action — thumb-reachable, championship blue, presses like a button. */
+  /* Primary action — thumb-reachable, deep green, presses like a button. */
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-md
       px-4 py-3 font-display text-base font-semibold

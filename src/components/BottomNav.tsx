@@ -1,7 +1,7 @@
 /**
  * Thumb-reachable primary navigation (spec §8 mobile-first). Icon + label per
  * tab — stroke icons drawn to match the mark's line weight, active tab in
- * championship blue with a top indicator bar.
+ * deep green with a top indicator bar.
  */
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';

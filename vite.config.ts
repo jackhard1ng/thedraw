@@ -15,7 +15,7 @@ export default defineConfig({
         short_name: 'The Draw',
         description:
           'Find a game worth playing: competitive golf in Kansas City.',
-        theme_color: '#0A46C2',
+        theme_color: '#0F4D33',
         background_color: '#FFFFFF',
         display: 'standalone',
         start_url: '/',

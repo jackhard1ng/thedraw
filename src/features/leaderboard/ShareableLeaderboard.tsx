@@ -11,10 +11,10 @@ import { Button, Spinner } from '@/components/ui';
 import { useLeaderboard } from './useLeaderboard';
 
 const PAPER = '#FFFFFF';
-const INK = '#0E1A2B';
-const INK_FAINT = '#69788F';
-const RULE = '#CBD5E3';
-const RED = '#0A46C2';
+const INK = '#17201B';
+const INK_FAINT = '#646B66';
+const RULE = '#DCDED8';
+const BRAND = '#0F4D33';
 
 export function ShareableLeaderboard({ tournamentId }: { tournamentId: string }) {
   const { ready, tournament, gross } = useLeaderboard(tournamentId);
@@ -65,10 +65,10 @@ export function ShareableLeaderboard({ tournamentId }: { tournamentId: string })
         >
           <rect width={W} height={H} fill={PAPER} />
 
-          <g transform="translate(24,20) scale(0.52)" fill="none" stroke={RED}>
+          <g transform="translate(24,20) scale(0.52)" fill="none" stroke={BRAND}>
             <path d={MARK_LETTER} strokeWidth={10} />
             <path d={MARK_BRACKET} strokeWidth={8} />
-            <circle cx={78} cy={50} r={12.5} fill={RED} stroke="none" />
+            <circle cx={78} cy={50} r={12.5} fill={BRAND} stroke="none" />
           </g>
 
           <text
@@ -127,7 +127,7 @@ export function ShareableLeaderboard({ tournamentId }: { tournamentId: string })
                   x={W - 28}
                   y={y + 16}
                   textAnchor="end"
-                  fill={leader ? RED : INK}
+                  fill={leader ? BRAND : INK}
                   fontFamily="Roboto Mono, monospace"
                   fontSize={18}
                   fontWeight={leader ? 700 : 400}

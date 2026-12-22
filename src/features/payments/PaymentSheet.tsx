@@ -101,8 +101,8 @@ export function PaymentSheet({
         clientSecret,
         appearance: {
           variables: {
-            colorPrimary: '#0A46C2',
-            colorText: '#0E1A2B',
+            colorPrimary: '#0F4D33',
+            colorText: '#17201B',
             fontFamily: 'Inter, system-ui, sans-serif',
             borderRadius: '4px',
           },
