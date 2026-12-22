@@ -14,7 +14,7 @@ The Draw is built so that **the platform never keeps a balance of players' money
 - If the game doesn't fill or is canceled, the hold is **released** — nobody is
   charged.
 - The winner is paid the pot **minus the platform fee** (itemized before entry;
-  $10 per-event minimum on small fields), by direct **transfer** to their own
+  whole dollars per entry), by direct **transfer** to their own
   Stripe Connect (Express) account.
 - Green fees are never touched — players pay the course directly.
 - Free founder-funded launch events take no player payment at all.
@@ -108,7 +108,7 @@ games.
 
 Confirm on a real close that the split matches the ledger:
 
-- [ ] Admin fee respects the floor/cap ($10 min event fee, $20/entry cap).
+- [ ] Admin fee respects the floor/cap ($1 + 6% in whole dollars, $20/entry cap).
 - [ ] Purse split (largest-remainder) sums exactly to the captured pool minus
       admin fee — no missing or phantom cent.
 - [ ] Ties split evenly; team winnings pay each teammate individually.

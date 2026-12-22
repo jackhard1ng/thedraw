@@ -276,7 +276,7 @@ export const reviewEventRequest = httpsCallable<
   { ok: boolean }
 >(functions, 'reviewEventRequest');
 
-// ---- Instant events (addendum §2 — the 10% tier) ---------------------------
+// ---- Instant events (addendum §2 — the standard fee) ---------------------------
 // A member instantiates a pre-approved template: course, date, fee within the
 // template's bounds, payout shape from its allowed list. Live immediately.
 export const createInstantEvent = httpsCallable<

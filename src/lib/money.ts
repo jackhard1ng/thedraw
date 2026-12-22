@@ -58,8 +58,11 @@ export function splitPurse(
   return out.map((n) => n * unit);
 }
 
-/** The fee is a whole number of dollars: about the event's percentage, never under $3 or over $20. */
-export const MIN_ADMIN_FEE_CENTS_PER_ENTRY = 300;
+/**
+ * The fee per entry: $1 plus the event's percentage, rounded to a whole dollar,
+ * never over $20. At the standard 6% that's $2 on $20, $4 on $50, $7 on $100.
+ */
+export const BASE_ADMIN_FEE_CENTS_PER_ENTRY = 100;
 export const MAX_ADMIN_FEE_CENTS_PER_ENTRY = 2000;
 
 /**
@@ -67,13 +70,14 @@ export const MAX_ADMIN_FEE_CENTS_PER_ENTRY = 2000;
  * payment as "$X entry — $Y prize fund, $Z tournament administration".
  */
 export function itemizeEntry(entryFeeCents: Cents, adminFeePercent: number) {
-  // The $3 floor covers card processing on a small stake. The $20 cap is
+  // The $1 base goes toward card processing on a small stake. The $20 cap is
   // because running a $500 match is the same work as a $50 one. A 0% event is
   // genuinely free of fees.
-  const dollarsOff = Math.round((entryFeeCents * adminFeePercent) / 10_000) * 100;
+  const feeCents =
+    Math.round((BASE_ADMIN_FEE_CENTS_PER_ENTRY + (entryFeeCents * adminFeePercent) / 100) / 100) * 100;
   const adminCents =
     adminFeePercent > 0 && entryFeeCents > 0
-      ? Math.min(entryFeeCents, MAX_ADMIN_FEE_CENTS_PER_ENTRY, Math.max(MIN_ADMIN_FEE_CENTS_PER_ENTRY, dollarsOff))
+      ? Math.min(entryFeeCents, MAX_ADMIN_FEE_CENTS_PER_ENTRY, feeCents)
       : 0;
   const prizeCents = entryFeeCents - adminCents;
   return {

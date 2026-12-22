@@ -2,7 +2,7 @@
  * Instant events (addendum §2) — "start a Sunday game" in under a minute.
  * A member picks a pre-approved template, sets course/date/fee within the
  * template's bounds, chooses a payout shape from its allowed list, and the
- * event is live immediately: published purse, itemized 10% fee, real tournament.
+ * event is live immediately: published purse, itemized fee, real tournament.
  */
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';

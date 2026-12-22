@@ -20,7 +20,7 @@ export function CreateLeagueForm() {
   const [weeks, setWeeks] = useState(12);
   const [countBest, setCountBest] = useState(9);
   const [fee, setFee] = useState('');
-  const [feePct, setFeePct] = useState(10);
+  const [feePct, setFeePct] = useState(6);
   const [maxEntries, setMaxEntries] = useState(32);
   const [courses, setCourses] = useState<CoursePick[]>([]);
   const [flightCut, setFlightCut] = useState(''); // optional index split, e.g. "12"
@@ -122,12 +122,12 @@ export function CreateLeagueForm() {
             <input
               className="field-input tnum"
               inputMode="decimal"
-              placeholder="$10"
+              placeholder="$20"
               value={fee}
               onChange={(e) => setFee(e.target.value)}
             />
           </Field>
-          <Field label="Admin fee %" hint="Price the work.">
+          <Field label="Fee (%)" hint="$1 plus this percent, in whole dollars. 6 is standard.">
             <input
               type="number" min={0} max={30}
               className="field-input tnum"

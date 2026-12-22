@@ -1,5 +1,5 @@
 /**
- * Instant events — the 10% tier (addendum §2).
+ * Instant events: the standard fee (addendum §2).
  *
  * Members do not create money games; they INSTANTIATE PRE-APPROVED TEMPLATES.
  * The template is the organizer's act: it fixes the format, field size, fee
@@ -187,7 +187,7 @@ export const createInstantEvent = onCall<{
     name: req.data.name?.slice(0, 80) || tpl.name,
     description: '',
     entryFeeCents,
-    adminFeePercent: tpl.adminFeePercent, // the 10% tier
+    adminFeePercent: tpl.adminFeePercent, // frozen at creation
     payoutTable, // FROZEN at creation
     divisionMode,
     handicapAllowanceOverride, // null for gross; percent+ratinglessOk for net

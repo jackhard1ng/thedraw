@@ -72,7 +72,7 @@ async function main() {
   await db.doc('eventTemplates/sundayFoursome').set({
     marketId: 'kc', name: 'Sunday Foursome', formatId: 'grossFoursome', fieldSize: 4,
     entryFeeMinCents: 2000, entryFeeMaxCents: 20000,
-    allowedPayoutShapes: ['winnerTakeAll', '70_30'], adminFeePercent: 10,
+    allowedPayoutShapes: ['winnerTakeAll', '70_30'], adminFeePercent: 6,
     requiresGhinAboveCents: 7500, active: true,
   });
   await makeUser('org1', 'Olive Organizer', 5.0, { role: 'organizer' });
@@ -179,12 +179,12 @@ async function main() {
 
   // ================= FLOW B — paid stroke play, ties + team split + min fee =================
   console.log('\nFLOW B — paid completion math (Stripe off)');
-  // Build directly: $50 entry, 10% admin, 4 entries, one is a TEAM of two.
+  // Build directly: $50 entry, standard fee, 4 entries, one is a TEAM of two.
   // p1 and p2 TIE for 1st gross. Payout 70/30.
   const tid2 = 'paidTest1';
   await db.doc(`tournaments/${tid2}`).set({
     marketId: 'kc', formatId: 'grossFoursome', createdBy: 'org1', name: 'Paid Test',
-    description: '', entryFeeCents: 5000, adminFeePercent: 10,
+    description: '', entryFeeCents: 5000, adminFeePercent: 6,
     payoutTable: [
       { division: 'gross', place: 1, sharePercent: 70 },
       { division: 'gross', place: 2, sharePercent: 30 }],
@@ -215,23 +215,23 @@ async function main() {
   const t2 = (await db.doc(`tournaments/${tid2}`).get()).data();
   check('paid tournament complete', t2.status === 'complete', t2.status);
 
-  // Money: collected 3×5000=15000; admin = 3×500=1500; pool=13500
-  // Tie for 1st: e1+e2 split (70%+30%) of 13500 = 13500 → 6750 each. e3 gets 0.
+  // Money: collected 3×5000=15000; admin = 3×400=1200; pool=13800
+  // Tie for 1st: e1+e2 split (70%+30%) of 13800 = 13800 → 6900 each. e3 gets 0.
   const ledger = await db.collection('ledger').where('tournamentId', '==', tid2).get();
   const payouts = ledger.docs.map((d) => d.data()).filter((r) => r.type === 'payout');
   const total = payouts.reduce((a, r) => a + r.amountCents, 0);
-  check('pool = 13500 (10% fee)', total === 13500, total);
+  check('pool = 13800 ($4 fee)', total === 13800, total);
   const byUser2 = {};
   payouts.forEach((r) => { byUser2[r.toUserId] = (byUser2[r.toUserId] ?? 0) + r.amountCents; });
-  check('tie split: p1 = 6750', byUser2.p1 === 6750, byUser2);
-  check('tie split: p2 = 6750', byUser2.p2 === 6750, byUser2);
+  check('tie split: p1 = 6900', byUser2.p1 === 6900, byUser2);
+  check('tie split: p2 = 6900', byUser2.p2 === 6900, byUser2);
   check('team got nothing (3rd of 2 places)', !byUser2.p3 && !byUser2.p4, byUser2);
 
   // FLOW B2 — team WINS: verify even individual transfers
   const tid3 = 'paidTest2';
   await db.doc(`tournaments/${tid3}`).set({
     marketId: 'kc', formatId: 'grossFoursome', createdBy: 'org1', name: 'Team Win Test',
-    description: '', entryFeeCents: 10000, adminFeePercent: 10,
+    description: '', entryFeeCents: 10000, adminFeePercent: 6,
     payoutTable: [{ division: 'gross', place: 1, sharePercent: 100 }],
     divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse',
     sponsoredPrizes: null, minEntries: 2, maxEntries: 2,
@@ -244,20 +244,20 @@ async function main() {
   await db.doc(`scorecards/${tid3}_t3e1_1`).set({ tournamentId: tid3, entryId: 't3e1', userId: 'p3', round: 1, placeId: 'x', gross: 68, courseHandicap: null, net: null, holes: null, submittedBy: 'p3', confirmedBy: 'org1', confirmDeadline: null, scorecardPhotoUrl: null, status: 'complete' });
   await db.doc(`scorecards/${tid3}_t3e2_1`).set({ tournamentId: tid3, entryId: 't3e2', userId: 'p1', round: 1, placeId: 'x', gross: 71, courseHandicap: null, net: null, holes: null, submittedBy: 'p1', confirmedBy: 'org1', confirmDeadline: null, scorecardPhotoUrl: null, status: 'complete' });
   await maybeCompleteTournament(tid3);
-  // collected 2×10000=20000; admin=2000; pool=18000; team of 2 wins → 9000 each
+  // collected 2×10000=20000; admin=1400; pool=18600; team of 2 wins → 9300 each
   const l3 = await db.collection('ledger').where('tournamentId', '==', tid3).get();
   const pay3 = l3.docs.map((d) => d.data()).filter((r) => r.type === 'payout');
   const by3 = {};
   pay3.forEach((r) => { by3[r.toUserId] = r.amountCents; });
-  check('team split individually: p3 = 9000', by3.p3 === 9000, by3);
-  check('team split individually: p4 = 9000', by3.p4 === 9000, by3);
+  check('team split individually: p3 = 9300', by3.p3 === 9300, by3);
+  check('team split individually: p4 = 9300', by3.p4 === 9300, by3);
   check('2 separate transfers, never lumped', pay3.length === 2, pay3.length);
 
-  // Small stake: 2 × $20, 10% is $2 → $3 floor each → pool 3400
+  // Small stake: 2 × $20, $2 fee each → pool 3600
   const tid4 = 'paidTest3';
   await db.doc(`tournaments/${tid4}`).set({
     marketId: 'kc', formatId: 'grossFoursome', createdBy: 'org1', name: 'Tiny Event',
-    description: '', entryFeeCents: 2000, adminFeePercent: 10,
+    description: '', entryFeeCents: 2000, adminFeePercent: 6,
     payoutTable: [{ division: 'gross', place: 1, sharePercent: 100 }],
     divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse',
     sponsoredPrizes: null, minEntries: 2, maxEntries: 2,
@@ -272,7 +272,7 @@ async function main() {
   await maybeCompleteTournament(tid4);
   const l4 = await db.collection('ledger').where('tournamentId', '==', tid4).get();
   const pay4 = l4.docs.map((d) => d.data()).filter((r) => r.type === 'payout');
-  check('$3 per entry floor: winner gets 4000-600=3400', pay4.length === 1 && pay4[0].amountCents === 3400 && pay4[0].toUserId === 'p1', pay4.map((r) => [r.toUserId, r.amountCents]));
+  check('$2 per entry: winner gets 4000-400=3600', pay4.length === 1 && pay4[0].amountCents === 3600 && pay4[0].toUserId === 'p1', pay4.map((r) => [r.toUserId, r.amountCents]));
 
   // ================= FLOW C — instant events =================
   console.log('\nFLOW C — instant event template validation');
@@ -282,7 +282,7 @@ async function main() {
   });
   const inst = (await db.doc(`tournaments/${itid}`).get()).data();
   check('instant event live immediately', inst.status === 'open');
-  check('instant fee = template 10%', inst.adminFeePercent === 10);
+  check('instant fee = template fee', inst.adminFeePercent === 6);
   check('payout table frozen from shape', inst.payoutTable.length === 2 && inst.payoutTable[0].sharePercent === 70);
   check('field = template size, runs full or not at all', inst.minEntries === 4 && inst.maxEntries === 4);
 
@@ -314,7 +314,7 @@ async function main() {
   await db.doc('eventTemplates/headsUp').set({
     marketId: 'kc', name: 'Heads-Up Match', formatId: 'headsUpNine', fieldSize: 2, fieldSizeMin: 2,
     entryFeeMinCents: 1000, entryFeeMaxCents: 20000, allowedPayoutShapes: ['winnerTakeAll'],
-    adminFeePercent: 10, requiresGhinAboveCents: 10000, active: true,
+    adminFeePercent: 6, requiresGhinAboveCents: 10000, active: true,
   });
 
   // (M1) The REAL paid template produces a correct 2-player match-play event.
@@ -364,7 +364,7 @@ async function main() {
   const huPay = 'headsUpPaid1';
   await db.doc(`tournaments/${huPay}`).set({
     marketId: 'kc', formatId: 'headsUpNine', createdBy: 'p1', name: 'Heads-Up $20',
-    description: '', entryFeeCents: 2000, adminFeePercent: 10,
+    description: '', entryFeeCents: 2000, adminFeePercent: 6,
     payoutTable: [{ division: 'gross', place: 1, sharePercent: 100 }],
     divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse',
     sponsoredPrizes: null, minEntries: 2, maxEntries: 2,
@@ -381,13 +381,13 @@ async function main() {
   await maybeCompleteTournament(huPay);
   const huLedger = await db.collection('ledger').where('tournamentId', '==', huPay).get();
   const huPayouts = huLedger.docs.map((d) => d.data()).filter((r) => r.type === 'payout');
-  // pool: 2×2000=4000; fee=2×300=600; winner nets 3400.
-  check('heads-up winner nets pot minus the fee (3400)', huPayouts.length === 1 && huPayouts[0].amountCents === 3400 && huPayouts[0].toUserId === 'p1', huPayouts.map((r) => [r.toUserId, r.amountCents]));
+  // pool: 2×2000=4000; fee=2×200=400; winner nets 3600.
+  check('heads-up winner nets pot minus the fee (3600)', huPayouts.length === 1 && huPayouts[0].amountCents === 3600 && huPayouts[0].toUserId === 'p1', huPayouts.map((r) => [r.toUserId, r.amountCents]));
 
   // (M4) The winner sees the prize on their own Winnings page; nobody else does.
   const wonBefore = await call(fns.myWinnings, 'p1', {});
   const huPrize = wonBefore.prizes.find((x) => x.tournamentId === huPay);
-  check('winnings lists the heads-up prize by name', huPrize && huPrize.amountCents === 3400 && huPrize.eventName === 'Heads-Up $20', huPrize);
+  check('winnings lists the heads-up prize by name', huPrize && huPrize.amountCents === 3600 && huPrize.eventName === 'Heads-Up $20', huPrize);
   check('unsent prize shows as waiting', huPrize && huPrize.sent === false && wonBefore.payoutsReady === false);
   check('winnings total is the sum of the prizes', wonBefore.totalCents === wonBefore.prizes.reduce((a, x) => a + x.amountCents, 0));
   let deleteBlocked = '';
@@ -395,7 +395,7 @@ async function main() {
   check('account with waiting winnings cannot be deleted', /winnings waiting/.test(deleteBlocked), deleteBlocked);
   await huLedger.docs.find((d) => d.data().type === 'payout').ref.update({ stripeRef: 'tr_test' });
   const wonAfter = await call(fns.myWinnings, 'p1', {});
-  check('a sent prize leaves the waiting amount', wonAfter.waitingCents === wonBefore.waitingCents - 3400 && wonAfter.totalCents === wonBefore.totalCents);
+  check('a sent prize leaves the waiting amount', wonAfter.waitingCents === wonBefore.waitingCents - 3600 && wonAfter.totalCents === wonBefore.totalCents);
   const loserView = await call(fns.myWinnings, 'p2', {});
   check('the loser does not see the prize', !loserView.prizes.some((x) => x.tournamentId === huPay));
 
@@ -404,7 +404,7 @@ async function main() {
   const dt = 'disputeTest1';
   await db.doc(`tournaments/${dt}`).set({
     marketId: 'kc', formatId: 'grossFoursome', createdBy: 'org1', name: 'Dispute Test',
-    description: '', entryFeeCents: 2000, adminFeePercent: 10,
+    description: '', entryFeeCents: 2000, adminFeePercent: 6,
     payoutTable: [{ division: 'gross', place: 1, sharePercent: 100 }],
     divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse',
     sponsoredPrizes: null, minEntries: 2, maxEntries: 2,
@@ -448,8 +448,8 @@ async function main() {
   const dDone = (await db.doc(`tournaments/${dt}`).get()).data();
   check('event completes after the ruling', dDone.status === 'complete', dDone.status);
   const dPay = (await db.collection('ledger').where('tournamentId', '==', dt).get()).docs.map((d) => d.data()).filter((r) => r.type === 'payout');
-  // p1 ruled 71 beats p2's 75 → winner-take-all, pool 4000 − 600 = 3400.
-  check('winner (p1) paid pot minus floor after ruling', dPay.length === 1 && dPay[0].toUserId === 'p1' && dPay[0].amountCents === 3400, dPay.map((r) => [r.toUserId, r.amountCents]));
+  // p1 ruled 71 beats p2's 75 → winner-take-all, pool 4000 − 400 = 3600.
+  check('winner (p1) paid pot minus floor after ruling', dPay.length === 1 && dPay[0].toUserId === 'p1' && dPay[0].amountCents === 3600, dPay.map((r) => [r.toUserId, r.amountCents]));
 
   // ================= FLOW O — live stroke scoring (scorekeeper + groups) =====
   console.log('\nFLOW O — live stroke: groups at close, keeper enters holes, finalize → confirm');
@@ -616,7 +616,7 @@ async function main() {
   check('stroke row: shared score reads "T3 of 4"', sp2 && sp2.label === 'T3 of 4' && sp2.outcome === 'placed', sp2 && sp2.label);
   // Paid heads-up from FLOW M3: stake and winnings land on the row.
   const mp1 = (await db.doc(`playerResults/headsUpPaid1_p1`).get()).data();
-  check('money row shows the stake and what they won', mp1 && mp1.perPlayerCents === 2000 && mp1.wonCents === 3400, mp1 && [mp1.perPlayerCents, mp1.wonCents]);
+  check('money row shows the stake and what they won', mp1 && mp1.perPlayerCents === 2000 && mp1.wonCents === 3600, mp1 && [mp1.perPlayerCents, mp1.wonCents]);
   // Head-to-head: p1's history against p2.
   const h2h = await db.collection('playerResults').where('userId', '==', 'p1').where('opponentUserIds', 'array-contains', 'p2').get();
   check('head-to-head query finds their matches against each other', h2h.size >= 2 && h2h.docs.every((d) => d.data().kind === 'match'), h2h.size);
@@ -1048,7 +1048,7 @@ async function main() {
   await db.doc('eventTemplates/netClassic').set({
     marketId: 'kc', name: 'Net Classic', formatId: 'grossFoursome',
     fieldSize: 8, fieldSizeMin: 4, entryFeeMinCents: 2000, entryFeeMaxCents: 10000,
-    allowedPayoutShapes: ['70_30'], adminFeePercent: 10, requiresGhinAboveCents: 7500,
+    allowedPayoutShapes: ['70_30'], adminFeePercent: 6, requiresGhinAboveCents: 7500,
     netCapable: true, netAllowancePercent: 0.9, active: true,
   });
   // A brand-new, self-declared crew member (0 events, account made just now).
@@ -1308,8 +1308,8 @@ async function main() {
   check('a no-show is kept out of the next prize event', await refused(call(fns.enterTournament, 'z5', { tournamentId: ho2 })));
   check('others can still enter', !!(await call(fns.enterTournament, 'z1', { tournamentId: ho2 })).entryId);
   const { itemizeEntry, splitPurse } = require(path + '/lib/engine/money.js');
-  check('fees are whole dollars: $20→$3, $45→$5, $50→$5, $100→$10, $500→$20',
-    [[2000, 300], [4500, 500], [5000, 500], [10000, 1000], [50000, 2000]].every(([e, f]) => itemizeEntry(e, 10).adminCents === f));
+  check('fees are whole dollars: $20→$2, $50→$4, $100→$7, $200→$13, $500→$20',
+    [[2000, 200], [5000, 400], [10000, 700], [20000, 1300], [50000, 2000]].every(([e, f]) => itemizeEntry(e, 6).adminCents === f));
   check('a whole-dollar pot pays whole-dollar prizes', splitPurse(3400, [70, 30]).join() === '2400,1000', splitPurse(3400, [70, 30]));
 
   console.log(`\n========== ${pass} passed, ${fail} failed ==========`);

@@ -107,7 +107,7 @@ export function TermsPage() {
           <em>held</em>, not charged. The stake is captured only when the field
           locks; if the game doesn’t fill or is canceled, the hold is released and
           you are never charged. The winner receives the pot minus a small platform
-          fee, shown itemized before you join (whole dollars, from $3 to $20 per entry). Winnings transfer directly to your own connected
+          fee, shown itemized before you join (whole dollars, never more than $20 per entry). Winnings transfer directly to your own connected
           payout account. The Draw never keeps a balance of your money. Free
           launch events have no player payment at all. See the{' '}
           <Link to="/refunds" className="underline">Refund &amp; Cancellation Policy</Link>{' '}

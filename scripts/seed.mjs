@@ -23,7 +23,7 @@ const KC = {
   paidEventsEnabled: false, // launches free-only (§4)
   enabledFormats: ['singlesMatch', 'twoManScramble', 'grossFoursome'],
   organizerIds: [], // populated when the first organizer is appointed
-  adminFeePercent: 10,
+  adminFeePercent: 6,
   // Phase 5 franchise economics: the market organizer (Jack in KC; a local
   // golf influencer elsewhere) earns this % of every admin fee in the market.
   marketOrganizerId: null, // set to the organizer's uid when appointed
@@ -152,7 +152,7 @@ FORMATS.push(
 for (const f of FORMATS) await db.doc(`formats/${f.id}`).set(f, { merge: true });
 console.log(`Seeded ${FORMATS.length} formats`);
 
-// Instant-event templates (addendum §2) — the 10% tier. Members instantiate
+// Instant-event templates (addendum §2) — the standard fee. Members instantiate
 // these; the template is the organizer's act.
 const TEMPLATES = [
   {
@@ -170,7 +170,7 @@ const TEMPLATES = [
     entryFeeMinCents: 2000,
     entryFeeMaxCents: 20000,
     allowedPayoutShapes: ['winnerTakeAll'],
-    adminFeePercent: 10,
+    adminFeePercent: 6,
     requiresGhinAboveCents: 10000, // $100+/player → stricter eligibility
     active: true,
   },
@@ -205,7 +205,7 @@ const TEMPLATES = [
     entryFeeMinCents: 2000,
     entryFeeMaxCents: 5000,
     allowedPayoutShapes: ['70_30', 'winnerTakeAll'],
-    adminFeePercent: 10,
+    adminFeePercent: 6,
     requiresGhinAboveCents: 7500,
     active: true,
   },
@@ -221,7 +221,7 @@ const TEMPLATES = [
     entryFeeMinCents: 2000,
     entryFeeMaxCents: 10000,
     allowedPayoutShapes: ['60_30_10', '70_30', 'winnerTakeAll'],
-    adminFeePercent: 10,
+    adminFeePercent: 6,
     requiresGhinAboveCents: 7500,
     // Gross + net divisions so a mixed 8–22 crew all have a chance. Net uses
     // the course rating when supported, else full-index net.
@@ -238,7 +238,7 @@ const TEMPLATES = [
     entryFeeMinCents: 2000,
     entryFeeMaxCents: 20000,
     allowedPayoutShapes: ['winnerTakeAll', '70_30', '60_30_10'],
-    adminFeePercent: 10,
+    adminFeePercent: 6,
     requiresGhinAboveCents: 7500,
     netCapable: true,
     netAllowancePercent: 0.9,
@@ -253,7 +253,7 @@ const TEMPLATES = [
     entryFeeMinCents: 2000,
     entryFeeMaxCents: 10000,
     allowedPayoutShapes: ['winnerTakeAll'],
-    adminFeePercent: 10,
+    adminFeePercent: 6,
     requiresGhinAboveCents: 7500,
     active: true,
   },
@@ -279,7 +279,7 @@ const TEMPLATES = [
     entryFeeMinCents: 4000,
     entryFeeMaxCents: 20000,
     allowedPayoutShapes: ['winnerTakeAll'],
-    adminFeePercent: 10,
+    adminFeePercent: 6,
     requiresGhinAboveCents: 7500,
     active: true,
   },
@@ -296,7 +296,7 @@ const TEMPLATES = [
     entryFeeMinCents: 4000,
     entryFeeMaxCents: 16000,
     allowedPayoutShapes: ['70_30', '60_30_10'],
-    adminFeePercent: 10,
+    adminFeePercent: 6,
     requiresGhinAboveCents: 7500,
     active: true,
   },
@@ -310,7 +310,7 @@ TEMPLATES.push({
   entryFeeMinCents: 2000,
   entryFeeMaxCents: 10000,
   allowedPayoutShapes: ['winnerTakeAll', '70_30'],
-  adminFeePercent: 10,
+  adminFeePercent: 6,
   requiresGhinAboveCents: 7500,
   active: true,
 });

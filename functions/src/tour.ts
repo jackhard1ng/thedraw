@@ -15,7 +15,7 @@
  *     stop a few days out and tells last week's field it's open. An organizer
  *     sets the season up ONCE.
  *
- * Fee: configurable per series (default 10%) — never hardcoded. A muni league
+ * Fee: configurable per series (default 6%, see itemizeEntry) — never hardcoded. A muni league
  * lives on thin margins; the platform prices the work, not the tradition.
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
@@ -84,7 +84,7 @@ export const createTourSeries = onCall<{
       throw new HttpsError('invalid-argument', 'Pick at least one course for the rotation.');
     }
     if ((s.entryFeeCents ?? 0) % 100 !== 0) throw new HttpsError('invalid-argument', 'Use a whole dollar entry fee.');
-    const feePct = s.adminFeePercent ?? 10;
+    const feePct = s.adminFeePercent ?? 6;
     if (feePct < 0 || feePct > 30) {
       throw new HttpsError('invalid-argument', 'Admin fee must be 0–30%.');
     }
@@ -266,7 +266,7 @@ export const createTourStop = onCall<{
   startsAt: number; // epoch ms — first held tee time
   teeTimesHeld: number; // 3-4 consecutive
   entryFeeCents: number;
-  adminFeePercent?: number; // priced per series/stop — default 10, never 25
+  adminFeePercent?: number; // priced per series/stop — default 6
   maxEntries: number;
   flights: { min: number; max: number }[]; // e.g. [{min:0,max:9},{min:10,max:30}]
 }>(async (req) => {
@@ -300,7 +300,7 @@ export const createTourStop = onCall<{
     firstStartAt: d.startsAt - (d.weekNumber - 1) * WEEK_MS,
     weeks: d.weekNumber,
     entryFeeCents: d.entryFeeCents,
-    adminFeePercent: d.adminFeePercent ?? 10,
+    adminFeePercent: d.adminFeePercent ?? 6,
     maxEntries: d.maxEntries,
     teeTimesHeld: d.teeTimesHeld,
     placeIds: [d.placeId],
