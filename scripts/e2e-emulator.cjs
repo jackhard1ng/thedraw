@@ -1312,10 +1312,10 @@ async function main() {
   check('fees are whole dollars: $20→$2, $50→$4, $100→$7, $200→$13, $500→$20',
     [[2000, 300], [5000, 400], [10000, 700], [20000, 1300], [50000, 2000]].every(([e, f]) => itemizeEntry(e, 6, { teamSize: 1, maxEntries: 2 }).adminCents === f));
   check('a tournament is $1 more: $20→$3, $50→$5, $100→$8',
-    [[2000, 300], [5000, 500], [10000, 800]].every(([e, f]) => itemizeEntry(e, 6, { teamSize: 1, maxEntries: 8 }).adminCents === f));
+    [[2000, 400], [5000, 600], [10000, 900]].every(([e, f]) => itemizeEntry(e, 6, { teamSize: 1, maxEntries: 8 }).adminCents === f));
   check('a 2v2 team pays per partner: $40 team entry → $6', itemizeEntry(4000, 6, { teamSize: 2, maxEntries: 2 }).adminCents === 600);
   const charge = (stake, teamSize, maxEntries, pct = 6) => itemizeEntry(stake, pct, { teamSize, maxEntries });
-  check('the card is charged stake plus fee', charge(2000, 1, 2).chargeCents === 2300 && charge(4000, 2, 2).chargeCents === 4600 && charge(5000, 1, 8).chargeCents === 5500);
+  check('the card is charged stake plus fee', charge(2000, 1, 2).chargeCents === 2300 && charge(4000, 2, 2).chargeCents === 4600 && charge(5000, 1, 8).chargeCents === 5600);
   check('the whole stake goes to the prizes', charge(2000, 1, 2).prizeCents === 2000 && charge(5000, 1, 8).prizeCents === 5000);
   check('a 0% event adds nothing', charge(2000, 1, 2, 0).chargeCents === 2000 && charge(0, 1, 2).chargeCents === 0);
   // Stripe's listed rates: 2.9% + 30¢ a card, 0.25% + 25¢ a payout, $2 a month per paid player.
@@ -1324,6 +1324,7 @@ async function main() {
     return 2 * adminCents - 2 * (chargeCents * 0.029 + 30) - team * 225 - 2 * stake * team * 0.0025;
   };
   const stakes = Array.from({ length: 181 }, (_, i) => 2000 + i * 100);
+  check('a tournament always costs more than a match', stakes.every((s) => charge(s, 1, 8).adminCents > charge(s, 1, 2).adminCents));
   check('no match from $20 to $200 costs us more than its fee', stakes.every((s) => matchNet(s, 1) > 0 && matchNet(s, 2) > 0));
   check('a whole-dollar pot pays whole-dollar prizes', splitPurse(3400, [70, 30]).join() === '2400,1000', splitPurse(3400, [70, 30]));
 

@@ -32,13 +32,13 @@ export function splitPurse(poolCents: Cents, shares: number[]): Cents[] {
  * prizes: a base plus the event's percentage of their stake, rounded to a whole
  * dollar, never under $3 or over $20. At the standard 6%:
  *   one match (two sides):  $3 on $20, $4 on $50, $7 on $100
- *   three or more entries:  $3 on $20, $5 on $50, $8 on $100
+ *   three or more entries:  $4 on $20, $6 on $50, $9 on $100
  * The $3 floor keeps a $20 match above what Stripe charges to run it.
  * A team entry pays the fee once per partner, since each winning partner is
  * paid separately and each payout has a cost.
  */
 export const MATCH_BASE_FEE_CENTS = 100;
-export const TOURNAMENT_BASE_FEE_CENTS = 200;
+export const TOURNAMENT_BASE_FEE_CENTS = 300;
 export const MIN_FEE_CENTS_PER_PLAYER = 300;
 export const MAX_FEE_CENTS_PER_PLAYER = 2000;
 
