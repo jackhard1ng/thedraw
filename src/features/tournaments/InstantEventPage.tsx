@@ -150,7 +150,9 @@ export function InstantEventPage() {
               </span>
             </div>
             <p className="mt-1 text-xs text-ink-faint">
-              Entry {formatCents(t.entryFeeMinCents)}–{formatCents(t.entryFeeMaxCents)}
+              {t.entryFeeMaxCents === 0
+                ? 'Free to enter'
+                : `Stake ${formatCents(t.entryFeeMinCents)} to ${formatCents(t.entryFeeMaxCents)}`}
             </p>
           </Card>
         ))}

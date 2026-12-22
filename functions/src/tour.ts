@@ -45,7 +45,7 @@ export interface SeriesSchedule {
  * green. Organizers edit them per league; the defaults are Jack's:
  */
 export const DEFAULT_LEAGUE_RULES =
-  'Green fees are paid at the course each week. Your entry covers the purse and platform only. ' +
+  'Green fees are paid at the course each week. What you pay covers your stake and the fee only. ' +
   'No gimmes. Putt everything out. ' +
   'Double par is the max on any hole: pick up and write it down. ' +
   'Play it as it lies; agree any local relief on the first tee. ' +

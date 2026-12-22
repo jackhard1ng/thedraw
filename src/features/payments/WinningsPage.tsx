@@ -147,7 +147,7 @@ export function WinningsPage() {
       </div>
 
       <p className="mt-6 text-sm text-ink-faint">
-        These are the full amounts paid to you. A prize put up by an event's host is paid by the host. Other prizes go to your own Stripe account, which pays your
+        You get the full amount of each prize. A prize put up by an event's host is paid by the host. Other prizes go to your own Stripe account, which pays your
         bank on its own schedule.
       </p>
     </div>
