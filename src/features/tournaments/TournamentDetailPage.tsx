@@ -14,6 +14,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { rememberPage } from '@/lib/returnTo';
 import { useAuth } from '@/context/AuthContext';
 import {
   Badge,
@@ -805,17 +806,19 @@ export function TournamentDetailPage() {
         <Button
           variant="primary"
           className="w-full"
-          disabled={tournament.status !== 'open'}
+          disabled={full || tournament.status !== 'open'}
           onClick={() => {
-            try {
-              localStorage.setItem('thedraw.returnTo', window.location.pathname);
-            } catch {
-              /* storage blocked — they'll land on the board instead */
-            }
-            nav('/');
+            rememberPage();
+            nav('/join');
           }}
         >
-          {tournament.status === 'open' ? 'Sign in to join for free' : 'Registration closed'}
+          {full
+            ? 'Field full'
+            : tournament.status !== 'open'
+              ? 'Registration closed'
+              : free
+                ? 'Enter free'
+                : `Enter for ${formatCents(tournament.entryFeeCents)}`}
         </Button>
       ) : (
         <div className="space-y-4">

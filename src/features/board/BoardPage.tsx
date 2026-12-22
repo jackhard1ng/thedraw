@@ -45,7 +45,7 @@ function FilterChip({
 
 export function BoardPage() {
   const { profile, fbUser } = useAuth();
-  // profile is guaranteed non-null on this route (see App gating).
+  // No profile means a visitor browsing under the landing header.
   const marketId = profile?.marketId ?? 'kc';
   const blockedIds = useBlockedIds(fbUser?.uid);
 
@@ -65,7 +65,11 @@ export function BoardPage() {
   return (
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
       <div className="mb-4 flex items-baseline justify-between">
-        <h1 className="text-3xl">The board</h1>
+        {fbUser ? (
+          <h1 className="text-3xl">The board</h1>
+        ) : (
+          <h2 className="text-3xl">On the board now</h2>
+        )}
       </div>
 
       {/* Your own upcoming rounds — a drawn group is created FULL, and the

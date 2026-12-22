@@ -4,73 +4,26 @@
  * regular group: find a match near your handicap, team up for a scramble, or
  * run a small event — you book your own tee time, the app connects the players
  * and handles the pot. The sold-out-league pain is the door-opener, not a claim
- * that we reserve slots. The live board renders as proof of life (roundPosts
- * are world-readable for precisely this reason).
+ * that we reserve slots. The real board sits right under the header, so a
+ * visitor can look around before making an account.
  *
  * `?src=coursename` on the QR URL is stored and attached to the user doc at
  * onboarding, so every flyer drop is measurable.
  */
-import { useEffect, useState } from 'react';
-import { collection, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
-import { db, DEFAULT_MARKET_ID, firebaseConfigured } from '@/lib/firebase';
-import { Card, Num, Rule } from '@/components/ui';
+import { useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { firebaseConfigured } from '@/lib/firebase';
+import { rememberPage } from '@/lib/returnTo';
+import { Rule } from '@/components/ui';
+import { BottomNav } from '@/components/BottomNav';
 import { Mark } from '@/components/Mark';
-import { SignIn } from '@/features/auth/SignIn';
+import { BoardPage } from '@/features/board/BoardPage';
 import { LegalFooter } from '@/features/legal';
-import { formatTeeTime } from '@/lib/format';
-import type { RoundPost } from '@/types/models';
 
 export const REFERRAL_KEY = 'thedraw.src';
 
-function LiveBoardTeaser() {
-  const [posts, setPosts] = useState<(RoundPost & { id: string })[] | null>(null);
-  useEffect(() => {
-    if (!firebaseConfigured) {
-      setPosts([]);
-      return;
-    }
-    const q = query(
-      collection(db, 'roundPosts'),
-      where('marketId', '==', DEFAULT_MARKET_ID),
-      where('status', 'in', ['open', 'full']),
-      orderBy('booking', 'asc'), // "booked" sorts first — decisions above projects
-      orderBy('createdAt', 'desc'),
-      limit(3),
-    );
-    return onSnapshot(
-      q,
-      (snap) => setPosts(snap.docs.map((d) => ({ id: d.id, ...(d.data() as RoundPost) }))),
-      () => setPosts([]),
-    );
-  }, []);
-
-  if (!posts || posts.length === 0) return null;
-  return (
-    <Card className="p-4 text-left">
-      <p className="mb-2 font-display text-lg font-semibold text-ink">
-        On the board right now
-      </p>
-      <div className="divide-y divide-rule">
-        {posts.map((p) => (
-          <div key={p.id} className="flex items-center justify-between py-2 text-sm">
-            <span className="min-w-0 truncate text-ink">
-              {p.title ||
-                (p.timing.mode === 'fixed'
-                  ? formatTeeTime(p.timing.fixedTime)
-                  : `Flexible: ${p.timing.flexibleDays?.map((d) => d[0].toUpperCase() + d.slice(1)).join(', ') ?? ''}`)}
-            </span>
-            <span className="ml-3 shrink-0 text-xs text-ink-faint">
-              <Num>{p.slotsTotal - p.slotsFilled}</Num> open
-            </span>
-          </div>
-        ))}
-      </div>
-    </Card>
-  );
-}
-
 export function Landing() {
-  const [showSignIn, setShowSignIn] = useState(false);
+  const nav = useNavigate();
 
   // Capture flyer attribution (?src=ironhorse) before anything else.
   useEffect(() => {
@@ -78,10 +31,13 @@ export function Landing() {
     if (src) localStorage.setItem(REFERRAL_KEY, src.slice(0, 40));
   }, []);
 
-  if (showSignIn) return <SignIn />;
+  function join() {
+    rememberPage('/');
+    nav('/join');
+  }
 
   return (
-    <div className="min-h-dvh">
+    <div className="min-h-dvh pb-16">
       <header className="bg-tournament px-6 pb-12 pt-10 text-white">
         <div className="mx-auto max-w-xl">
           <div className="flex items-center gap-3">
@@ -97,23 +53,23 @@ export function Landing() {
           </p>
           <button
             className="btn mt-7 w-full bg-white text-lg text-tournament hover:bg-paper-sunken sm:w-auto sm:px-10"
-            onClick={() => setShowSignIn(true)}
+            onClick={join}
           >
             Join for free
           </button>
           <button
             className="mt-4 block text-sm underline underline-offset-4"
-            onClick={() => setShowSignIn(true)}
+            onClick={join}
           >
             I already have an account
           </button>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[39rem] px-6 py-10">
-        <LiveBoardTeaser />
+      {firebaseConfigured && <BoardPage />}
 
-        <div className="mt-10 space-y-8">
+      <main className="mx-auto max-w-[39rem] px-6 pb-28 pt-6">
+        <div className="space-y-8">
           {[
             ['Play someone at your level', 'Handicap strokes even it out, so a 5 and a 20 can have a real match. Come alone or bring a partner.'],
             ['Pick the course', 'Play any public course you like and book the tee time yourself. Green fees go straight to the course.'],
@@ -134,6 +90,7 @@ export function Landing() {
           <LegalFooter />
         </div>
       </main>
+      <BottomNav />
     </div>
   );
 }

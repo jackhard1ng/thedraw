@@ -11,6 +11,7 @@
  * lexically — otherwise m10 sorts before m2), and adjacent matches are paired so
  * the rails connect each pair into the next round.
  */
+import { useAuth } from '@/context/AuthContext';
 import { Link } from 'react-router-dom';
 import { Num, Spinner } from '@/components/ui';
 import { roundLabel } from '@/lib/education';
@@ -73,12 +74,13 @@ function MatchCell({
   entries: Record<string, EntryWithId>;
   users: Record<string, User>;
 }) {
+  const { fbUser } = useAuth();
   const winner = match.result.winnerEntryId;
   // Every cell is a door to the match page — scheduling, chat, and results all
   // live there, and a bracket you can't tap is a bracket nobody can act on.
   return (
     <Link
-      to={`/matches/${match.id}`}
+      to={fbUser ? `/matches/${match.id}` : `/m/${match.id}`}
       className="block w-56 rounded-sm border border-rule-strong bg-paper-raised shadow-sm transition-colors hover:border-tournament"
     >
       <Competitor

@@ -13,7 +13,8 @@ import { enterDraw, leaveDraw } from '@/lib/callable';
 import { PushNudge } from '@/features/notifications/PushNudge';
 import { areaLabel } from '@/lib/areas';
 import type { PlayRequest } from '@/types/models';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { rememberPage } from '@/lib/returnTo';
 
 // All seven days — the server and matcher were always day-agnostic; showing
 // only the weekend excluded the biggest free-time cohort in golf (weekday
@@ -30,6 +31,7 @@ const DAYS: { key: string; label: string }[] = [
 
 export function DrawCard() {
   const { fbUser, profile } = useAuth();
+  const nav = useNavigate();
   const marketId = profile?.marketId ?? 'kc';
   const [open, setOpen] = useState<(PlayRequest & { id: string })[]>([]);
   const [day, setDay] = useState('saturday');
@@ -38,6 +40,7 @@ export function DrawCard() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!fbUser) return; // the entrant list is members-only
     const q = query(
       collection(db, 'playRequests'),
       where('marketId', '==', marketId),
@@ -48,7 +51,7 @@ export function DrawCard() {
       (snap) => setOpen(snap.docs.map((d) => ({ id: d.id, ...(d.data() as PlayRequest) }))),
       () => setOpen([]),
     );
-  }, [marketId]);
+  }, [marketId, fbUser]);
 
   const mine = open.find((r) => r.userId === fbUser?.uid && r.day === day);
   // Count only entrants matchable WITH HIM (±8 index) — "5 in for Sat" would
@@ -61,6 +64,11 @@ export function DrawCard() {
   const dayName = day[0].toUpperCase() + day.slice(1);
 
   async function toggle() {
+    if (!fbUser) {
+      rememberPage();
+      nav('/join');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -79,13 +87,16 @@ export function DrawCard() {
         <p className="font-display text-ink">
           Enter the draw
         </p>
-        <span className="text-xs text-ink-faint">
-          <Num>{countForDay}</Num> near your level for {dayName}
-        </span>
+        {fbUser && (
+          <span className="text-xs text-ink-faint">
+            <Num>{countForDay}</Num> near your level for {dayName}
+          </span>
+        )}
       </div>
       <p className="mt-1 text-sm text-ink-soft">
         One tap. We group you with players near your level and name who books.
       </p>
+      {fbUser && (
       <p className="mt-1 text-xs text-ink-faint">
         {(profile?.areas?.length ?? 0) > 0 ? (
           <>Matching in: {profile!.areas!.map((a) => areaLabel(marketId, a)).join(', ')}. </>
@@ -96,6 +107,7 @@ export function DrawCard() {
           Set your areas
         </Link>
       </p>
+      )}
 
       <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1">
         {DAYS.map((d) => (

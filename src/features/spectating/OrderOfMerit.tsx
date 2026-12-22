@@ -103,8 +103,15 @@ export function OrderOfMerit() {
       });
 
       const userIds = [...acc.keys()];
-      const userDocs = await chunkedIn<User>('users', documentId(), userIds);
       const names: Record<string, string> = {};
+      // Names frozen at entry, so visitors (who can't read member records) see them too.
+      entries.forEach((e) =>
+        e.data.userIds.forEach((uid, i) => {
+          const name = e.data.displayNames?.[i];
+          if (name) names[uid] = name;
+        }),
+      );
+      const userDocs = await chunkedIn<User>('users', documentId(), userIds).catch(() => []);
       userDocs.forEach((u) => (names[u.id] = u.data.displayName));
 
       const standings: Standing[] = userIds.map((uid) => {

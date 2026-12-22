@@ -86,7 +86,8 @@ export function ResultsFeed() {
       entryDocs.forEach((e) => (entries[e.id] = e.data));
 
       const userIds = [...new Set(entryDocs.flatMap((e) => e.data.userIds))];
-      const userDocs = await chunkedIn<User>('users', documentId(), userIds);
+      // Member records are closed to visitors; entries carry the names they need.
+      const userDocs = await chunkedIn<User>('users', documentId(), userIds).catch(() => []);
       const users: Record<string, User> = {};
       userDocs.forEach((u) => (users[u.id] = u.data));
 

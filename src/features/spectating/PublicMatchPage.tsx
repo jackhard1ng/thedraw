@@ -20,7 +20,7 @@ import {
   useUsers,
   type EntryWithId,
 } from '@/features/tournaments/useTournaments';
-import type { User } from '@/types/models';
+import type { MatchStatus, User } from '@/types/models';
 import { FollowButton } from './FollowButton';
 
 function PlayerBlock({
@@ -51,6 +51,15 @@ function PlayerBlock({
     </div>
   );
 }
+
+const STATUS_LINE: Partial<Record<MatchStatus, string>> = {
+  pendingOpponent: 'Waiting for the other match to finish',
+  awaitingResult: 'Waiting for the result',
+  awaitingConfirmation: 'Result entered, waiting to be confirmed',
+  forfeited: 'Decided by forfeit',
+  voidedWeather: 'Called off for weather',
+  voided: 'Called off',
+};
 
 export function PublicMatchPage() {
   const { id } = useParams();
@@ -109,7 +118,7 @@ export function PublicMatchPage() {
             Scheduling · deadline {relativeDays(match.scheduling.deadline)}
           </p>
         ) : (
-          <p className="text-center text-sm text-ink-faint">{match.status}</p>
+          <p className="text-center text-sm text-ink-soft">{STATUS_LINE[match.status] ?? ''}</p>
         )}
       </Card>
     </div>

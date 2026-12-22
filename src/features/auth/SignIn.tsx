@@ -3,6 +3,7 @@
  * Golfers respond to texts, not emails, so SMS leads.
  */
 import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   RecaptchaVerifier,
   signInWithPhoneNumber,
@@ -33,6 +34,7 @@ function friendlyAuthError(e: unknown): string {
 }
 
 export function SignIn() {
+  const nav = useNavigate();
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [stage, setStage] = useState<'phone' | 'code'>('phone');
@@ -133,7 +135,7 @@ export function SignIn() {
         <Mark className="mx-auto mb-3 h-12 w-12 text-tournament" />
         <h1 className="text-4xl">The Draw</h1>
         <p className="mt-2 text-sm text-ink-soft">
-          Find a game worth playing. Competitive golf in Kansas City.
+          Sign up or sign in with your phone. Joining is free.
         </p>
       </div>
 
@@ -212,6 +214,18 @@ export function SignIn() {
         18+ only. By continuing you accept the Terms of Service and the liability
         waiver &amp; assumption of risk.
       </p>
+      <button
+        type="button"
+        className="btn-quiet mx-auto mt-4"
+        onClick={() => {
+          // Opened from a link, there is no earlier page of ours to go back to.
+          const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+          if (idx > 0) nav(-1);
+          else nav('/');
+        }}
+      >
+        Keep looking around
+      </button>
     </div>
   );
 }

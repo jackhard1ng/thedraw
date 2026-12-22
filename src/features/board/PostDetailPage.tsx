@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { rememberPage } from '@/lib/returnTo';
 import { useAuth } from '@/context/AuthContext';
 import { usePost } from './useRoundPosts';
 import { attestRound, confirmTeeTime, joinRound, leaveRound, rerunPost } from '@/lib/callable';
@@ -299,7 +300,7 @@ export function PostDetailPage() {
               </p>
             )}
           </div>
-          {!isOwner && (
+          {uid && !isOwner && (
             <ReportBlockMenu
               targetType="post"
               targetId={post.id}
@@ -347,8 +348,15 @@ export function PostDetailPage() {
           {isOwner ? (
             <Badge tone="neutral">Your post</Badge>
           ) : !uid ? (
-            <Button variant="primary" onClick={() => nav('/')}>
-              Sign in to join
+            <Button
+              variant="primary"
+              disabled={full}
+              onClick={() => {
+                rememberPage();
+                nav('/join');
+              }}
+            >
+              {full ? 'Full' : 'Join this round'}
             </Button>
           ) : (
             <Button
@@ -376,11 +384,17 @@ export function PostDetailPage() {
           <p className="mb-1 font-display text-sm text-ink-soft">
             In this group
           </p>
-          <Roster userIds={[post.createdBy, ...post.joinedUserIds]} meId={uid} />
+          {uid ? (
+            <Roster userIds={[post.createdBy, ...post.joinedUserIds]} meId={uid} />
+          ) : (
+            <p className="text-sm text-ink-soft">
+              {post.joinedUserIds.length + 1} players so far. Sign up to see who they are.
+            </p>
+          )}
         </div>
       )}
 
-      {post.status === 'completed' && (
+      {uid && post.status === 'completed' && (
         <div className="mt-6 space-y-4">
           {/* THE retention tap: one good round becomes next week's round with
               the same group pre-invited. */}
