@@ -85,7 +85,7 @@ export function Landing() {
       <header className="bg-tournament px-6 pb-12 pt-10 text-white">
         <div className="mx-auto max-w-xl">
           <div className="flex items-center gap-3">
-            <Mark className="h-11 w-11" onBlue />
+            <Mark className="h-11 w-11" />
             <span className="font-display text-2xl font-semibold">The Draw</span>
           </div>
           <h1 className="mt-10 text-5xl leading-none text-white sm:text-6xl">

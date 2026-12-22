@@ -130,7 +130,7 @@ export function SignIn() {
       </svg>
 
       <div className="relative mb-8 text-center">
-        <Mark className="mx-auto mb-3 h-12 w-12 text-ink" />
+        <Mark className="mx-auto mb-3 h-12 w-12 text-tournament" />
         <h1 className="text-4xl">The Draw</h1>
         <p className="mt-2 text-sm text-ink-soft">
           Find a game worth playing. Competitive golf in Kansas City.
