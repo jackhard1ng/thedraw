@@ -80,7 +80,8 @@ export function InstantEventPage() {
   if (tpl && fee && !isFreeTemplate) {
     try {
       feeCents = dollarsToCents(fee);
-      if (feeCents < tpl.entryFeeMinCents || feeCents > tpl.entryFeeMaxCents) {
+      if (feeCents % 100 !== 0) feeError = 'Use a whole dollar amount.';
+      else if (feeCents < tpl.entryFeeMinCents || feeCents > tpl.entryFeeMaxCents) {
         feeError = `Between ${formatCents(tpl.entryFeeMinCents)} and ${formatCents(tpl.entryFeeMaxCents)}.`;
       }
     } catch {
@@ -91,14 +92,7 @@ export function InstantEventPage() {
   const valid =
     !!tpl && !!startsAt && !feeError && !!shape && (isFreeTemplate || feeCents > 0);
   const item = tpl && feeCents ? itemizeEntry(feeCents, tpl.adminFeePercent) : null;
-  // Mirror the server's pool math including the $10 event minimum — the
-  // preview must never show a bigger purse than completion will pay.
-  const rawPool = item && tpl ? item.prizeCents * tpl.fieldSize : 0;
-  const floorShortfall =
-    item && tpl && tpl.adminFeePercent > 0
-      ? Math.max(0, 1000 - item.adminCents * tpl.fieldSize)
-      : 0;
-  const pool = Math.max(0, rawPool - floorShortfall);
+  const pool = item && tpl ? item.prizeCents * tpl.fieldSize : 0;
   const shapeShares = shape ? SHAPE_LABEL[shape]?.shares ?? [] : [];
   const prizes = pool && shapeShares.length ? splitPurse(pool, shapeShares) : [];
 
@@ -150,7 +144,7 @@ export function InstantEventPage() {
               <span className="text-xs text-ink-faint">
                 <Num>{t.fieldSize}</Num>{' '}
                 {t.formatId.toLowerCase().includes('scramble') ? 'teams' : 'players'}
-                {t.adminFeePercent > 0 ? <> · {t.adminFeePercent}% fee</> : <> · free</>}
+                {t.adminFeePercent > 0 ? null : <> · free</>}
               </span>
             </div>
             <p className="mt-1 text-xs text-ink-faint">
@@ -196,7 +190,7 @@ export function InstantEventPage() {
               <Field label="Entry fee" hint={feeError ?? undefined}>
                 <input
                   className="field-input tnum"
-                  inputMode="decimal"
+                  inputMode="numeric"
                   placeholder="$50"
                   value={fee}
                   onChange={(e) => setFee(e.target.value)}
@@ -268,12 +262,6 @@ export function InstantEventPage() {
                   </>
                 ) : (
                   <>Charged only if the field fills.</>
-                )}
-                {floorShortfall > 0 && (
-                  <>
-                    {' '}A $10 per-event minimum platform fee applies on a field this small
-                    (<Num>{formatCents(floorShortfall)}</Num> more than the percentage), taken from the pot.
-                  </>
                 )}
               </p>
             </Card>

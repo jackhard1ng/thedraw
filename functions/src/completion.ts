@@ -8,13 +8,11 @@
  */
 import { db, FieldValue, Timestamp, getPrivate, writeLedger } from './shared';
 import { computePayouts, type PayoutRow, type Standings } from './engine/payout';
-import { itemizeEntry } from './engine/money';
+import { dollars as money, itemizeEntry } from './engine/money';
+import { HOST_OWED } from './hostprizes';
 import { payout as stripePayout, refundIntent, stripeEnabled } from './lib/stripe';
 import { rankPod } from './engine/pods';
 import { notify } from './lib/notify';
-
-/** Addendum §1: minimum admin fee of $10 per event. */
-export const MIN_EVENT_ADMIN_FEE_CENTS = 1000;
 
 interface EntryLite {
   id: string;
@@ -121,12 +119,20 @@ export async function maybeCompleteTournament(tournamentId: string) {
     const activeCount = entries.filter((e) => e.status !== 'withdrawn').length;
     const { adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent);
     const collected = t.entryFeeCents * activeCount;
-    const adminT =
-      t.adminFeePercent > 0
-        ? Math.max(adminCents * activeCount, MIN_EVENT_ADMIN_FEE_CENTS)
-        : 0;
-    const pool = Math.max(0, collected - adminT);
+    const pool = Math.max(0, collected - adminCents * activeCount);
     assignments = computePayouts(pool, t.payoutTable as PayoutRow[], standings, t.doubleDipRule);
+  }
+  // Prize money the host put up. A place nobody finished in stays with the
+  // host rather than growing someone else's published prize.
+  const finishers = standings.gross.flat().length;
+  const purse = ((t.hostPurse ?? []) as number[]).slice(0, finishers);
+  const isHosted = !isCash && purse.length > 0;
+  if (isHosted) {
+    const total = purse.reduce((a, b) => a + b, 0);
+    const table = purse.map((c, i) => ({ division: 'gross', place: i + 1, sharePercent: (c / total) * 100 }));
+    assignments = computePayouts(total, table, standings, 'onePrizePerPlayer');
+  }
+  if (assignments.length > 0) {
     for (const a of assignments) {
       const e = entries.find((x) => x.id === a.entryId);
       if (!e) continue;
@@ -170,16 +176,8 @@ export async function maybeCompleteTournament(tournamentId: string) {
   if (isCash) {
     const activeCount = entries.filter((e) => e.status !== 'withdrawn').length;
     const { adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent);
-    // Addendum §1: minimum admin fee of $10 PER EVENT so a tiny field doesn't
-    // cost more in Stripe fees than it collects. If the percentage fee across
-    // the field falls short, the shortfall comes out of the pool.
     const collectedCents = t.entryFeeCents * activeCount;
-    // The $10 floor only applies when a fee is configured at all — a 0%
-    // event (launch promo, at-cost season) is genuinely free of platform fees.
-    const adminTotal =
-      t.adminFeePercent > 0
-        ? Math.max(adminCents * activeCount, MIN_EVENT_ADMIN_FEE_CENTS)
-        : 0;
+    const adminTotal = adminCents * activeCount;
     // (The prize pool itself was computed above, before awards were written.)
 
     // City-organizer revenue share (spec Phase 5): the market's organizer —
@@ -220,7 +218,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
         const member = members[i];
         const share = memberShare.get(`${a.entryId}:${member}`) ?? 0;
         if (share <= 0) continue;
-        const dollars = `$${(share / 100).toFixed(2)}`;
+        const dollars = money(share);
         const payoutKey = `payout_${tournamentId}_${a.entryId}_${member}_${a.division}${a.place}`;
         const memberPriv = await getPrivate(member);
         let stripeRef = 'pending-onboarding';
@@ -260,6 +258,18 @@ export async function maybeCompleteTournament(tournamentId: string) {
         await writeLedger({ type: 'payout', amountCents: share, fromUserId: null, toUserId: member, tournamentId, matchId: null, stripeRef, note: `${a.division} place ${a.place}${members.length > 1 ? ` (team split ${i + 1}/${members.length})` : ''}` }, payoutKey);
       }
     }
+  }
+
+  if (isHosted) {
+    for (const a of assignments) {
+      for (const member of entries.find((x) => x.id === a.entryId)?.userIds ?? []) {
+        const share = memberShare.get(`${a.entryId}:${member}`) ?? 0;
+        if (share <= 0) continue;
+        await writeLedger({ type: 'hostPrize', amountCents: share, fromUserId: t.createdBy, toUserId: member, tournamentId, matchId: null, stripeRef: HOST_OWED, note: `host prize, place ${a.place}` }, `hostprize_${tournamentId}_${member}`);
+        await notify({ userId: member, title: `You won ${money(share)}`, body: `${t.name}: the host pays this prize directly. Tell them how to pay you in the event chat.`, deadlineCritical: true, link: `/tournaments/${tournamentId}` });
+      }
+    }
+    await notify({ userId: t.createdBy, title: `Prizes to pay: ${t.name}`, body: 'The results are final. Pay your winners and mark each prize as sent on the event page.', deadlineCritical: true, link: `/tournaments/${tournamentId}` });
   }
 
   // Recent form for the player card. Never allowed to block completion or

@@ -9,6 +9,7 @@
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, FieldValue, requireAuth, requireActive } from './shared';
+import { dollars } from './engine/money';
 import { notify } from './lib/notify';
 
 type Scope = 'post' | 'match';
@@ -41,7 +42,6 @@ async function groupOf(scope: Scope, id: string): Promise<string[]> {
 }
 
 const pageOf = (scope: Scope, id: string) => (scope === 'post' ? `/post/${id}` : `/matches/${id}`);
-const dollars = (c: number) => `$${(c / 100).toFixed(2)}`;
 
 export const setTeeCost = onCall<{ scope: Scope; id: string; perPlayerCents: number; payTo: string }>(async (req) => {
   const uid = requireAuth(req.auth);

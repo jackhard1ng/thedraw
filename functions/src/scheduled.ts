@@ -18,11 +18,14 @@ import { maybeCompleteTournament } from './completion';
 import { boardSweep } from './boardlife';
 import { drawSweep } from './draw';
 import { tourSweep } from './tour';
+import { attendanceSweep } from './attendance';
+import { dollars } from './engine/money';
 import { notify } from './lib/notify';
 import { accountPayoutsEnabled, payout as stripePayout, stripeEnabled, voidIntent } from './lib/stripe';
 
 export const tick = onSchedule('every 60 minutes', async () => {
   const now = Date.now();
+  await attendanceSweep(now); // before closing, so freed spots can still be filled
   await closeDueTournaments(now);
   await remindBeforeDeadlines(now);
   await enforceSchedulingDeadlines(now);
@@ -186,7 +189,7 @@ async function settlePendingPayouts() {
       await d.ref.update({ stripeRef: tr.id, settledAt: Timestamp.now() });
       await notify({
         userId: row.toUserId,
-        title: `$${(row.amountCents / 100).toFixed(2)} on the way`,
+        title: `${dollars(row.amountCents)} on the way`,
         body: 'Payout setup complete. Your prize money just went out to your bank.',
         deadlineCritical: true,
         link: '/winnings',

@@ -20,6 +20,7 @@ import {
   useUserEntries,
   type TournamentWithId,
 } from './useTournaments';
+import { purseTotal } from './HostedEvent';
 
 type Tab = 'open' | 'live' | 'past';
 
@@ -80,6 +81,11 @@ function TournamentCard({
           <span>
             <Num>{field}</Num>/<Num>{t.maxEntries}</Num> entered
           </span>
+          {purseTotal(t) > 0 && (
+            <span className="font-medium text-ink">
+              <Num>{formatCents(purseTotal(t))}</Num> in prizes
+            </span>
+          )}
           {t.startsAt && <span>Tees off {formatTeeTime(t.startsAt)}</span>}
         </div>
 

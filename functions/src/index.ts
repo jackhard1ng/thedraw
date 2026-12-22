@@ -71,6 +71,8 @@ export {
   reviewEventRequest,
 } from './organizer';
 
+export { confirmAttendance, joinWaitlist, markNoShow } from './attendance';
+export { hostPrizes, markHostPrizePaid } from './hostprizes';
 export { followUser, unfollowUser, requestEvent, searchPlayers } from './social';
 
 export { updateMyIndex } from './profile';

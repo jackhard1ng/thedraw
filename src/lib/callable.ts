@@ -65,6 +65,9 @@ export interface CreateTournamentInput {
   structure: TournamentStructure;
   roundDeadlineDays: number;
   fromRequestId?: string;
+  placeId?: string | null;
+  startsAt?: number | null; // one-day event: players confirm before it
+  hostPurse?: number[] | null; // cents by place, put up by the host
 }
 export const createTournament = httpsCallable<CreateTournamentInput, { tournamentId: string }>(
   functions,
@@ -371,6 +374,7 @@ export const checkPayoutStatus = httpsCallable<
 export interface Winnings {
   totalCents: number;
   waitingCents: number;
+  hostOwesCents: number;
   payoutsStarted: boolean;
   payoutsReady: boolean;
   prizes: {
@@ -379,6 +383,7 @@ export interface Winnings {
     eventName: string;
     amountCents: number;
     sent: boolean;
+    fromHost: boolean;
     wonAt: number | null;
   }[];
 }
@@ -419,3 +424,19 @@ export const markTeeShare = httpsCallable<
   { scope: 'match' | 'post'; id: string; userId: string; share: 'agreed' | 'paid' | 'settled' },
   { ok: boolean }
 >(functions, 'markTeeShare');
+
+// ---- Hosted events: showing up, and prizes the host pays ----
+export const confirmAttendance = httpsCallable<{ entryId: string }, { ok: boolean }>(functions, 'confirmAttendance');
+export const joinWaitlist = httpsCallable<{ tournamentId: string; leave?: boolean }, { ok: boolean }>(
+  functions,
+  'joinWaitlist',
+);
+export const markNoShow = httpsCallable<{ entryId: string }, { ok: boolean }>(functions, 'markNoShow');
+export interface HostPrize {
+  id: string;
+  name: string;
+  amountCents: number;
+  paid: boolean;
+}
+export const hostPrizes = httpsCallable<{ tournamentId: string }, { prizes: HostPrize[] }>(functions, 'hostPrizes');
+export const markHostPrizePaid = httpsCallable<{ prizeId: string }, { ok: boolean }>(functions, 'markHostPrizePaid');

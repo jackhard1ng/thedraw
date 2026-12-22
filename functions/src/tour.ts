@@ -83,6 +83,7 @@ export const createTourSeries = onCall<{
     if (!s.placeIds?.length) {
       throw new HttpsError('invalid-argument', 'Pick at least one course for the rotation.');
     }
+    if ((s.entryFeeCents ?? 0) % 100 !== 0) throw new HttpsError('invalid-argument', 'Use a whole dollar entry fee.');
     const feePct = s.adminFeePercent ?? 10;
     if (feePct < 0 || feePct > 30) {
       throw new HttpsError('invalid-argument', 'Admin fee must be 0–30%.');

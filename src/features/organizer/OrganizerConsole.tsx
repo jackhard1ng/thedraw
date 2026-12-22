@@ -155,10 +155,13 @@ export function OrganizerConsole() {
       </div>
 
       <div className="mb-6 grid grid-cols-2 gap-2">
-        <Link to="/organizer/new" className="btn btn-primary">
+        <Link to="/organizer/host" className="btn btn-primary col-span-2">
+          Host an event with prizes
+        </Link>
+        <Link to="/organizer/new" className="btn btn-ghost">
           + New tournament
         </Link>
-        <Link to="/organizer/league" className="btn btn-primary">
+        <Link to="/organizer/league" className="btn btn-ghost">
           + Start a league
         </Link>
         <Link to="/organizer/verify" className="btn btn-ghost col-span-2">

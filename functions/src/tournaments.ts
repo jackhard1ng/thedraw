@@ -49,6 +49,7 @@ import {
   ensureCustomer,
   stripeEnabled,
 } from './lib/stripe';
+import { fillFromWaitlist } from './attendance';
 import { notify } from './lib/notify';
 
 interface FormatDoc {
@@ -105,11 +106,30 @@ export const createTournament = onCall(async (req) => {
     roundDeadlineDays: number;
     placeId?: string | null; // designated course (enables net at that course)
     fromRequestId?: string;
+    /** One-day event: the first tee time. Players are asked to confirm before it. */
+    startsAt?: number | null;
+    /** Cash the host puts up, in cents, by place. Only for a free event. */
+    hostPurse?: number[] | null;
   };
 
   const isPaid = d.entryFeeCents > 0;
   if (!Number.isInteger(d.entryFeeCents) || d.entryFeeCents < 0) {
     throw new HttpsError('invalid-argument', 'entryFeeCents must be a non-negative integer.');
+  }
+  if (d.entryFeeCents % 100 !== 0) throw new HttpsError('invalid-argument', 'Use a whole dollar entry fee.');
+  const hostPurse = d.hostPurse ?? [];
+  if (hostPurse.length > 0) {
+    if (isPaid) throw new HttpsError('invalid-argument', 'Money you put up is for a free event.');
+    if (hostPurse.length > 10 || hostPurse.some((c) => !Number.isInteger(c) || c < 100 || c > 100_000 || c % 100 !== 0)) {
+      // $1,000 is also the most an amateur golfer may accept.
+      throw new HttpsError('invalid-argument', 'Each prize must be a whole dollar amount from $1 to $1,000.');
+    }
+    if (hostPurse.some((c, i) => i > 0 && c > hostPurse[i - 1])) {
+      throw new HttpsError('invalid-argument', 'A lower place can’t pay more than the one above it.');
+    }
+  }
+  if (d.startsAt != null && d.startsAt <= d.registrationCloses) {
+    throw new HttpsError('invalid-argument', 'Entries have to close before the first tee time.');
   }
   if (isPaid) {
     // Paid events require the paid flag on the organizer AND the market switch.
@@ -196,6 +216,8 @@ export const createTournament = onCall(async (req) => {
     structure: d.structure,
     roundDeadlineDays: d.roundDeadlineDays ?? 7,
     placeId: d.placeId ?? null,
+    ...(d.startsAt != null ? { startsAt: Timestamp.fromMillis(d.startsAt), confirmRequired: true } : {}),
+    ...(hostPurse.length > 0 ? { hostPurse } : {}),
     status: 'draft',
     entryIds: [],
   });
@@ -284,6 +306,13 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
   // act, the PLATFORM takes the fee, and the creator is just a player.
   if (t.createdBy === uid && t.adminFeePercent > 0 && !(t as { isInstant?: boolean }).isInstant) {
     throw new HttpsError('permission-denied', 'You cannot enter an event you take a fee from.');
+  }
+
+  if (((t as { hostPurse?: number[] }).hostPurse ?? []).length > 0) {
+    const missed = await db.collection('reputationEvents').where('userId', '==', uid).where('type', '==', 'noShow').get();
+    if (missed.docs.some((d) => (d.data().timestamp as Timestamp).toMillis() > now - 60 * 86_400_000)) {
+      throw new HttpsError('failed-precondition', 'You missed an event without cancelling, so prize events are closed to you for 60 days.');
+    }
   }
 
   const isPaid = t.entryFeeCents > 0;
@@ -527,6 +556,7 @@ export const withdrawEntry = onCall<{ entryId: string }>(async (req) => {
   await db.doc(`tournaments/${e.tournamentId}`).update({ entryIds: FieldValue.arrayRemove(req.data.entryId) });
   await eRef.update({ status: 'withdrawn' });
   await removeThreadMembers(e.tournamentId, (e as unknown as { userIds?: string[] }).userIds ?? [uid]);
+  await fillFromWaitlist(e.tournamentId);
   return { ok: true };
 });
 

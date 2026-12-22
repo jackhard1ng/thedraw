@@ -179,6 +179,10 @@ export const deleteAccount = onCall<Record<string, never>>(async (req) => {
     throw new HttpsError('failed-precondition', 'You have winnings waiting. Set up payouts and receive them before deleting your account.');
   }
 
+  if ([...ledgerTo.docs, ...ledgerFrom.docs].some((d) => d.data().stripeRef === 'host-owed')) {
+    throw new HttpsError('failed-precondition', 'An event prize is still unpaid. Settle it before deleting your account.');
+  }
+
   const batch = db.batch();
   posts.forEach((d) => batch.update(d.ref, { status: 'cancelled' }));
   rounds.forEach((d) => batch.delete(d.ref));

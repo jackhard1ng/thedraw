@@ -45,6 +45,7 @@ import {
   useUsers,
 } from './useTournaments';
 import { PayoutGrid } from './PayoutGrid';
+import { ConfirmSpot, HostTools, Purse, purseTotal, Waitlist } from './HostedEvent';
 import { AcceptInvite, InviteFriend, useMyInvite } from './PartnerInvite';
 import { RegistrationForm, type RegistrationValue } from './RegistrationForm';
 import { ChatThread } from '@/features/chat/ChatThread';
@@ -241,14 +242,10 @@ export function TournamentDetailPage() {
   const item = itemizeEntry(tournament.entryFeeCents, tournament.adminFeePercent);
   const field = tournament.entryIds?.length ?? 0;
   const full = field >= tournament.maxEntries;
-  // Mirror the server's pool math exactly, INCLUDING the $10 event minimum —
-  // a projection bigger than the real payout is a broken promise.
   const projectedN = Math.max(field, tournament.minEntries);
-  const projectedShortfall =
-    tournament.adminFeePercent > 0
-      ? Math.max(0, 1000 - item.adminCents * projectedN)
-      : 0;
-  const projectedPool = Math.max(0, item.prizeCents * projectedN - projectedShortfall);
+  const projectedPool = item.prizeCents * projectedN;
+  const hosted = purseTotal(tournament) > 0;
+  const runsIt = profile?.role === 'admin' || (profile?.role === 'organizer' && isCreator);
 
   // Derived stats — real where cheap, permissive otherwise (courtesy only).
   const derived: DerivedStats | null = profile
@@ -350,7 +347,9 @@ export function TournamentDetailPage() {
               className="btn-quiet px-2 py-1 text-xs"
               onClick={async () => {
                 const url = window.location.href;
-                const shareData = { title: tournament.name, text: `Join my game on The Draw: ${tournament.name}`, url };
+                const shareData = { title: tournament.name, text: hosted
+                    ? `${tournament.name}: free entry, ${formatCents(purseTotal(tournament))} in prizes`
+                    : `Join my game on The Draw: ${tournament.name}`, url };
                 try {
                   if (navigator.share) await navigator.share(shareData);
                   else {
@@ -389,17 +388,25 @@ export function TournamentDetailPage() {
             </span>
           </div>
           <p className="mt-2 border-t border-rule pt-2 text-xs text-ink-faint">
-            Booked by the creator with the course. The Draw doesn't reserve tee
-            times. Green fees are paid to the course.
+            {hosted ? 'The host books' : 'The creator books'} the tee times with the course. Green fees are
+            paid to the course.
           </p>
         </div>
       )}
 
-      {isCreator && !myEntry && tournament.status === 'open' && !pendingPayment && !justEntered && (
+      {isCreator && !hosted && !myEntry && tournament.status === 'open' && !pendingPayment && !justEntered && (
         <div className="mt-3 rounded-sm border border-tournament bg-tournament/5 p-3 text-sm text-ink">
           You started this game but you’re not in the field yet.{' '}
           <span className="text-ink-soft">Enter below to take your spot.</span>
         </div>
+      )}
+
+      {myEntry && <ConfirmSpot tournament={tournament} entry={myEntry} />}
+      {runsIt && (
+        <HostTools
+          tournament={tournament}
+          entries={(entries ?? []).filter((e) => e.status !== 'withdrawn')}
+        />
       )}
 
       {tournament.description && (
@@ -524,7 +531,7 @@ export function TournamentDetailPage() {
         </SectionHeader>
         {/* A free event has no pot — a percentage grid would be meaningless. */}
         {free ? (
-          !hasAddedPrize && (
+          !hasAddedPrize && !hosted && (
             <p className="text-sm text-ink-soft">No pot, played for the result and the record.</p>
           )
         ) : (
@@ -533,10 +540,11 @@ export function TournamentDetailPage() {
         {!free && (
           <p className="mt-1 text-xs text-ink-faint">
             Projected at the current field of <Num>{projectedN}</Num>.
-            Purses are a percentage of the prize fund and grow with the field.
+            The pot grows with the field.
             Ties split the combined shares of the tied places evenly.
           </p>
         )}
+        <Purse tournament={tournament} />
         {tournament.prizeType === 'sponsoredPrizes' && tournament.sponsoredPrizes && (
           <div className="mt-2 divide-y divide-rule text-sm">
             {tournament.sponsoredPrizes.map((p) => (
@@ -557,7 +565,7 @@ export function TournamentDetailPage() {
         {free ? (
           <Card className="p-4">
             <p className="text-lg text-pine">Free to enter: no entry fee, no cut.</p>
-            {hasAddedPrize ? (
+            {hasAddedPrize || hosted ? (
               <p className="mt-2 text-sm text-ink-soft">
                 The prize here is put up by the organizer, not pooled from entry
                 fees, so there’s no pot for The Draw to take a percentage of.
@@ -595,10 +603,7 @@ export function TournamentDetailPage() {
               </div>
               <div className="flex justify-between">
                 <span className="text-ink-soft">
-                  Tournament administration
-                  {item.adminCents < Math.round((item.entryFeeCents * tournament.adminFeePercent) / 100)
-                    ? ' (capped)'
-                    : ` (${tournament.adminFeePercent}%)`}
+                  Fee
                 </span>
                 <Num>{formatCents(item.adminCents)}</Num>
               </div>
@@ -608,9 +613,7 @@ export function TournamentDetailPage() {
             <p className="mt-3 border-t border-rule pt-2 text-xs text-ink-faint">
               The fee covers entry collection, the draw, scheduling and results
               machinery, dispute arbitration, and automatic payout to winners.
-              It is capped at $20 per entry and never scales with the purse; on
-              very small fields a $10-per-event minimum applies, taken from the
-              pool before payouts.
+              It is never more than $20 per entry.
             </p>
             <p className="mt-2 text-xs text-pine">
               You're only charged if the game is on. Enter and your card is held
@@ -698,9 +701,6 @@ export function TournamentDetailPage() {
               <span className="text-ink">held, not charged</span>, when you join.
             </li>
             <li>It's captured only once the field locks and the game is on.</li>
-            {projectedShortfall > 0 && (
-              <li>On a field this small a $10 per-event minimum fee applies, taken from the pot.</li>
-            )}
             <li>
               {winnerTakeAll
                 ? 'Winner takes the pot'
@@ -859,6 +859,9 @@ export function TournamentDetailPage() {
             </RegistrationForm>
           )}
 
+          {full && free && uid && teamSize === 1 && tournament.status === 'open' ? (
+            <Waitlist tournament={tournament} uid={uid} />
+          ) : (
           <Button
             variant="primary"
             className="w-full"
@@ -875,6 +878,7 @@ export function TournamentDetailPage() {
                     ? 'Enter free'
                     : `Enter for ${formatCents(tournament.entryFeeCents)}`}
           </Button>
+          )}
           {error && <p className="text-sm text-tournament">{error}</p>}
         </div>
       )}

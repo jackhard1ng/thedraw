@@ -54,6 +54,7 @@ import {
 import type { Course } from '@/types/models';
 import { MatchLiveScore } from './MatchLiveScore';
 import { MatchRulesCard } from './MatchRulesCard';
+import { formatCents } from '@/lib/money';
 import { TeeCost } from '@/features/payments/TeeCost';
 import { RatePlayers } from '@/features/moderation/RatePlayers';
 import { bothAgreed, matchHandicaps, rulesOf } from '@/lib/matchRules';
@@ -72,7 +73,7 @@ function MyWinnings({ tournamentId, uid }: { tournamentId: string; uid: string }
   if (!cents) return null;
   return (
     <p className="mt-2 text-sm text-ink">
-      You won <span className="tnum">${(cents / 100).toFixed(2)}</span>. It goes straight to your payout
+      You won <span className="tnum">{formatCents(cents)}</span>. It goes straight to your payout
       account.{' '}
       <Link to="/winnings" className="text-tournament underline underline-offset-2">
         See your winnings

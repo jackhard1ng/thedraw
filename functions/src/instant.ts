@@ -90,9 +90,11 @@ export const createInstantEvent = onCall<{
   ) {
     throw new HttpsError(
       'invalid-argument',
-      `Entry fee must be between ${tpl.entryFeeMinCents} and ${tpl.entryFeeMaxCents} cents.`,
+      `Entry fee must be between $${tpl.entryFeeMinCents / 100} and $${tpl.entryFeeMaxCents / 100}.`,
     );
   }
+
+  if (entryFeeCents % 100 !== 0) throw new HttpsError('invalid-argument', 'Use a whole dollar amount.');
 
   // Shape from the template's allowed list — never free-form.
   if (!tpl.allowedPayoutShapes.includes(payoutShape) || !PAYOUT_SHAPES[payoutShape]) {

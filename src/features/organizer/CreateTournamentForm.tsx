@@ -36,7 +36,7 @@ export function CreateTournamentForm() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [entryFee, setEntryFee] = useState('0');
-  const [adminFeePercent, setAdminFeePercent] = useState(25);
+  const [adminFeePercent, setAdminFeePercent] = useState(10);
   // The DEFAULT tournament shape is gross + net divisions (Jack's rule): the
   // gross division crowns the best golf straight up — no strokes — while the
   // net division gives everyone else a real chance. Gross-only is the opt-in.
@@ -69,6 +69,7 @@ export function CreateTournamentForm() {
   let feeError = false;
   try {
     feeCents = dollarsToCents(entryFee);
+    feeError = feeCents % 100 !== 0;
   } catch {
     feeError = true;
   }
@@ -166,14 +167,14 @@ export function CreateTournamentForm() {
         </Field>
 
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Entry fee ($)" hint="0 for a free event.">
+          <Field label="Entry fee ($)" hint="Whole dollars. 0 for a free event.">
             <input
               className="field-input tnum"
               value={entryFee}
               onChange={(e) => setEntryFee(e.target.value)}
             />
           </Field>
-          <Field label="Admin fee (%)">
+          <Field label="Fee (%)" hint="Rounded to whole dollars, $3 to $20 per entry.">
             <input
               type="number"
               className="field-input tnum"

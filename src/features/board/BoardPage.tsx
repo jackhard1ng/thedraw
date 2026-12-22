@@ -3,6 +3,7 @@
  * product, so posting is one tap away and filters default to "show me joinable
  * rounds" rather than an empty strict query.
  */
+import { FeaturedEvent } from '@/features/tournaments/HostedEvent';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ReactNode } from 'react';
@@ -86,6 +87,8 @@ export function BoardPage() {
           <h2 className="text-3xl">On the board now</h2>
         )}
       </div>
+
+      <FeaturedEvent />
 
       {/* Your own upcoming rounds — a drawn group is created FULL, and the
           board's default filter hides full posts, so without this section your

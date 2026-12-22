@@ -8,6 +8,7 @@
  */
 import { onCall } from 'firebase-functions/v2/https';
 import { db, getPrivate, requireAuth, Timestamp } from './shared';
+import { HOST_OWED } from './hostprizes';
 import { accountPayoutsEnabled, stripeEnabled } from './lib/stripe';
 
 /** Marker completion.ts writes until a real Stripe transfer exists. */
@@ -27,7 +28,7 @@ export const myWinnings = onCall<Record<string, never>>(async (req) => {
         timestamp?: Timestamp;
       }),
     }))
-    .filter((r) => r.type === 'payout');
+    .filter((r) => r.type === 'payout' || r.type === 'hostPrize');
 
   const eventIds = [...new Set(rows.map((r) => r.tournamentId).filter((x): x is string => !!x))];
   const events = eventIds.length
@@ -41,13 +42,16 @@ export const myWinnings = onCall<Record<string, never>>(async (req) => {
       tournamentId: r.tournamentId,
       eventName: names.get(r.tournamentId ?? '') ?? 'Event',
       amountCents: r.amountCents,
-      sent: r.stripeRef !== PENDING,
+      sent: r.stripeRef !== PENDING && r.stripeRef !== HOST_OWED,
+      fromHost: r.type === 'hostPrize',
       wonAt: r.timestamp?.toMillis() ?? null,
     }))
     .sort((a, b) => (b.wonAt ?? 0) - (a.wonAt ?? 0));
 
   const totalCents = prizes.reduce((a, p) => a + p.amountCents, 0);
-  const waitingCents = prizes.filter((p) => !p.sent).reduce((a, p) => a + p.amountCents, 0);
+  const waitingCents = prizes.filter((p) => !p.sent && !p.fromHost).reduce((a, p) => a + p.amountCents, 0);
+
+  const hostOwesCents = prizes.filter((p) => !p.sent && p.fromHost).reduce((a, p) => a + p.amountCents, 0);
 
   // Only ask Stripe when it changes what the player sees: money is waiting.
   const priv = await getPrivate(uid);
@@ -61,5 +65,5 @@ export const myWinnings = onCall<Record<string, never>>(async (req) => {
     }
   }
 
-  return { totalCents, waitingCents, payoutsStarted, payoutsReady, prizes };
+  return { totalCents, waitingCents, hostOwesCents, payoutsStarted, payoutsReady, prizes };
 });

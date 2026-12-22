@@ -75,7 +75,7 @@ export function WinningsPage() {
     );
   }
 
-  const sentCents = w.totalCents - w.waitingCents;
+  const sentCents = w.totalCents - w.waitingCents - w.hostOwesCents;
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
       <h1 className="text-3xl">Winnings</h1>
@@ -87,7 +87,7 @@ export function WinningsPage() {
         </p>
         {w.totalCents > 0 && (
           <p className="mt-2 text-sm">
-            <Num>{formatCents(sentCents)}</Num> sent to your payout account
+            <Num>{formatCents(sentCents)}</Num> sent to you
           </p>
         )}
       </div>
@@ -119,7 +119,7 @@ export function WinningsPage() {
         <SectionHeader>Prizes</SectionHeader>
         {w.prizes.length === 0 ? (
           <p className="text-ink-soft">
-            No cash prizes yet. When you win a paid match, it shows up here.{' '}
+            No cash prizes yet. When you win one, it shows up here.{' '}
             <Link to="/tournaments" className="text-tournament underline underline-offset-2">
               Find a match
             </Link>
@@ -138,7 +138,7 @@ export function WinningsPage() {
                 </span>
                 <span className="shrink-0 text-right">
                   <Num className="block font-medium text-ink">{formatCents(p.amountCents)}</Num>
-                  <Badge tone={p.sent ? 'fresh' : 'live'}>{p.sent ? 'Sent' : 'Waiting'}</Badge>
+                  <Badge tone={p.sent ? 'fresh' : 'live'}>{p.sent ? 'Sent' : p.fromHost ? 'Host owes you' : 'Waiting'}</Badge>
                 </span>
               </Link>
             ))}
@@ -147,7 +147,7 @@ export function WinningsPage() {
       </div>
 
       <p className="mt-6 text-sm text-ink-faint">
-        Amounts are after the platform fee. Prizes go to your own Stripe account, which pays your
+        Amounts are after the platform fee. A prize put up by an event's host is paid by the host. Other prizes go to your own Stripe account, which pays your
         bank on its own schedule.
       </p>
     </div>

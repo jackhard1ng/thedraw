@@ -23,7 +23,7 @@ const KC = {
   paidEventsEnabled: false, // launches free-only (§4)
   enabledFormats: ['singlesMatch', 'twoManScramble', 'grossFoursome'],
   organizerIds: [], // populated when the first organizer is appointed
-  adminFeePercent: 25,
+  adminFeePercent: 10,
   // Phase 5 franchise economics: the market organizer (Jack in KC; a local
   // golf influencer elsewhere) earns this % of every admin fee in the market.
   marketOrganizerId: null, // set to the organizer's uid when appointed
@@ -167,7 +167,7 @@ const TEMPLATES = [
     formatId: 'headsUpNine',
     fieldSize: 2,
     fieldSizeMin: 2,
-    entryFeeMinCents: 1000,
+    entryFeeMinCents: 2000,
     entryFeeMaxCents: 20000,
     allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 10,
@@ -202,7 +202,7 @@ const TEMPLATES = [
     indexRange: [15.1, 54],
     fieldSize: 8,
     fieldSizeMin: 4,
-    entryFeeMinCents: 1000,
+    entryFeeMinCents: 2000,
     entryFeeMaxCents: 5000,
     allowedPayoutShapes: ['70_30', 'winnerTakeAll'],
     adminFeePercent: 10,
@@ -307,7 +307,7 @@ TEMPLATES.push({
   name: 'Twilight Nine',
   formatId: 'twilightNine',
   fieldSize: 4,
-  entryFeeMinCents: 1000,
+  entryFeeMinCents: 2000,
   entryFeeMaxCents: 10000,
   allowedPayoutShapes: ['winnerTakeAll', '70_30'],
   adminFeePercent: 10,

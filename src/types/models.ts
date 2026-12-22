@@ -245,7 +245,7 @@ export type Division = 'gross' | 'net';
 export type DivisionMode = 'grossOnly' | 'netOnly' | 'both';
 export type DoubleDipRule = 'onePrizePerPlayer' | 'exclusiveDivisions';
 export type PrizeType = 'cashPurse' | 'sponsoredPrizes';
-export type TournamentStructure = 'bracket' | 'pods';
+export type TournamentStructure = 'bracket' | 'pods' | 'singleRound';
 export type TournamentStatus =
   | 'draft'
   | 'open'
@@ -306,6 +306,11 @@ export interface Tournament {
   startsAt?: Ts;
   placeId?: string | null;
   isInstant?: boolean;
+  /** Cash the host puts up, in cents by place. Free events only. */
+  hostPurse?: Cents[];
+  /** Players must confirm before the tee time or lose the spot. */
+  confirmRequired?: boolean;
+  waitlist?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -323,6 +328,8 @@ export type PaymentStatus =
 export type EntryStatus = 'active' | 'eliminated' | 'withdrawn' | 'forfeited';
 
 export interface Entry {
+  confirmed?: boolean;
+  noShow?: boolean;
   tournamentId: string;
   userIds: string[]; // 1 for singles, 2 for teams
   /** Denormalized at entry so public pages never read the users collection. */
