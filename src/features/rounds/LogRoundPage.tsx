@@ -12,7 +12,7 @@ import { addDoc, collection, Timestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Field, SectionHeader } from '@/components/ui';
-import { PlacesAutocomplete, type CoursePick } from '@/features/courses/PlacesAutocomplete';
+import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 import type { TeePosition } from '@/types/models';
 
 const TEES: [TeePosition, string][] = [
@@ -81,7 +81,7 @@ export function LogRoundPage() {
 
       <div className="space-y-5">
         <Field label="Course">
-          <PlacesAutocomplete onSelect={setCourse} />
+          <CourseSearch onSelect={setCourse} />
           {course && <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>}
         </Field>
 

@@ -14,7 +14,7 @@ import { attestRound, confirmTeeTime, joinRound, leaveRound, rerunPost } from '@
 import { useCourseName } from '@/features/courses/useCourseName';
 import { FORMAT_LABEL, VIBE_LABEL } from './RoundPostCard';
 import type { Round } from '@/types/models';
-import { PlacesAutocomplete, type CoursePick } from '@/features/courses/PlacesAutocomplete';
+import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 import { PushNudge } from '@/features/notifications/PushNudge';
 import { ChatThread } from '@/features/chat/ChatThread';
 import { ReportBlockMenu } from '@/features/moderation/ReportBlockMenu';
@@ -179,7 +179,7 @@ function ConfirmTeeTime({ postId, hasCourse }: { postId: string; hasCourse: bool
       />
       {!hasCourse && (
         <div className="mt-2">
-          <PlacesAutocomplete onSelect={setCourse} />
+          <CourseSearch onSelect={setCourse} />
           {course && <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>}
         </div>
       )}

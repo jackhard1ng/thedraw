@@ -12,7 +12,7 @@ import { useAuth } from '@/context/AuthContext';
 import { Button, Card, Field, Num, SectionHeader } from '@/components/ui';
 import { dollarsToCents, formatCents, itemizeEntry, splitPurse } from '@/lib/money';
 import { createInstantEvent } from '@/lib/callable';
-import { PlacesAutocomplete, type CoursePick } from '@/features/courses/PlacesAutocomplete';
+import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 
 interface Template {
   id: string;
@@ -166,7 +166,7 @@ export function InstantEventPage() {
       {tpl && (
         <div className="mt-6 space-y-5">
           <Field label="Course">
-            <PlacesAutocomplete onSelect={setCourse} />
+            <CourseSearch onSelect={setCourse} />
             {course && <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>}
           </Field>
 

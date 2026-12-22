@@ -11,6 +11,8 @@ import { useBlockedIds } from '@/features/moderation/useBlocks';
 import { Button, Spinner } from '@/components/ui';
 import { RoundPostCard } from './RoundPostCard';
 import { DrawCard } from './DrawCard';
+import { MatchMap } from './MatchMap';
+import { cityFor } from '@/lib/markets';
 import {
   applyFilters,
   DEFAULT_FILTERS,
@@ -43,6 +45,18 @@ function FilterChip({
   );
 }
 
+type View = 'list' | 'map';
+const BOARD_VIEW_KEY = 'thedraw.boardView';
+
+/** Coming back from a round returns you to the map if you left from it. */
+function savedBoardView(): View {
+  try {
+    return sessionStorage.getItem(BOARD_VIEW_KEY) === 'map' ? 'map' : 'list';
+  } catch {
+    return 'list';
+  }
+}
+
 export function BoardPage() {
   const { profile, fbUser } = useAuth();
   // No profile means a visitor browsing under the landing header.
@@ -51,6 +65,7 @@ export function BoardPage() {
 
   const posts = useRoundPosts(marketId, blockedIds);
   const myRounds = useMyRounds(fbUser?.uid);
+  const [view, setView] = useState<View>(savedBoardView);
   const [filters, setFilters] = useState<BoardFilters>(DEFAULT_FILTERS);
 
   const visible = useMemo(
@@ -75,7 +90,7 @@ export function BoardPage() {
       {/* Your own upcoming rounds — a drawn group is created FULL, and the
           board's default filter hides full posts, so without this section your
           own Saturday game would be invisible. */}
-      {myRounds && myRounds.length > 0 && (
+      {view === 'list' && myRounds && myRounds.length > 0 && (
         <div className="mb-4">
           <p className="mb-2 font-display text-sm text-ink-soft">
             Your upcoming rounds
@@ -88,7 +103,32 @@ export function BoardPage() {
         </div>
       )}
 
-      <DrawCard />
+      <div className="mb-4 flex" role="group" aria-label="Board view">
+        {(['list', 'map'] as View[]).map((v) => (
+          <button
+            key={v}
+            type="button"
+            aria-pressed={view === v}
+            onClick={() => {
+              setView(v);
+              try {
+                sessionStorage.setItem(BOARD_VIEW_KEY, v);
+              } catch {
+                /* storage blocked: the board opens as a list next time */
+              }
+            }}
+            className={`flex-1 border px-3 py-2 font-display text-base font-semibold transition-colors first:rounded-l-md last:rounded-r-md ${
+              view === v
+                ? 'border-tournament bg-tournament text-white'
+                : 'border-rule-strong text-ink-soft hover:border-ink'
+            }`}
+          >
+            {v === 'list' ? 'List' : 'Map'}
+          </button>
+        ))}
+      </div>
+
+      {view === 'list' && <DrawCard />}
 
       <div className="mb-4 flex flex-wrap gap-2">
         <FilterChip
@@ -137,7 +177,9 @@ export function BoardPage() {
         </FilterChip>
       </div>
 
-      {posts === null ? (
+      {view === 'map' ? (
+        <MatchMap center={cityFor(marketId).center} filters={filters} blockedIds={blockedIds} />
+      ) : posts === null ? (
         <Spinner />
       ) : visible.length === 0 ? (
         <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">

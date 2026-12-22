@@ -31,8 +31,10 @@ thing that can bootstrap the rest.
   (`src/features/onboarding`, `src/features/profile`)
 - **Handicap source badges + freshness** — GHIN / Linked / Self-declared, green
   under 30 days → amber → gray (`src/lib/handicap.ts`)
-- **Course entry via Google Places** — keyed by `place_id`, never a name string
-  (`src/features/courses/PlacesAutocomplete.tsx`)
+- **Course entry from our own US course directory**, keyed by id, never a name string
+  (`src/features/courses/CourseSearch.tsx`, `public/courses-us.json`)
+- **Map view of the board**: MapLibre with free OpenFreeMap streets, no key needed
+  (`src/features/board/MatchMap.tsx`)
 - **Round posts** — the open board, with two required fields (timing + slots)
   and everything else behind "More options" (`src/features/board`)
 - **Join / leave flow** — atomic, server-authoritative (`functions` +
@@ -110,7 +112,7 @@ SMS covers the one thing iOS web apps can't (reliable deadline push).
 - **Styling** — Tailwind with the draw-sheet design tokens (§8)
 - **Backend** — Firebase: Firestore, Cloud Functions, Auth, Cloud Messaging
 - **Payments** — Stripe Connect Express (wired; inert without keys)
-- **Course identity** — Google Places (`place_id` canonical)
+- **Course identity** — course directory id (stored in `placeId` fields)
 
 Realtime Database is intentionally **not** used in v1 (reserved for Phase 4 live
 scoring).
@@ -124,7 +126,7 @@ These come from §3 and §7 and are load-bearing, not stylistic:
 | All money is integer **cents**, never a float | `src/lib/money.ts`, every `...Cents` field |
 | All money is **ledger rows**, never a `balance` field | `ledger` collection; `balanceForUser()` sums it |
 | Money / bracket writes are **Cloud Functions only** | `firestore.rules`, `functions/` |
-| Courses keyed by Google `place_id` | `courses/{placeId}`, Places component |
+| Courses keyed by directory id | `courses/{placeId}`, CourseSearch component |
 | Every entity carries a `marketId`; every query filters it | `models.ts`, `useRoundPosts.ts` |
 | One `checkEligibility()`, called everywhere | `src/lib/eligibility.ts` |
 | The app never holds or routes a player-arranged wager | `roundPost.stakesHandledByApp = false` |
@@ -134,7 +136,7 @@ These come from §3 and §7 and are load-bearing, not stylistic:
 
 ```bash
 npm install
-cp .env.example .env        # fill in Firebase + Places keys
+cp .env.example .env        # fill in Firebase keys
 
 # with the Firebase emulator suite (recommended for dev):
 npm run emulators           # in one terminal (auth, firestore, functions)

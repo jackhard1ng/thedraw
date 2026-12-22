@@ -10,7 +10,7 @@ import { Button, Field, SectionHeader } from '@/components/ui';
 import { dollarsToCents } from '@/lib/money';
 import { requestEvent } from '@/lib/callable';
 import { useFormats } from '@/features/tournaments/useTournaments';
-import { PlacesAutocomplete, type CoursePick } from '@/features/courses/PlacesAutocomplete';
+import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 
 export function RequestEventForm() {
   const nav = useNavigate();
@@ -103,7 +103,7 @@ export function RequestEventForm() {
         </div>
 
         <Field label="Preferred courses">
-          <PlacesAutocomplete
+          <CourseSearch
             onSelect={(c) => c && setCourses((cs) => (cs.find((x) => x.placeId === c.placeId) ? cs : [...cs, c]))}
           />
           {courses.length > 0 && (

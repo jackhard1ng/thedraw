@@ -13,6 +13,7 @@ import { BottomNav } from '@/components/BottomNav';
 import { Masthead } from '@/components/Mark';
 import { Landing } from '@/features/landing/Landing';
 import { SignIn } from '@/features/auth/SignIn';
+import { cityFor } from '@/lib/markets';
 import { rememberPage, takeRememberedPage } from '@/lib/returnTo';
 import { TournamentListPage } from '@/features/tournaments/TournamentListPage';
 import { TourPage } from '@/features/tour/TourPage';
@@ -39,7 +40,7 @@ function PublicShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh pb-16">
       <Masthead
-        marketName="Kansas City"
+        marketName={cityFor(null).name}
         right={
           <Link
             to="/join"
@@ -138,7 +139,7 @@ function Shell() {
     <div className="min-h-dvh pb-16">
       <ReturnToRedirect />
       <Masthead
-        marketName={profile.marketId === 'kc' ? 'Kansas City' : profile.marketId.toUpperCase()}
+        marketName={cityFor(profile.marketId).name}
         right={<Bell />}
       />
       <Routes>

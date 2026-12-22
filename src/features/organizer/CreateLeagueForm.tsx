@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button, Card, Field, Num, SectionHeader } from '@/components/ui';
 import { createTourSeries } from '@/lib/callable';
 import { dollarsToCents } from '@/lib/money';
-import { PlacesAutocomplete, type CoursePick } from '@/features/courses/PlacesAutocomplete';
+import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 
 export function CreateLeagueForm() {
   const nav = useNavigate();
@@ -149,7 +149,7 @@ export function CreateLeagueForm() {
           label="Course rotation"
           hint="Add courses in order. Week 1 plays the first, week 2 the second, and it loops. One course = same place every week."
         >
-          <PlacesAutocomplete onSelect={(c) => setCourses((cs) => [...cs, c])} />
+          <CourseSearch onSelect={(c) => setCourses((cs) => [...cs, c])} />
           {courses.length > 0 && (
             <div className="mt-2 space-y-1">
               {courses.map((c, i) => (

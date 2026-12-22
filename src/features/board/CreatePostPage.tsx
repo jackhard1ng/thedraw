@@ -17,7 +17,7 @@ import {
 import { db, DEFAULT_MARKET_ID } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Field, Rule, SectionHeader } from '@/components/ui';
-import { PlacesAutocomplete, type CoursePick } from '@/features/courses/PlacesAutocomplete';
+import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 import type {
   BookingState,
   HandicapPref,
@@ -226,7 +226,7 @@ export function CreatePostPage() {
             </Field>
 
             <Field label="Course" hint="Leave blank for a flexible-course round.">
-              <PlacesAutocomplete onSelect={setCourse} />
+              <CourseSearch onSelect={setCourse} />
               {course && (
                 <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>
               )}
