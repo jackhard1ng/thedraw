@@ -13,6 +13,7 @@
  *   organizer    — verify handicap, Tour Index, resolve disputes, moderation
  *   social       — follow, event requests
  *   payments     — Connect onboarding, saved-card SetupIntent
+ *   winnings     - a player's own prizes and whether each was sent
  *   scheduled    — the hourly deterministic machinery (§P1) + weather
  */
 export {
@@ -85,5 +86,6 @@ export { onChatMessage } from './chatnotify';
 export { enterDraw, leaveDraw } from './draw';
 
 export { createConnectOnboardingLink, createSetupIntent, checkPayoutStatus } from './payments';
+export { myWinnings } from './winnings';
 
 export { tick } from './scheduled';

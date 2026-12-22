@@ -189,7 +189,7 @@ async function settlePendingPayouts() {
         title: `$${(row.amountCents / 100).toFixed(2)} on the way`,
         body: 'Payout setup complete. Your prize money just went out to your bank.',
         deadlineCritical: true,
-        link: '/me',
+        link: '/winnings',
       });
     } catch (e) {
       console.error(`settle failed for ledger ${d.id}: ${(e as Error).message}`);

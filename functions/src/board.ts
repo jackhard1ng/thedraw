@@ -174,6 +174,11 @@ export const deleteAccount = onCall<Record<string, never>>(async (req) => {
   const ledgerFrom = await db.collection('ledger').where('fromUserId', '==', uid).get();
   const ledgerTo = await db.collection('ledger').where('toUserId', '==', uid).get();
 
+  // Deleting anonymizes the ledger, which would orphan a prize not yet sent.
+  if (ledgerTo.docs.some((d) => d.data().type === 'payout' && d.data().stripeRef === 'pending-onboarding')) {
+    throw new HttpsError('failed-precondition', 'You have winnings waiting. Set up payouts and receive them before deleting your account.');
+  }
+
   const batch = db.batch();
   posts.forEach((d) => batch.update(d.ref, { status: 'cancelled' }));
   rounds.forEach((d) => batch.delete(d.ref));

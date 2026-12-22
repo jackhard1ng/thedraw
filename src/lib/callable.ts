@@ -366,3 +366,19 @@ export const checkPayoutStatus = httpsCallable<
   Record<string, never>,
   { onboarded: boolean; started: boolean }
 >(functions, 'checkPayoutStatus');
+// The signed-in player's own prizes, and whether each has been sent.
+export interface Winnings {
+  totalCents: number;
+  waitingCents: number;
+  payoutsStarted: boolean;
+  payoutsReady: boolean;
+  prizes: {
+    id: string;
+    tournamentId: string | null;
+    eventName: string;
+    amountCents: number;
+    sent: boolean;
+    wonAt: number | null;
+  }[];
+}
+export const myWinnings = httpsCallable<Record<string, never>, Winnings>(functions, 'myWinnings');

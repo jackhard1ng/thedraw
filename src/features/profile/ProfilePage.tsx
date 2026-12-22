@@ -32,6 +32,7 @@ import { areasFor } from '@/lib/areas';
 import { formatTeeTime } from '@/lib/format';
 import { formatCents } from '@/lib/money';
 import { usePrivate } from '@/lib/usePrivate';
+import { WinningsCard } from '@/features/payments/WinningsPage';
 import type { ReputationEvent, Round } from '@/types/models';
 
 const PLACEMENT_LABEL: Record<string, string> = {
@@ -570,6 +571,8 @@ export function ProfilePage() {
         </div>
       </div>
 
+      <WinningsCard />
+
       {/* What they claim and how well-sourced */}
       <Card className="mt-6 p-4">
         <div className="flex items-center justify-between">
@@ -649,7 +652,7 @@ export function ProfilePage() {
         <SectionHeader>Account</SectionHeader>
         <div className="divide-y divide-rule">
           <Link to="/payouts" className="flex items-center justify-between py-3">
-            <span>Set up payouts</span>
+            <span>Payout account</span>
             <span className="text-ink-faint">→</span>
           </Link>
           <Link to="/wallet" className="flex items-center justify-between py-3">

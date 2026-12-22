@@ -57,8 +57,8 @@ export function PayoutSetup() {
           </div>
         ) : onboarded ? (
           <div className="mt-4 rounded-sm border border-pine/40 bg-pine/10 p-3 text-sm text-pine">
-            Payouts are active. Winnings land in your bank automatically,
-            anything that was waiting pays out within the hour.
+            Payouts are active. Winnings land in your bank automatically.
+            Anything that was waiting pays out within the hour.
           </div>
         ) : (
           <>

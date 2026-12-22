@@ -233,7 +233,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
               title: `You won ${dollars}`,
               body: `${t.name}: your prize is on its way to your bank.`,
               deadlineCritical: true,
-              link: '/me',
+              link: '/winnings',
             });
           } catch (err) {
             // Connect account exists but can't receive yet (onboarding

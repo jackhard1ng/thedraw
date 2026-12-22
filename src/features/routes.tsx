@@ -27,6 +27,7 @@ import { VerifyHandicapPanel } from '@/features/organizer/VerifyHandicapPanel';
 import { ReviewRequests } from '@/features/organizer/ReviewRequests';
 import { RequestEventForm } from '@/features/organizer/RequestEventForm';
 import { PayoutSetup } from '@/features/payments/PayoutSetup';
+import { WinningsPage } from '@/features/payments/WinningsPage';
 import { SavedCard } from '@/features/payments/SavedCard';
 
 export const featureRoutes = [
@@ -47,6 +48,7 @@ export const featureRoutes = [
   <Route key="organizer-verify" path="/organizer/verify" element={<VerifyHandicapPanel />} />,
   <Route key="organizer-requests" path="/organizer/requests" element={<ReviewRequests />} />,
   <Route key="request-event" path="/request-event" element={<RequestEventForm />} />,
+  <Route key="winnings" path="/winnings" element={<WinningsPage />} />,
   <Route key="payouts" path="/payouts" element={<PayoutSetup />} />,
   <Route key="wallet" path="/wallet" element={<SavedCard />} />,
 ];

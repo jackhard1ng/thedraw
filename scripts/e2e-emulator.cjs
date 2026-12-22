@@ -384,6 +384,21 @@ async function main() {
   // pool: 2×2000=4000; admin=max(2×200,1000)=1000; winner nets 3000.
   check('heads-up winner nets pot minus $10 floor (3000)', huPayouts.length === 1 && huPayouts[0].amountCents === 3000 && huPayouts[0].toUserId === 'p1', huPayouts.map((r) => [r.toUserId, r.amountCents]));
 
+  // (M4) The winner sees the prize on their own Winnings page; nobody else does.
+  const wonBefore = await call(fns.myWinnings, 'p1', {});
+  const huPrize = wonBefore.prizes.find((x) => x.tournamentId === huPay);
+  check('winnings lists the heads-up prize by name', huPrize && huPrize.amountCents === 3000 && huPrize.eventName === 'Heads-Up $20', huPrize);
+  check('unsent prize shows as waiting', huPrize && huPrize.sent === false && wonBefore.payoutsReady === false);
+  check('winnings total is the sum of the prizes', wonBefore.totalCents === wonBefore.prizes.reduce((a, x) => a + x.amountCents, 0));
+  let deleteBlocked = '';
+  try { await call(fns.deleteAccount, 'p1', {}); } catch (e) { deleteBlocked = e.message; }
+  check('account with waiting winnings cannot be deleted', /winnings waiting/.test(deleteBlocked), deleteBlocked);
+  await huLedger.docs.find((d) => d.data().type === 'payout').ref.update({ stripeRef: 'tr_test' });
+  const wonAfter = await call(fns.myWinnings, 'p1', {});
+  check('a sent prize leaves the waiting amount', wonAfter.waitingCents === wonBefore.waitingCents - 3000 && wonAfter.totalCents === wonBefore.totalCents);
+  const loserView = await call(fns.myWinnings, 'p2', {});
+  check('the loser does not see the prize', !loserView.prizes.some((x) => x.tournamentId === huPay));
+
   // ================= FLOW N — stroke-play dispute holds payout =============
   console.log('\nFLOW N — stroke-play dispute: holds the event, organizer rules, then pays');
   const dt = 'disputeTest1';

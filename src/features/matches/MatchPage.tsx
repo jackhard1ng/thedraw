@@ -70,8 +70,8 @@ function MyWinnings({ tournamentId, uid }: { tournamentId: string; uid: string }
     <p className="mt-2 text-sm text-ink">
       You won <span className="tnum">${(cents / 100).toFixed(2)}</span>. It goes straight to your payout
       account.{' '}
-      <Link to="/payouts" className="text-tournament underline underline-offset-2">
-        Check payouts
+      <Link to="/winnings" className="text-tournament underline underline-offset-2">
+        See your winnings
       </Link>
     </p>
   );
