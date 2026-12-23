@@ -493,7 +493,7 @@ function AreaPrefs({ userId, marketId, areas }: { userId: string; marketId: stri
     <div className="py-2">
       <p className="text-sm text-ink">Where you’ll play</p>
       <p className="text-xs text-ink-faint">
-        The draw only groups you with players in a shared area. Pick none to
+        We only group you with players in a shared area. Pick none to
         play anywhere in the metro.
       </p>
       <div className="mt-2 flex flex-wrap gap-2">

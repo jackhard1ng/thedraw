@@ -108,7 +108,13 @@ service cloud.firestore {
 
       allow create: if isActive()
         && request.resource.data.createdBy == request.auth.uid
-        && request.resource.data.slotsFilled == 0
+        // Spots count the poster and any friends they already have.
+        && request.resource.data.slotsTotal is int
+        && request.resource.data.slotsTotal <= 4
+        && request.resource.data.slotsFilled is int
+        && request.resource.data.slotsFilled >= 1
+        && request.resource.data.slotsFilled < request.resource.data.slotsTotal
+        && request.resource.data.joinedUserIds.size() == 0
         && request.resource.data.status == 'open';
       // Owner may edit descriptive fields or cancel; join/leave is function-only,
       // so joinedUserIds and slotsFilled must be unchanged on a client update.

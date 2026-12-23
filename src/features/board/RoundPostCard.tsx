@@ -43,7 +43,11 @@ export function RoundPostCard({ post }: { post: PostWithId }) {
             <p className="truncate font-display text-lg font-semibold text-ink">
               {post.title || timingLabel(post)}
             </p>
-            {courseName && <p className="truncate text-sm font-medium text-ink">{courseName}</p>}
+            {courseName ? (
+              <p className="truncate text-sm font-medium text-ink">{courseName}</p>
+            ) : (
+              !post.course.placeId && <p className="text-sm text-ink-soft">Course not picked yet</p>
+            )}
             {post.title && (
               <p className="text-sm text-ink-soft">{timingLabel(post)}</p>
             )}

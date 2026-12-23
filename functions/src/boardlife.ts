@@ -69,7 +69,8 @@ export async function boardSweep(now: number) {
       await db.collection('roundPosts').add({
         ...src,
         timing: { ...src.timing, fixedTime: nextTime },
-        slotsFilled: 0,
+        // The host and any friends they counted stay in; joiners sign up again.
+        slotsFilled: Math.max(1, p.slotsFilled - p.joinedUserIds.length),
         joinedUserIds: [],
         status: 'open',
         createdAt: FieldValue.serverTimestamp(),
@@ -210,6 +211,7 @@ export const rerunPost = onCall<{ postId: string }>(async (req) => {
         joinedUserIds: string[];
         status: string;
         slotsTotal: number;
+        slotsFilled: number;
         title: string | null;
         timing: { mode: string; fixedTime: Timestamp | null; flexibleDays: string[] | null };
       })
@@ -232,6 +234,10 @@ export const rerunPost = onCall<{ postId: string }>(async (req) => {
     fixedTime = Timestamp.fromMillis(ms);
   }
   const others = group.filter((u) => u !== uid);
+  // Friends the host counted come back with the host, not with someone else.
+  const friends = uid === src.createdBy ? Math.max(0, src.slotsFilled - group.length) : 0;
+  const slotsFilled = group.length + friends;
+  const slotsTotal = Math.max(src.slotsTotal, slotsFilled);
 
   const newRef = await db.collection('roundPosts').add({
     ...src,
@@ -253,9 +259,9 @@ export const rerunPost = onCall<{ postId: string }>(async (req) => {
     booking: 'needsBooking',
     bookerNudgeSent: false,
     joinedUserIds: others,
-    slotsFilled: group.length,
-    slotsTotal: Math.max(src.slotsTotal, group.length),
-    status: group.length >= Math.max(src.slotsTotal, group.length) ? 'full' : 'open',
+    slotsFilled,
+    slotsTotal,
+    status: slotsFilled >= slotsTotal ? 'full' : 'open',
     drawMatched: false,
     rerunOfId: req.data.postId,
     createdAt: FieldValue.serverTimestamp(),

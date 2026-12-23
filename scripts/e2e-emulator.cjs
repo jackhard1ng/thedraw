@@ -801,7 +801,7 @@ async function main() {
     marketId: 'kc', createdBy: 'p1', title: 'Saturday standing game', description: null,
     timing: { mode: 'fixed', fixedTime: Timestamp.fromMillis(teeMs), windowStart: null, windowEnd: null, flexibleDays: null },
     course: { mode: 'specific', placeId: 'course_x', preferredPlaceIds: null },
-    booking: 'booked', slotsTotal: 2, slotsFilled: 1, hosting: null,
+    booking: 'booked', slotsTotal: 3, slotsFilled: 3, hosting: null, // p1, a friend, and p2
     vibe: 'open', stakes: 'open', handicapPref: 'any', handicapRange: null, format: 'open',
     joinedUserIds: ['p2'], stakesAmount: null, stakesHandledByApp: false,
     recurrence: 'weekly', status: 'full', createdAt: Timestamp.now(),
@@ -812,7 +812,7 @@ async function main() {
   check('standing game respawned for next week', clones.size === 1);
   if (clones.size) {
     const c = clones.docs[0].data();
-    check('clone is open with fresh slots', c.status === 'open' && c.slotsFilled === 0 && c.joinedUserIds.length === 0);
+    check('clone keeps the host and their friend, and reopens the joined spot', c.status === 'open' && c.slotsFilled === 2 && c.joinedUserIds.length === 0);
     check('clone tee time = +7 days', Math.abs(c.timing.fixedTime.toMillis() - (teeMs + 7 * 86400000)) < 1000);
   }
   // committed reputation written for the group
@@ -848,7 +848,7 @@ async function main() {
   const rr = (await db.doc(`roundPosts/${rerun.postId}`).get()).data();
   check('rerun exists, hosted by the tapper', rr.createdBy === 'p2' && rr.rerunOfId === 'standing1');
   check('rerun pre-invites the rest of the group', rr.joinedUserIds.length === 1 && rr.joinedUserIds[0] === 'p1');
-  check('rerun is full and needs booking', rr.status === 'full' && rr.booking === 'needsBooking');
+  check('rerun needs booking, and the old host’s friend is not assumed', rr.status === 'open' && rr.slotsFilled === 2 && rr.booking === 'needsBooking');
   check('rerun tee time moved to a future week', rr.timing.fixedTime.toMillis() > Date.now());
 
   // ================= FLOW F — Enter the Draw ================================

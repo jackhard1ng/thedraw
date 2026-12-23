@@ -32,6 +32,8 @@ const TIERS: (Tier & { max: number })[] = [
   { key: 'd', label: 'D', range: '24.1+', max: Infinity },
 ];
 
+export const TIER_RANGES: readonly { key: Tier['key']; range: string }[] = TIERS;
+
 export function tierFor(index: number): Tier {
   const t = TIERS.find((x) => index <= x.max) ?? TIERS[TIERS.length - 1];
   return { key: t.key, label: t.label, range: t.range };

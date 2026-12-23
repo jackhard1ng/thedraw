@@ -187,7 +187,9 @@ export interface RoundPost {
     preferredPlaceIds: string[] | null;
   };
   booking: BookingState;
+  /** Group size, counting the poster: 2 to 4. */
   slotsTotal: number;
+  /** Everyone in so far: the poster, friends they counted, and joiners. */
   slotsFilled: number;
   hosting: {
     isMemberHosted: boolean; // private/semi-private course access

@@ -14,7 +14,7 @@ import { loadCourses, type DirectoryCourse } from '@/lib/courseDirectory';
 import type { RoundPost } from '@/types/models';
 import { useFormats, useTournamentsAnywhere, type TournamentWithId } from '@/features/tournaments/useTournaments';
 import { RoundPostCard } from './RoundPostCard';
-import { applyFilters, type BoardFilters, type PostWithId } from './useRoundPosts';
+import { applyFilters, dayOf, type BoardFilters, type FilterContext, type PostWithId } from './useRoundPosts';
 import type { Bounds } from './MapCanvas';
 
 const MapCanvas = lazy(() => import('./MapCanvas'));
@@ -55,10 +55,12 @@ function GameCard({ game, course }: { game: TournamentWithId; course: DirectoryC
 export function MatchMap({
   center,
   filters,
+  context,
   blockedIds,
 }: {
   center: { lat: number; lng: number };
   filters: BoardFilters;
+  context: FilterContext;
   blockedIds: Set<string>;
 }) {
   const [courses, setCourses] = useState<DirectoryCourse[] | null>(null);
@@ -77,7 +79,7 @@ export function MatchMap({
   const byId = useMemo(() => new Map((courses ?? []).map((c) => [c.id, c])), [courses]);
 
   const items = useMemo(() => {
-    const rounds = applyFilters(posts, filters).map((post) => ({
+    const rounds = applyFilters(posts, filters, context).map((post) => ({
       key: `r-${post.id}`,
       isRound: true,
       course: byId.get(post.course.placeId ?? ''),
@@ -85,6 +87,7 @@ export function MatchMap({
       card: <RoundPostCard post={post} />,
     }));
     const open = games
+      .filter((g) => filters.day === 'any' || (!!g.startsAt && dayOf(g.startsAt) === filters.day))
       .filter((g) => !filters.openSlotsOnly || (g.entryIds?.length ?? 0) < g.maxEntries)
       .map((game) => {
         const course = byId.get(game.placeId ?? '');
@@ -97,7 +100,7 @@ export function MatchMap({
         };
       });
     return [...rounds, ...open].sort((a, b) => a.at - b.at);
-  }, [posts, games, filters, byId]);
+  }, [posts, games, filters, context, byId]);
 
   const pins = useMemo(() => {
     const counts = new Map<string, number>();

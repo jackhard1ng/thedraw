@@ -58,7 +58,7 @@ export function DrawCard() {
   // over-promise when all five are scratch players he can never group with.
   const myIndex = profile?.handicap.index ?? 0;
   const countForDay = open.filter(
-    (r) => r.day === day && Math.abs(r.index - myIndex) <= 8,
+    (r) => r.day === day && r.userId !== fbUser?.uid && Math.abs(r.index - myIndex) <= 8,
   ).length;
 
   const dayName = day[0].toUpperCase() + day.slice(1);
@@ -83,18 +83,9 @@ export function DrawCard() {
 
   return (
     <Card className="mb-4 border-tournament/30 p-4">
-      <div className="flex items-baseline justify-between">
-        <p className="font-display text-ink">
-          Enter the draw
-        </p>
-        {fbUser && (
-          <span className="text-xs text-ink-faint">
-            <Num>{countForDay}</Num> near your level for {dayName}
-          </span>
-        )}
-      </div>
+      <p className="font-display text-lg font-semibold text-ink">Need a group?</p>
       <p className="mt-1 text-sm text-ink-soft">
-        One tap. We group you with players near your level and name who books.
+        Pick a day you can play. We'll find 1 to 3 other players near your handicap who are free that day, put you in a group chat and choose who books the tee time.
       </p>
       {fbUser && (
       <p className="mt-1 text-xs text-ink-faint">
@@ -125,6 +116,12 @@ export function DrawCard() {
           </button>
         ))}
       </div>
+      {fbUser && countForDay > 0 && (
+        <p className="mt-2 text-sm text-ink-soft">
+          <Num className="font-medium text-ink">{countForDay}</Num> near your handicap{' '}
+          {countForDay === 1 ? 'wants' : 'want'} to play {dayName}.
+        </p>
+      )}
       <label className="mt-2 flex items-center gap-1.5 text-xs text-ink-soft">
         <input
           type="checkbox"
@@ -133,7 +130,7 @@ export function DrawCard() {
           disabled={!!mine}
           className="h-4 w-4 accent-tournament"
         />
-        I can book the tee time
+        I'm willing to book the tee time
       </label>
 
       <Button
@@ -145,17 +142,18 @@ export function DrawCard() {
         {busy
           ? '…'
           : mine
-            ? `Leave ${dayName}'s draw`
-            : `Put me in ${dayName}'s draw`}
+            ? `Stop looking for ${dayName}`
+            : `Find me a ${dayName} group`}
       </Button>
       {mine && (
         <p className="mt-2 text-xs text-ink-faint">
-          The draw runs every hour as players enter. We'll notify you the moment
-          you're grouped; an entry that finds no group expires after 7 days.
+          You're on the list for {dayName}. We check for a match every hour and
+          tell you as soon as you have a group. If nobody fits within 7 days, you
+          come off the list.
         </p>
       )}
       {mine && (
-        <PushNudge context="Turn on notifications so you know the moment you're drawn." />
+        <PushNudge context="Turn on notifications so you know when you have a group." />
       )}
       {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
     </Card>

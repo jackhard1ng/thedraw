@@ -266,6 +266,7 @@ export function PostDetailPage() {
   const isOwner = post.createdBy === uid;
   const isJoined = !!uid && post.joinedUserIds.includes(uid);
   const full = post.slotsFilled >= post.slotsTotal;
+  const guests = post.slotsFilled - post.joinedUserIds.length - 1;
 
   async function toggleJoin() {
     if (!postId) return;
@@ -394,22 +395,29 @@ export function PostDetailPage() {
 
       {/* Who's in — so a shy or cautious player can VET the group before
           committing (and reach each person's profile / report menu). */}
-      {post.joinedUserIds.length > 0 && (
+      {post.slotsFilled > 1 && (
         <div className="mt-4">
           <p className="mb-1 font-display text-sm text-ink-soft">
             In this group
           </p>
           {uid ? (
-            <Roster userIds={[post.createdBy, ...post.joinedUserIds]} meId={uid} />
+            <>
+              <Roster userIds={[post.createdBy, ...post.joinedUserIds]} meId={uid} />
+              {guests > 0 && (
+                <p className="mt-1 text-sm text-ink-soft">
+                  Plus {guests} {guests === 1 ? 'friend' : 'friends'} of {post.creatorName ?? 'the host'}
+                </p>
+              )}
+            </>
           ) : (
             <p className="text-sm text-ink-soft">
-              {post.joinedUserIds.length + 1} players so far. Sign up to see who they are.
+              {post.slotsFilled} players so far. Sign up to see who they are.
             </p>
           )}
         </div>
       )}
 
-      {uid && (isJoined || isOwner) && post.slotsFilled > 0 && post.status !== 'cancelled' && (
+      {uid && (isJoined || isOwner) && post.slotsFilled > 1 && post.status !== 'cancelled' && (
         <TeeCost scope="post" id={post.id} uid={uid} />
       )}
 

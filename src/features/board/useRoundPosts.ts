@@ -14,13 +14,19 @@ import {
   doc,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
-import type { RoundPost, Vibe, Stakes } from '@/types/models';
+import { tierFor, type Tier } from '@/lib/handicap';
+import type { RoundFormat, RoundPost, Vibe, Stakes } from '@/types/models';
 
 export interface BoardFilters {
   vibe: Vibe | 'all';
   stakes: Stakes | 'all';
   bookedOnly: boolean;
   openSlotsOnly: boolean;
+  /** The poster's handicap: close to yours, or in one tier. */
+  handicap: 'any' | 'near3' | 'near5' | Tier['key'];
+  day: string; // 'any' or 'saturday'
+  format: RoundFormat | 'any';
+  area: string; // 'any' or an area id
 }
 
 export const DEFAULT_FILTERS: BoardFilters = {
@@ -28,7 +34,18 @@ export const DEFAULT_FILTERS: BoardFilters = {
   stakes: 'all',
   bookedOnly: false,
   openSlotsOnly: true,
+  handicap: 'any',
+  day: 'any',
+  format: 'any',
+  area: 'any',
 };
+
+/** What a filter needs to know beyond the post itself. */
+export interface FilterContext {
+  myIndex: number | null;
+  /** The area a course is in; undefined while the course list loads. */
+  areaOfCourse: (placeId: string) => string | null | undefined;
+}
 
 export interface PostWithId extends RoundPost {
   id: string;
@@ -104,12 +121,32 @@ export function useMyRounds(uid: string | undefined): PostWithId[] | null {
     });
 }
 
-export function applyFilters(posts: PostWithId[], f: BoardFilters): PostWithId[] {
+const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'long', timeZone: 'America/Chicago' });
+export const dayOf = (at: { toMillis(): number }) => weekday.format(at.toMillis()).toLowerCase();
+
+function handicapFits(index: number | null | undefined, want: BoardFilters['handicap'], mine: number | null) {
+  if (want === 'any') return true;
+  if (index == null) return false;
+  if (want === 'near3' || want === 'near5') {
+    return mine != null && Math.abs(index - mine) <= (want === 'near3' ? 3 : 5);
+  }
+  return tierFor(index).key === want;
+}
+
+export function applyFilters(posts: PostWithId[], f: BoardFilters, ctx: FilterContext): PostWithId[] {
   return posts.filter((p) => {
     if (f.vibe !== 'all' && p.vibe !== 'open' && p.vibe !== f.vibe) return false;
     if (f.stakes !== 'all' && p.stakes !== 'open' && p.stakes !== f.stakes) return false;
     if (f.bookedOnly && p.booking !== 'booked') return false;
     if (f.openSlotsOnly && p.slotsFilled >= p.slotsTotal) return false;
+    if (!handicapFits(p.creatorIndex, f.handicap, ctx.myIndex)) return false;
+    if (f.format !== 'any' && p.format !== 'open' && p.format !== f.format) return false;
+    if (f.day !== 'any') {
+      const at = p.timing.fixedTime ?? p.timing.windowStart;
+      if (at ? dayOf(at) !== f.day : !p.timing.flexibleDays?.includes(f.day)) return false;
+    }
+    // A round with no course yet could still land in your area, so it stays.
+    if (f.area !== 'any' && p.course.placeId && ctx.areaOfCourse(p.course.placeId) !== f.area) return false;
     return true;
   });
 }

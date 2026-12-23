@@ -4,9 +4,8 @@
  * rounds" rather than an empty strict query.
  */
 import { FeaturedEvent } from '@/features/tournaments/HostedEvent';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { ReactNode } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { useBlockedIds } from '@/features/moderation/useBlocks';
 import { Button, Spinner } from '@/components/ui';
@@ -14,37 +13,17 @@ import { RoundPostCard } from './RoundPostCard';
 import { DrawCard } from './DrawCard';
 import { MatchMap } from './MatchMap';
 import { cityFor } from '@/lib/markets';
+import { areaAt } from '@/lib/areas';
+import { loadCourses, type DirectoryCourse } from '@/lib/courseDirectory';
+import { BoardFilterBar } from './BoardFilterBar';
 import {
   applyFilters,
   DEFAULT_FILTERS,
   useMyRounds,
   useRoundPosts,
   type BoardFilters,
+  type FilterContext,
 } from './useRoundPosts';
-
-function FilterChip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`shrink-0 rounded-md border px-3 py-1.5 text-sm font-display transition-colors ${
-        active
-          ? 'border-ink bg-ink text-paper'
-          : 'border-rule-strong text-ink-soft hover:border-ink'
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
 
 type View = 'list' | 'map';
 const BOARD_VIEW_KEY = 'thedraw.boardView';
@@ -69,13 +48,39 @@ export function BoardPage() {
   const [view, setView] = useState<View>(savedBoardView);
   const [filters, setFilters] = useState<BoardFilters>(DEFAULT_FILTERS);
 
+  // The course list is only needed once someone filters by area.
+  const [courses, setCourses] = useState<Map<string, DirectoryCourse> | null>(null);
+  const wantsArea = filters.area !== 'any';
+  useEffect(() => {
+    if (!wantsArea || courses) return;
+    loadCourses().then(
+      (list) => setCourses(new Map(list.map((c) => [c.id, c]))),
+      () => setFilters((f) => ({ ...f, area: 'any' })), // no list, no area filter
+    );
+  }, [wantsArea, courses]);
+  const myIndex = profile?.handicap?.index ?? null;
+  const filterContext = useMemo<FilterContext>(
+    () => ({
+      myIndex,
+      areaOfCourse: (id) => {
+        const c = courses?.get(id);
+        return c ? areaAt(marketId, c) : courses ? null : undefined;
+      },
+    }),
+    [myIndex, courses, marketId],
+  );
+
   const visible = useMemo(
     () => {
       // Rounds you're in already show under "Your upcoming rounds".
       const mine = new Set((myRounds ?? []).map((p) => p.id));
-      return posts ? applyFilters(posts, filters).filter((p) => !mine.has(p.id)) : [];
+      return posts ? applyFilters(posts, filters, filterContext).filter((p) => !mine.has(p.id)) : [];
     },
-    [posts, filters, myRounds],
+    [posts, filters, filterContext, myRounds],
+  );
+
+  const filtersOn = (Object.keys(DEFAULT_FILTERS) as (keyof BoardFilters)[]).some(
+    (k) => filters[k] !== DEFAULT_FILTERS[k],
   );
 
   return (
@@ -133,64 +138,32 @@ export function BoardPage() {
 
       {view === 'list' && <DrawCard />}
 
-      <div className="mb-4 flex flex-wrap gap-2">
-        <FilterChip
-          active={filters.bookedOnly}
-          onClick={() => setFilters((f) => ({ ...f, bookedOnly: !f.bookedOnly }))}
-        >
-          Booked only
-        </FilterChip>
-        <FilterChip
-          active={filters.vibe === 'competitive'}
-          onClick={() =>
-            setFilters((f) => ({
-              ...f,
-              vibe: f.vibe === 'competitive' ? 'all' : 'competitive',
-            }))
-          }
-        >
-          Competitive
-        </FilterChip>
-        <FilterChip
-          active={filters.vibe === 'casual'}
-          onClick={() =>
-            setFilters((f) => ({ ...f, vibe: f.vibe === 'casual' ? 'all' : 'casual' }))
-          }
-        >
-          Casual
-        </FilterChip>
-        <FilterChip
-          active={filters.stakes === 'money'}
-          onClick={() =>
-            setFilters((f) => ({
-              ...f,
-              stakes: f.stakes === 'money' ? 'all' : 'money',
-            }))
-          }
-        >
-          Stakes
-        </FilterChip>
-        <FilterChip
-          active={filters.openSlotsOnly}
-          onClick={() =>
-            setFilters((f) => ({ ...f, openSlotsOnly: !f.openSlotsOnly }))
-          }
-        >
-          Open slots
-        </FilterChip>
-      </div>
+      <BoardFilterBar
+        filters={filters}
+        setFilters={setFilters}
+        marketId={marketId}
+        hasIndex={filterContext.myIndex != null}
+        onMap={view === 'map'}
+      />
 
       {view === 'map' ? (
-        <MatchMap center={cityFor(marketId).center} filters={filters} blockedIds={blockedIds} />
-      ) : posts === null ? (
+        <MatchMap center={cityFor(marketId).center} filters={{ ...filters, area: 'any' }} context={filterContext} blockedIds={blockedIds} />
+      ) : posts === null || (wantsArea && !courses) ? (
         <Spinner />
+      ) : visible.length === 0 && filtersOn ? (
+        <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">
+          <p className="font-display text-ink-soft">No rounds match those filters</p>
+          <Button variant="ghost" className="mt-3" onClick={() => setFilters(DEFAULT_FILTERS)}>
+            Clear filters
+          </Button>
+        </div>
       ) : visible.length === 0 ? (
         <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">
           <p className="font-display text-ink-soft">
             Nothing on the board right now
           </p>
           <p className="mt-1 text-sm text-ink-faint">
-            Enter the draw above and we'll build you a group, or turn on
+            Use "Need a group?" above and we'll find you one, or turn on
             alerts (
             <Link to="/me" className="text-tournament underline underline-offset-2">
               Alerts in your profile

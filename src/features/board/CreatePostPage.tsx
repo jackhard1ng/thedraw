@@ -1,6 +1,6 @@
 /**
  * Post a round — spec §P2: at most two required inputs. Here they are TIMING and
- * SLOTS. Everything else defaults and hides behind "More options". Friction is
+ * WHO'S IN. Everything else defaults and hides behind "More options". Friction is
  * the enemy; an empty board is a dead product.
  *
  * Defaults (§4): vibe "open", stakes "open", handicapPref "any",
@@ -16,7 +16,7 @@ import {
 } from 'firebase/firestore';
 import { db, DEFAULT_MARKET_ID } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
-import { Button, Field, Rule, SectionHeader } from '@/components/ui';
+import { Button, Field, Num, Rule, SectionHeader } from '@/components/ui';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 import type {
   BookingState,
@@ -27,6 +27,34 @@ import type {
   Vibe,
 } from '@/types/models';
 
+function CountPicker({
+  options,
+  value,
+  onPick,
+}: {
+  options: number[];
+  value: number;
+  onPick: (n: number) => void;
+}) {
+  return (
+    <div className="flex gap-3">
+      {options.map((n) => (
+        <button
+          key={n}
+          type="button"
+          aria-pressed={value === n}
+          onClick={() => onPick(n)}
+          className={`btn h-12 w-12 ${
+            value === n ? 'bg-tournament text-paper' : 'border border-rule-strong text-ink'
+          }`}
+        >
+          {n}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function CreatePostPage() {
   const { fbUser, profile } = useAuth();
   const nav = useNavigate();
@@ -35,7 +63,8 @@ export function CreatePostPage() {
   const [timingMode, setTimingMode] = useState<TimingMode>('fixed');
   const [fixedTime, setFixedTime] = useState(''); // datetime-local string
   const [flexibleDays, setFlexibleDays] = useState<string[]>([]);
-  const [slotsTotal, setSlotsTotal] = useState(1);
+  const [slotsTotal, setSlotsTotal] = useState(4); // group size, counting you
+  const [slotsFilled, setSlotsFilled] = useState(1); // you, plus friends already in
 
   // Everything below is "more options".
   const [showMore, setShowMore] = useState(false);
@@ -59,7 +88,7 @@ export function CreatePostPage() {
     (timingMode === 'fixed' && !!fixedTime && timeInFuture) ||
     (timingMode === 'window' && !!fixedTime && timeInFuture) ||
     (timingMode === 'flexible' && flexibleDays.length > 0);
-  const valid = timingValid && slotsTotal >= 1;
+  const valid = timingValid && slotsFilled < slotsTotal;
 
   function toggleDay(day: string) {
     setFlexibleDays((d) =>
@@ -99,7 +128,7 @@ export function CreatePostPage() {
         },
         booking,
         slotsTotal,
-        slotsFilled: 0,
+        slotsFilled,
         hosting: null,
         vibe,
         stakes,
@@ -187,26 +216,33 @@ export function CreatePostPage() {
           )}
         </div>
 
-        {/* Required field 2: slots */}
-        <Field label="Open slots" hint="How many playing partners you need.">
-          <div className="flex items-center gap-3">
-            {[1, 2, 3].map((n) => (
-              <button
-                key={n}
-                type="button"
-                onClick={() => setSlotsTotal(n)}
-                className={`btn h-12 w-12 ${
-                  slotsTotal === n ? 'bg-tournament text-paper' : 'border border-rule-strong text-ink'
-                }`}
-              >
-                {n}
-              </button>
-            ))}
-            <span className="text-sm text-ink-faint">
-              {slotsTotal === 1 ? 'a partner' : `${slotsTotal} players`}
+        {/* Required field 2: who's in */}
+        <div className="space-y-4">
+          <Field label="Group size" hint="Counting you.">
+            <CountPicker
+              options={[2, 3, 4]}
+              value={slotsTotal}
+              onPick={(n) => {
+                setSlotsTotal(n);
+                setSlotsFilled((f) => Math.min(f, n - 1));
+              }}
+            />
+          </Field>
+          <Field label="Already playing" hint="You, plus any friends you're bringing.">
+            <CountPicker
+              options={Array.from({ length: slotsTotal - 1 }, (_, i) => i + 1)}
+              value={slotsFilled}
+              onPick={setSlotsFilled}
+            />
+          </Field>
+          <p className="text-sm text-ink-soft">
+            Your post will say{' '}
+            <span className="font-medium text-ink">
+              <Num>{slotsFilled}</Num>/<Num>{slotsTotal}</Num> filled
             </span>
-          </div>
-        </Field>
+            , with {slotsTotal - slotsFilled} {slotsTotal - slotsFilled === 1 ? 'spot' : 'spots'} open.
+          </p>
+        </div>
 
         <Rule />
 

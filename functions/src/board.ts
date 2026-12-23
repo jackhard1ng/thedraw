@@ -66,7 +66,7 @@ export const leaveRound = onCall<{ postId: string }>(async (req) => {
     if (!snap.exists) throw new HttpsError('not-found', 'Post not found.');
     const p = snap.data() as { slotsFilled: number; joinedUserIds: string[]; status: string };
     if (!p.joinedUserIds.includes(uid)) return;
-    const slotsFilled = Math.max(0, p.slotsFilled - 1);
+    const slotsFilled = Math.max(1, p.slotsFilled - 1);
     tx.update(postRef, {
       joinedUserIds: FieldValue.arrayRemove(uid),
       slotsFilled,

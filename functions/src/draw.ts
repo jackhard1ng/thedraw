@@ -120,8 +120,8 @@ export async function drawSweep(now: number) {
     const r = d.data() as { userId: string; day: string };
     await notify({
       userId: r.userId,
-      title: 'Draw entry expired',
-      body: `Nobody matched for ${r.day} this week. It happens early on. Re-enter any time, and turn on round alerts (Profile → Alerts) to get pinged the moment someone at your level posts.`,
+      title: `No ${r.day[0].toUpperCase() + r.day.slice(1)} group yet`,
+      body: `We couldn't find you a group this week. You can ask again any time. Or turn on round alerts (Profile → Alerts) to get pinged the moment someone at your level posts.`,
       link: '/',
     });
   }
@@ -143,8 +143,8 @@ export async function drawSweep(now: number) {
       title: `Still looking for your ${r.day} group`,
       body:
         nearby > 0
-          ? `${nearby} player${nearby === 1 ? ' is' : 's are'} in the draw near your level (some for other days). Hold tight. Groups form the moment days line up.`
-          : 'Nobody near your level is in the draw yet this week. Turn on round alerts (Profile → Alerts) and we\'ll ping you when a matching round posts.',
+          ? `${nearby} player${nearby === 1 ? ' is' : 's are'} near your handicap also looking (some for other days). We'll tell you as soon as one fits.`
+          : 'Nobody near your handicap is looking yet this week. Turn on round alerts (Profile → Alerts) and we\'ll ping you when a matching round posts.',
       link: '/',
     });
   }
@@ -222,8 +222,8 @@ async function createDrawGroup(group: Req[], now: number) {
     createdBy: booker.userId,
     creatorName: booker.displayName,
     creatorIndex: booker.index,
-    title: `${dayLabel} draw group`,
-    description: `Drawn by The Draw. ${booker.displayName} books and confirms the tee time on this page.`,
+    title: `${dayLabel} group`,
+    description: `Matched by The Draw. ${booker.displayName} books and confirms the tee time on this page.`,
     timing: { mode: 'flexible', fixedTime: null, windowStart: null, windowEnd: null, flexibleDays: [group[0].day] },
     // The concrete date this group is FOR — the lifecycle sweep uses it to
     // nudge the booker and to complete/expire the post (a flexible post would
@@ -258,7 +258,7 @@ async function createDrawGroup(group: Req[], now: number) {
     const isBooker = r.userId === booker.userId;
     await notify({
       userId: r.userId,
-      title: `You're drawn: ${dayLabel}`,
+      title: `You have a ${dayLabel} group`,
       body: isBooker
         ? `Your group: ${roster}. YOU book. Grab a tee time, then hit "Confirm the tee time" on the post so everyone gets locked in.`
         : `Your group: ${roster}. ${booker.displayName} books; you'll get a text when the tee time is confirmed.`,
