@@ -157,6 +157,19 @@ export type AllowanceSpec =
   | null;
 
 /**
+ * An event with a net division needs strokes even when its format has none.
+ * Without this every net score is blank and the net prizes go to the lowest
+ * gross score. 90% of handicap, rough but available at any course.
+ */
+export function netAllowanceFor(
+  format: { scoring?: string; handicapAllowance?: unknown } | undefined,
+  divisionMode: string,
+): { percent: number; ratinglessOk: true } | null {
+  if (divisionMode === 'grossOnly' || format?.scoring !== 'strokePlay' || format.handicapAllowance != null) return null;
+  return { percent: 0.9, ratinglessOk: true };
+}
+
+/**
  * Playing handicap from the spec. `tee` is null when the course has no rating
  * on file; a `{percent, ratinglessOk}` spec then falls back to a percentage of
  * full index (casual net, no rating needed) so a weekend crew gets a real net

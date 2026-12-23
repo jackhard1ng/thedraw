@@ -35,7 +35,7 @@ import {
   type EligibilityRules,
 } from './engine/eligibility';
 import { itemizeEntry } from './engine/money';
-import { createBracketMatches, createPodMatches, createScorecards } from './lib/matchgen';
+import { createBracketMatches, createPodMatches, createScorecards, netAllowanceFor } from './lib/matchgen';
 import { makePods } from './engine/pods';
 import {
   authorizeEntryFee,
@@ -205,6 +205,7 @@ export const createTournament = onCall(async (req) => {
     adminFeePercent: d.adminFeePercent ?? 0,
     payoutTable: d.payoutTable,
     divisionMode: d.divisionMode,
+    handicapAllowanceOverride: netAllowanceFor(format, d.divisionMode),
     doubleDipRule: d.doubleDipRule,
     prizeType: d.prizeType,
     sponsoredPrizes,

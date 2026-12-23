@@ -1031,6 +1031,13 @@ async function main() {
   check('week 1 stop exists immediately', stops1.size === 1 && stops1.docs[0].data().weekNumber === 1);
   check('week 1 plays the first rotation course', stops1.docs[0].data().placeId === 'netCourse');
 
+  check('a league week gives strokes for its net standings', (await db.doc(`tournaments/${stops1.docs[0].data().tournamentId}`).get()).data().handicapAllowanceOverride?.percent === 0.9);
+  const { netAllowanceFor } = require(path + '/lib/lib/matchgen.js');
+  check('strokes only where a net division needs them',
+    netAllowanceFor({ scoring: 'strokePlay', handicapAllowance: null }, 'both')?.percent === 0.9 &&
+    netAllowanceFor({ scoring: 'strokePlay', handicapAllowance: null }, 'grossOnly') === null &&
+    netAllowanceFor({ scoring: 'matchPlay', handicapAllowance: null }, 'both') === null);
+
   // Sweep just inside the 6-day lead window before week 2 → creates week 2.
   await tourSweep(wk1 + 7 * 86_400_000 - 5 * 86_400_000);
   const stops2 = await db.collection('tourStops').where('seriesId', '==', seriesId).get();

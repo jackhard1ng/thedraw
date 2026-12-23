@@ -22,6 +22,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, Timestamp, requireAuth, requireOrganizer, getUser } from './shared';
 import { DEFAULT_PAID_ELIGIBILITY, FREE_ELIGIBILITY } from './engine/eligibility';
 import { notify } from './lib/notify';
+import { netAllowanceFor } from './lib/matchgen';
 
 const WEEK_MS = 7 * 86_400_000;
 /** Create next week's stop this far ahead of its first tee. */
@@ -148,6 +149,8 @@ async function createStopInternal(
   const startsAt = s.firstStartAt + (weekNumber - 1) * WEEK_MS;
   const placeId = s.placeIds[(weekNumber - 1) % s.placeIds.length];
 
+  const format = (await db.doc('formats/grossFoursome').get()).data();
+
   const tRef = db.collection('tournaments').doc();
   await tRef.set({
     marketId,
@@ -170,6 +173,7 @@ async function createStopInternal(
           ]
         : [],
     divisionMode: 'both',
+    handicapAllowanceOverride: netAllowanceFor(format, 'both'),
     doubleDipRule: 'onePrizePerPlayer',
     prizeType: 'cashPurse',
     sponsoredPrizes: null,

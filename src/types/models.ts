@@ -289,6 +289,8 @@ export interface Tournament {
   adminFeePercent: number;
   payoutTable: PayoutRow[]; // published before entries close
   divisionMode: DivisionMode;
+  /** Strokes for a net division whose format has none of its own. */
+  handicapAllowanceOverride?: { percent: number } | null;
   doubleDipRule: DoubleDipRule;
   prizeType: PrizeType;
   sponsoredPrizes: { place: number; description: string; value: string }[] | null;

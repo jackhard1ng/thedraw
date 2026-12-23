@@ -73,12 +73,15 @@ const SCORING_BLURB: Record<Scoring, string> = {
 /** Format explanation with the load-bearing words made tappable (§5). */
 function FormatExplainer({
   format,
+  net,
   indexRange,
 }: {
   format: Format;
+  /** The event's own net division, on top of the format. */
+  net: { percent: number; only: boolean } | null;
   indexRange: [number, number] | null;
 }) {
-  const gross = format.scoring !== 'matchPlay' && !format.handicapAllowance;
+  const gross = format.scoring !== 'matchPlay' && !format.handicapAllowance && !net;
   return (
     <div className="space-y-2 text-sm text-ink-soft">
       <p>
@@ -105,7 +108,9 @@ function FormatExplainer({
         <span className="mr-1.5 font-display text-sm text-ink-soft">
           {gross ? 'Gross' : 'Strokes'}
         </span>
-        {strokesRule(format)}
+        {net
+          ? `${net.only ? 'Scores are net' : 'There are two sets of standings. Gross gives no strokes. Net does'}: ${Math.round(net.percent * 100)}% of your handicap comes off your total.`
+          : strokesRule(format)}
       </p>
       {indexRange ? (
         <p className="text-xs text-ink-soft">
@@ -500,7 +505,14 @@ export function TournamentDetailPage() {
       <div className="mt-6">
         <SectionHeader>Format</SectionHeader>
         {format ? (
-          <FormatExplainer format={format} indexRange={tournament.eligibility.indexRange} />
+          <FormatExplainer
+            format={format}
+            net={
+              tournament.handicapAllowanceOverride
+                ? { percent: tournament.handicapAllowanceOverride.percent, only: tournament.divisionMode === 'netOnly' }
+                : null
+            }
+            indexRange={tournament.eligibility.indexRange} />
         ) : (
           <p className="text-sm text-ink-faint">Loading format…</p>
         )}
