@@ -187,7 +187,9 @@ export interface RoundPost {
     preferredPlaceIds: string[] | null;
   };
   booking: BookingState;
+  /** Group size, counting the poster: 2 to 4. */
   slotsTotal: number;
+  /** Everyone in so far: the poster, friends they counted, and joiners. */
   slotsFilled: number;
   hosting: {
     isMemberHosted: boolean; // private/semi-private course access
@@ -213,7 +215,7 @@ export interface RoundPost {
 // ---------------------------------------------------------------------------
 // formats/{formatId} — formats are DATA, not code. New format = new doc.
 // ---------------------------------------------------------------------------
-export type Scoring = 'scramble' | 'strokePlay' | 'matchPlay' | 'stableford';
+export type Scoring = 'scramble' | 'strokePlay' | 'matchPlay' | 'stableford' | 'skins';
 export type Advancement =
   | 'bracket'
   | 'roundRobin'
@@ -245,7 +247,7 @@ export type Division = 'gross' | 'net';
 export type DivisionMode = 'grossOnly' | 'netOnly' | 'both';
 export type DoubleDipRule = 'onePrizePerPlayer' | 'exclusiveDivisions';
 export type PrizeType = 'cashPurse' | 'sponsoredPrizes';
-export type TournamentStructure = 'bracket' | 'pods';
+export type TournamentStructure = 'bracket' | 'pods' | 'singleRound';
 export type TournamentStatus =
   | 'draft'
   | 'open'
@@ -277,6 +279,9 @@ export interface Eligibility {
   requiresGhinVerified?: boolean;
 }
 
+/** Whether handicaps count. 'either' leaves it to the two sides of a match. */
+export type StrokesSetting = 'full' | 'none' | 'either';
+
 export interface Tournament {
   marketId: string;
   formatId: string;
@@ -287,6 +292,8 @@ export interface Tournament {
   adminFeePercent: number;
   payoutTable: PayoutRow[]; // published before entries close
   divisionMode: DivisionMode;
+  /** Strokes for a net division whose format has none of its own. */
+  handicapAllowanceOverride?: { percent: number } | null;
   doubleDipRule: DoubleDipRule;
   prizeType: PrizeType;
   sponsoredPrizes: { place: number; description: string; value: string }[] | null;
@@ -306,6 +313,13 @@ export interface Tournament {
   startsAt?: Ts;
   placeId?: string | null;
   isInstant?: boolean;
+  /** Shown before you join. 'either': the two sides settle it before the first tee. */
+  strokes?: StrokesSetting;
+  /** Cash the host puts up, in cents by place. Free events only. */
+  hostPurse?: Cents[];
+  /** Players must confirm before the tee time or lose the spot. */
+  confirmRequired?: boolean;
+  waitlist?: string[];
 }
 
 // ---------------------------------------------------------------------------
@@ -323,6 +337,8 @@ export type PaymentStatus =
 export type EntryStatus = 'active' | 'eliminated' | 'withdrawn' | 'forfeited';
 
 export interface Entry {
+  confirmed?: boolean;
+  noShow?: boolean;
   tournamentId: string;
   userIds: string[]; // 1 for singles, 2 for teams
   /** Denormalized at entry so public pages never read the users collection. */
@@ -387,7 +403,22 @@ export type MatchStatus =
   | 'voidedWeather'
   | 'voided'; // organizer voided an unplayed single-match event — everyone refunded
 
+/** What the two sides are playing by. Standard rules when absent. */
+export interface MatchRuleChoices {
+  strokes: 'full' | 'half' | 'none';
+  gimmes: 'conceded' | 'leather' | 'none';
+  lie: 'down' | 'up';
+  tees: string;
+}
+export interface MatchRules extends MatchRuleChoices {
+  agreed: string[]; // entry ids that agreed to exactly this version
+  version: number;
+}
+
 export interface Match {
+  rules?: MatchRules;
+  /** What the event was created with; the starting point until both sides agree. */
+  eventStrokes?: 'full' | 'none';
   tournamentId: string;
   round: number;
   entryIds: [string, string];
@@ -408,7 +439,10 @@ export interface Match {
     confirmedBy: string | null;
     confirmedAt: Ts | null;
     disputed: boolean;
-    scorecardPhotoUrl: string | null;
+    /** The winner's photo of the card, in scorecardPhotos/{matchId}. */
+    hasPhoto?: boolean;
+    /** When silence makes it final. */
+    confirmDeadline?: Ts | null;
   };
   status: MatchStatus;
   forfeitedBy: string | null;

@@ -5,15 +5,16 @@
  * serializes the SVG, rasterizes it through a canvas, and triggers a download —
  * no external libraries, no network.
  */
+import { MARK_BRACKET, MARK_LETTER } from '@/components/Mark';
 import { useRef } from 'react';
 import { Button, Spinner } from '@/components/ui';
 import { useLeaderboard } from './useLeaderboard';
 
-const PAPER = '#F4F6FA';
-const INK = '#0E1A2B';
-const INK_FAINT = '#69788F';
-const RULE = '#CBD5E3';
-const RED = '#0A46C2';
+const PAPER = '#FFFFFF';
+const INK = '#17201B';
+const INK_FAINT = '#646B66';
+const RULE = '#DCDED8';
+const BRAND = '#0F4D33';
 
 export function ShareableLeaderboard({ tournamentId }: { tournamentId: string }) {
   const { ready, tournament, gross } = useLeaderboard(tournamentId);
@@ -64,18 +65,10 @@ export function ShareableLeaderboard({ tournamentId }: { tournamentId: string })
         >
           <rect width={W} height={H} fill={PAPER} />
 
-          {/* App mark — the bracket-D with the white ball in the champion slot */}
-          <g transform="translate(24,20) scale(0.52)">
-            <g stroke={RED} strokeWidth={8} strokeLinecap="square" fill="none">
-              <path d="M24 14 V86" />
-              <path d="M24 14 H50 Q74 14 76 38" />
-              <path d="M24 86 H50 Q74 86 76 62" />
-              <path d="M24 36 H44" />
-              <path d="M24 64 H44" />
-              <path d="M44 36 V50 H58" />
-              <path d="M44 64 V50" />
-            </g>
-            <circle cx={76} cy={50} r={11} fill="#FFFFFF" stroke={RED} strokeWidth={4.5} />
+          <g transform="translate(24,20) scale(0.52)" fill="none" stroke={BRAND}>
+            <path d={MARK_LETTER} strokeWidth={10} />
+            <path d={MARK_BRACKET} strokeWidth={8} />
+            <circle cx={78} cy={50} r={12.5} fill={BRAND} stroke="none" />
           </g>
 
           <text
@@ -83,10 +76,9 @@ export function ShareableLeaderboard({ tournamentId }: { tournamentId: string })
             y={44}
             fill={INK_FAINT}
             fontFamily="Barlow Semi Condensed, Arial Narrow, sans-serif"
-            fontSize={14}
-            letterSpacing={3}
+            fontSize={18}
           >
-            THE DRAW
+            The Draw
           </text>
           <text
             x={92}
@@ -135,7 +127,7 @@ export function ShareableLeaderboard({ tournamentId }: { tournamentId: string })
                   x={W - 28}
                   y={y + 16}
                   textAnchor="end"
-                  fill={leader ? RED : INK}
+                  fill={leader ? BRAND : INK}
                   fontFamily="Roboto Mono, monospace"
                   fontSize={18}
                   fontWeight={leader ? 700 : 400}

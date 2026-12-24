@@ -21,7 +21,7 @@ export function ChatThread({ threadId }: { threadId: string }) {
   const { fbUser, profile } = useAuth();
   const [messages, setMessages] = useState<(ChatMessage & { id: string })[]>([]);
   const [text, setText] = useState('');
-  const bottom = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const q = query(
@@ -38,7 +38,8 @@ export function ChatThread({ threadId }: { threadId: string }) {
   }, [threadId]);
 
   useEffect(() => {
-    bottom.current?.scrollIntoView({ behavior: 'smooth' });
+    // Scroll the messages only; scrollIntoView would drag the whole page down.
+    if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [messages.length]);
 
   const [sendError, setSendError] = useState<string | null>(null);
@@ -58,16 +59,16 @@ export function ChatThread({ threadId }: { threadId: string }) {
     } catch {
       // A rejected write must not eat the message — restore it for retry.
       setText(body);
-      setSendError("Message didn't send — check your connection and try again.");
+      setSendError("Message didn't send. Check your connection and try again.");
     }
   }
 
   return (
     <div className="flex flex-col">
-      <div className="max-h-80 space-y-2 overflow-y-auto py-2">
+      <div ref={list} className="max-h-80 space-y-2 overflow-y-auto py-2">
         {messages.length === 0 && (
           <p className="py-4 text-center text-sm text-ink-faint">
-            Coordinate the tee time here once you've joined.
+            No messages yet.
           </p>
         )}
         {messages.map((m) => {
@@ -80,7 +81,7 @@ export function ChatThread({ threadId }: { threadId: string }) {
                 }`}
               >
                 {!mine && (
-                  <p className="mb-0.5 text-xs font-display uppercase tracking-wide text-ink-faint">
+                  <p className="mb-0.5 text-sm font-display text-ink-faint">
                     {m.authorName}
                   </p>
                 )}
@@ -89,12 +90,12 @@ export function ChatThread({ threadId }: { threadId: string }) {
             </div>
           );
         })}
-        <div ref={bottom} />
       </div>
       <div className="mt-2 flex gap-2">
         <input
           className="field-input"
           placeholder="Message…"
+          aria-label="Message"
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && send()}
@@ -103,7 +104,7 @@ export function ChatThread({ threadId }: { threadId: string }) {
           Send
         </Button>
       </div>
-      {sendError && <p className="mt-1 text-xs text-tournament">{sendError}</p>}
+      {sendError && <p className="mt-1 text-xs text-error">{sendError}</p>}
     </div>
   );
 }

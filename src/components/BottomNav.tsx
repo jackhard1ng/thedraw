@@ -1,10 +1,11 @@
 /**
  * Thumb-reachable primary navigation (spec §8 mobile-first). Icon + label per
  * tab — stroke icons drawn to match the mark's line weight, active tab in
- * championship blue with a top indicator bar.
+ * deep green with a top indicator bar.
  */
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
+import { rememberPage } from '@/lib/returnTo';
 
 function Icon({ d, extra }: { d: string; extra?: React.ReactNode }) {
   return (
@@ -24,16 +25,17 @@ function Icon({ d, extra }: { d: string; extra?: React.ReactNode }) {
   );
 }
 
-// Board: a pinned sheet. Compete: a bracket. Results: a flag. Merit: a podium.
+// Board: a pinned sheet. Compete: a bracket. Results: a flag.
 // Me: a player. Organize: a whistle-ish clipboard.
+const PERSON = 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c1.5-4 5-6 8-6s6.5 2 8 6';
 const ICONS: Record<string, React.ReactNode> = {
   '/': <Icon d="M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5" />,
   '/tournaments': (
     <Icon d="M4 5h5v5H4z M4 14h5v5H4z M9 7.5h4v9h-4 M13 12h4" extra={<circle cx="19.5" cy="12" r="1.6" fill="currentColor" stroke="none" />} />
   ),
   '/results': <Icon d="M6 21V4 M6 4c4-2 8 2 12 0v9c-4 2-8-2-12 0" />,
-  '/standings': <Icon d="M3 20h5v-7H3z M9.5 20h5V8h-5z M16 20h5v-4h-5z" />,
-  '/me': <Icon d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c1.5-4 5-6 8-6s6.5 2 8 6" />,
+  '/me': <Icon d={PERSON} />,
+  '/join': <Icon d={PERSON} />,
   '/organizer': <Icon d="M8 3h8v4H8z M5 7h14v14H5z M9 13h6 M9 17h4" />,
 };
 
@@ -47,16 +49,17 @@ const BASE: NavItem[] = [
   { to: '/', label: 'Board', end: true },
   { to: '/tournaments', label: 'Compete' },
   { to: '/results', label: 'Results' },
-  { to: '/standings', label: 'Merit' },
   { to: '/me', label: 'Me' },
 ];
 
 export function BottomNav() {
-  const { profile } = useAuth();
+  const { profile, fbUser } = useAuth();
   const items = [...BASE];
+  // A visitor has no profile yet, so that tab is where they make an account.
+  if (!fbUser) items[3] = { to: '/join', label: 'Sign up' };
   // Organizers and admins get a console entry (§5 Roles).
   if (profile && profile.role !== 'member') {
-    items.splice(4, 0, { to: '/organizer', label: 'Organize' });
+    items.splice(3, 0, { to: '/organizer', label: 'Organize' });
   }
 
   return (
@@ -67,8 +70,9 @@ export function BottomNav() {
             key={it.to}
             to={it.to}
             end={it.end}
+            onClick={it.to === '/join' ? () => rememberPage() : undefined}
             className={({ isActive }) =>
-              `relative flex-1 py-2 text-center font-display uppercase tracking-wide text-[0.65rem] transition-colors ${
+              `relative flex-1 py-2 text-center font-display text-sm font-medium transition-colors ${
                 isActive ? 'text-tournament' : 'text-ink-faint hover:text-ink-soft'
               }`
             }

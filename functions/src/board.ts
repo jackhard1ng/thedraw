@@ -5,11 +5,40 @@
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getAuth } from 'firebase-admin/auth';
-import { db, FieldValue, requireAuth, requireActive, getUser, addThreadMembers, removeThreadMembers } from './shared';
+import { db, FieldValue, Timestamp, requireAuth, requireActive, getUser, addThreadMembers, removeThreadMembers } from './shared';
+import { notify } from './lib/notify';
+import { MAX_INDEX_SPREAD } from './draw';
+
+interface PostDoc {
+  status: string;
+  title: string | null;
+  slotsTotal: number;
+  slotsFilled: number;
+  joinedUserIds: string[];
+  createdBy: string;
+  creatorName?: string | null;
+  creatorIndex?: number | null;
+  handicapPref?: string;
+  hosting: { hostMustApprove: boolean } | null;
+  timing: { mode: string; fixedTime: Timestamp | null };
+  course: { placeId: string | null };
+}
+
+const whenText = (ms: number) =>
+  new Date(ms).toLocaleString('en-US', {
+    weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    timeZone: 'America/Chicago',
+  });
+
+/** "Saturday skins", or the tee time when the host gave it no title. */
+const nameOf = (p: PostDoc) =>
+  p.title || (p.timing.fixedTime ? `your ${whenText(p.timing.fixedTime.toMillis())} round` : 'your round');
+
+const teedOff = (p: PostDoc) => !!p.timing.fixedTime && p.timing.fixedTime.toMillis() <= Date.now();
 
 export const joinRound = onCall<{ postId: string }>(async (req) => {
   const uid = requireAuth(req.auth);
-  await requireActive(uid);
+  const me = await requireActive(uid);
   const { postId } = req.data;
   if (!postId) throw new HttpsError('invalid-argument', 'postId required.');
   const postRef = db.doc(`roundPosts/${postId}`);
@@ -24,22 +53,26 @@ export const joinRound = onCall<{ postId: string }>(async (req) => {
     throw new HttpsError('permission-denied', 'You cannot join this round.');
   }
 
-  await db.runTransaction(async (tx) => {
+  const joined = await db.runTransaction(async (tx) => {
     const snap = await tx.get(postRef);
     if (!snap.exists) throw new HttpsError('not-found', 'Post not found.');
-    const p = snap.data() as {
-      status: string;
-      slotsTotal: number;
-      slotsFilled: number;
-      joinedUserIds: string[];
-      createdBy: string;
-      hosting: { hostMustApprove: boolean } | null;
-    };
+    const p = snap.data() as PostDoc;
     if (p.createdBy === uid) throw new HttpsError('failed-precondition', 'You own this post.');
     if (p.status === 'cancelled' || p.status === 'completed') {
       throw new HttpsError('failed-precondition', 'This round is closed.');
     }
-    if (p.joinedUserIds.includes(uid)) return;
+    if (p.joinedUserIds.includes(uid)) return null;
+    if (teedOff(p)) throw new HttpsError('failed-precondition', 'This round has already teed off.');
+    if (
+      p.handicapPref === 'similar' &&
+      p.creatorIndex != null &&
+      Math.abs(me.handicap.index - p.creatorIndex) > MAX_INDEX_SPREAD
+    ) {
+      throw new HttpsError(
+        'failed-precondition',
+        `The host asked for players within ${MAX_INDEX_SPREAD} of their handicap.`,
+      );
+    }
     if (p.slotsFilled >= p.slotsTotal) throw new HttpsError('failed-precondition', 'This round is full.');
     if (p.hosting?.hostMustApprove) {
       // Host-approval is not built yet — an honest error beats a silent
@@ -52,8 +85,18 @@ export const joinRound = onCall<{ postId: string }>(async (req) => {
       slotsFilled,
       status: slotsFilled >= p.slotsTotal ? 'full' : 'open',
     });
+    return { ...p, slotsFilled };
   });
   await addThreadMembers(postId, [uid]); // chat rules check this membership
+  if (joined) {
+    const left = joined.slotsTotal - joined.slotsFilled;
+    await notify({
+      userId: joined.createdBy,
+      title: `${me.displayName} joined ${nameOf(joined)}`,
+      body: left === 0 ? 'Your group is full.' : `${left} ${left === 1 ? 'spot' : 'spots'} still open.`,
+      link: `/post/${postId}`,
+    });
+  }
   return { status: 'joined' };
 });
 
@@ -61,20 +104,129 @@ export const leaveRound = onCall<{ postId: string }>(async (req) => {
   const uid = requireAuth(req.auth);
   const { postId } = req.data;
   const postRef = db.doc(`roundPosts/${postId}`);
-  await db.runTransaction(async (tx) => {
+  const left = await db.runTransaction(async (tx) => {
     const snap = await tx.get(postRef);
     if (!snap.exists) throw new HttpsError('not-found', 'Post not found.');
-    const p = snap.data() as { slotsFilled: number; joinedUserIds: string[]; status: string };
-    if (!p.joinedUserIds.includes(uid)) return;
-    const slotsFilled = Math.max(0, p.slotsFilled - 1);
+    const p = snap.data() as PostDoc;
+    if (!p.joinedUserIds.includes(uid)) return null;
+    if (p.status === 'completed' || teedOff(p)) {
+      throw new HttpsError('failed-precondition', 'This round has already teed off.');
+    }
+    const slotsFilled = Math.max(1, p.slotsFilled - 1);
     tx.update(postRef, {
       joinedUserIds: FieldValue.arrayRemove(uid),
       slotsFilled,
       status: p.status === 'full' ? 'open' : p.status,
     });
+    return p;
   });
   await removeThreadMembers(postId, [uid]);
+  if (left && left.status !== 'cancelled') {
+    const me = await getUser(uid);
+    await notify({
+      userId: left.createdBy,
+      title: `${me.displayName} left ${nameOf(left)}`,
+      body: 'Their spot is open on the board again.',
+      deadlineCritical: !!left.timing.fixedTime && left.timing.fixedTime.toMillis() - Date.now() < 48 * 3_600_000,
+      link: `/post/${postId}`,
+    });
+  }
   return { status: 'left' };
+});
+
+/** The host's own post, still upcoming. */
+async function hostedPost(uid: string, postId: string) {
+  const ref = db.doc(`roundPosts/${postId}`);
+  const p = (await ref.get()).data() as PostDoc | undefined;
+  if (!p) throw new HttpsError('not-found', 'Post not found.');
+  if (p.createdBy !== uid) throw new HttpsError('permission-denied', 'Only the host can change this round.');
+  if (!['open', 'full'].includes(p.status) || teedOff(p)) {
+    throw new HttpsError('failed-precondition', 'This round is over, so it can’t be changed.');
+  }
+  return { ref, p };
+}
+
+/** Takes the round off the board and tells everyone in it. A weekly game stops repeating too. */
+export const cancelRound = onCall<{ postId: string }>(async (req) => {
+  const uid = requireAuth(req.auth);
+  const { ref, p } = await hostedPost(uid, req.data.postId);
+  await ref.update({ status: 'cancelled' });
+  for (const u of p.joinedUserIds) {
+    await notify({
+      userId: u,
+      title: 'Round cancelled',
+      body: `${p.creatorName ?? 'The host'} cancelled ${p.title || (p.timing.fixedTime ? `the ${whenText(p.timing.fixedTime.toMillis())} round` : 'the round')}. If you paid the course, ask them about a refund.`,
+      deadlineCritical: true,
+      link: '/',
+    });
+  }
+  return { ok: true };
+});
+
+export const editRound = onCall<{
+  postId: string;
+  title?: string | null;
+  description?: string | null;
+  teeTime?: number;
+  placeId?: string | null;
+  slotsTotal?: number;
+  handicapPref?: 'any' | 'similar';
+}>(async (req) => {
+  const uid = requireAuth(req.auth);
+  await requireActive(uid);
+  const d = req.data;
+  const { ref } = await hostedPost(uid, d.postId);
+  const text = (s: string | null | undefined, max: number) => (s ? String(s).trim().slice(0, max) || null : null);
+  if (d.teeTime !== undefined && (!Number.isFinite(d.teeTime) || d.teeTime <= Date.now())) {
+    throw new HttpsError('invalid-argument', 'Pick a tee time in the future.');
+  }
+  const { before, changes } = await db.runTransaction(async (tx) => {
+    const p = (await tx.get(ref)).data() as PostDoc;
+    const out: Record<string, unknown> = {};
+    const said: string[] = [];
+    if (d.title !== undefined) out.title = text(d.title, 80);
+    if (d.description !== undefined) out.description = text(d.description, 1000);
+    if (d.handicapPref === 'any' || d.handicapPref === 'similar') out.handicapPref = d.handicapPref;
+    if (d.teeTime !== undefined && d.teeTime !== p.timing.fixedTime?.toMillis()) {
+      if (p.timing.mode !== 'fixed') {
+        throw new HttpsError('failed-precondition', 'Use “Confirm the tee time” to set a time on this round.');
+      }
+      out['timing.fixedTime'] = Timestamp.fromMillis(d.teeTime);
+      said.push(`The tee time is now ${whenText(d.teeTime)}.`);
+    }
+    if (d.placeId !== undefined && d.placeId !== p.course.placeId) {
+      out['course.placeId'] = d.placeId;
+      out['course.mode'] = d.placeId ? 'specific' : 'flexible';
+      const course = d.placeId
+        ? ((await tx.get(db.doc(`courses/${d.placeId}`))).data() as { name: string } | undefined)
+        : undefined;
+      said.push(course ? `The course is now ${course.name}.` : 'The course changed.');
+    }
+    if (d.slotsTotal !== undefined) {
+      if (!Number.isInteger(d.slotsTotal) || d.slotsTotal < 2 || d.slotsTotal > 4) {
+        throw new HttpsError('invalid-argument', 'A group is 2 to 4 players.');
+      }
+      if (d.slotsTotal < p.slotsFilled) {
+        throw new HttpsError('failed-precondition', `${p.slotsFilled} players are already in.`);
+      }
+      out.slotsTotal = d.slotsTotal;
+      out.status = p.slotsFilled >= d.slotsTotal ? 'full' : 'open';
+    }
+    if (Object.keys(out).length) tx.update(ref, out);
+    return { before: p, changes: said };
+  });
+  if (changes.length) {
+    for (const u of before.joinedUserIds) {
+      await notify({
+        userId: u,
+        title: 'Your round changed',
+        body: `${changes.join(' ')} If that doesn’t work for you, you can leave the round.`,
+        deadlineCritical: true,
+        link: `/post/${d.postId}`,
+      });
+    }
+  }
+  return { ok: true };
 });
 
 export const submitReport = onCall<{
@@ -100,11 +252,10 @@ export const submitReport = onCall<{
 
   // Close the loop — the reporter hears that it landed, not just a toast that
   // vanishes on navigation.
-  const { notify } = await import('./lib/notify');
   await notify({
     userId: uid,
     title: 'Report received',
-    body: 'Thanks — an organizer will review this. You won’t be identified to the person you reported.',
+    body: 'Thanks. An organizer will review this. You won’t be identified to the person you reported.',
     link: '/inbox',
   });
 
@@ -121,13 +272,12 @@ export const submitReport = onCall<{
     const market = (await db.doc(`markets/${user.marketId}`).get()).data() as
       | { organizerIds: string[] }
       | undefined;
-    const { notify } = await import('./lib/notify');
     await Promise.all(
       (market?.organizerIds ?? []).map((orgId) =>
         notify({
           userId: orgId,
           title: `${reporters.size} reports against one ${targetType}`,
-          body: 'Multiple independent reports on the same target — worth a look now.',
+          body: 'Multiple independent reports on the same target. Worth a look now.',
           deadlineCritical: true,
           link: '/organizer',
         }),
@@ -174,6 +324,15 @@ export const deleteAccount = onCall<Record<string, never>>(async (req) => {
   const ledgerFrom = await db.collection('ledger').where('fromUserId', '==', uid).get();
   const ledgerTo = await db.collection('ledger').where('toUserId', '==', uid).get();
 
+  // Deleting anonymizes the ledger, which would orphan a prize not yet sent.
+  if (ledgerTo.docs.some((d) => d.data().type === 'payout' && d.data().stripeRef === 'pending-onboarding')) {
+    throw new HttpsError('failed-precondition', 'You have winnings waiting. Set up payouts and receive them before deleting your account.');
+  }
+
+  if ([...ledgerTo.docs, ...ledgerFrom.docs].some((d) => d.data().stripeRef === 'host-owed')) {
+    throw new HttpsError('failed-precondition', 'An event prize is still unpaid. Settle it before deleting your account.');
+  }
+
   const batch = db.batch();
   posts.forEach((d) => batch.update(d.ref, { status: 'cancelled' }));
   rounds.forEach((d) => batch.delete(d.ref));
@@ -181,6 +340,14 @@ export const deleteAccount = onCall<Record<string, never>>(async (req) => {
   // Ledger rows are RETAINED (tax/1099) but anonymized in place (§5).
   ledgerFrom.forEach((d) => batch.update(d.ref, { fromUserId: null, note: 'anonymized' }));
   ledgerTo.forEach((d) => batch.update(d.ref, { toUserId: null, note: 'anonymized' }));
+  const [fbBy, fbAbout, invites] = await Promise.all([
+    db.collection('playerFeedback').where('byUserId', '==', uid).get(),
+    db.collection('playerFeedback').where('aboutUserId', '==', uid).get(),
+    db.collection('partnerInvites').where('captainId', '==', uid).get(),
+  ]);
+  [...fbBy.docs, ...fbAbout.docs, ...invites.docs].forEach((d) => batch.delete(d.ref));
+  batch.delete(db.doc(`playerTrust/${uid}`));
+  batch.delete(db.doc(`handicapFlags/${uid}`));
   batch.delete(db.doc(`users/${uid}/private/data`)); // PII goes with the account
   batch.delete(db.doc(`users/${uid}`));
   await batch.commit();

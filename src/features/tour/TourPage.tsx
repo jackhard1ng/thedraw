@@ -116,8 +116,8 @@ function SeriesStandings({
   if (rows.length === 0) return null;
   return (
     <div className="mt-4">
-      <p className="mb-1 font-display uppercase tracking-wide text-xs text-ink-soft">
-        Season standings — best {countBest} of {weeks} weeks count
+      <p className="mb-1 font-display text-sm text-ink-soft">
+        Season standings: best {countBest} of {weeks} weeks count
       </p>
       <div className="divide-y divide-rule">
         {rows.slice(0, 20).map((r, i) => (
@@ -154,8 +154,8 @@ function SeriesChat({ seriesId }: { seriesId: string }) {
   if (!member) return null;
   return (
     <div className="mt-4">
-      <p className="mb-1 font-display uppercase tracking-wide text-xs text-ink-soft">
-        League chat — all season, one room
+      <p className="mb-1 font-display text-sm text-ink-soft">
+        League chat, all season, one room
       </p>
       <Card className="p-4">
         <ChatThread threadId={seriesId} />
@@ -215,20 +215,20 @@ export function TourPage() {
   return (
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
       <div className="mb-1 flex items-baseline justify-between">
-        <h1 className="text-2xl">The Tour</h1>
+        <h1 className="text-2xl">Leagues</h1>
       </div>
       <p className="mb-5 text-sm text-ink-soft">
         A stop every week at the courses the organizer picks. Players book their
-        own tee times; results feed the season order of merit.
+        own tee times; results count toward the season standings.
       </p>
 
       {series.length === 0 && (
         <Card className="p-8 text-center">
-          <p className="font-display uppercase tracking-wide text-ink-soft">
-            No tour running yet
+          <p className="font-display text-ink-soft">
+            No leagues running yet
           </p>
           <p className="mt-1 text-sm text-ink-faint">
-            When a season series starts, the weekly schedule lives here.
+            When a season starts, its weekly schedule shows up here.
           </p>
         </Card>
       )}
@@ -246,7 +246,7 @@ export function TourPage() {
             </SectionHeader>
             {s.schedule && (
               <p className="mb-2 text-xs text-ink-faint">
-                {weeks}-week season · miss a week, no problem — your best{' '}
+                {weeks}-week season · miss a week, no problem. Your best{' '}
                 <Num>{countBest}</Num> count.
               </p>
             )}
@@ -265,7 +265,7 @@ export function TourPage() {
                       className="flex items-center gap-3 py-3 transition-colors hover:bg-paper-sunken/60"
                     >
                       <div className="w-10 shrink-0 text-center">
-                        <span className="block font-display text-[0.6rem] uppercase tracking-widest text-ink-faint">
+                        <span className="block font-display text-[0.6rem] text-ink-faint">
                           Wk
                         </span>
                         <Num className="text-lg text-ink">{st.weekNumber}</Num>

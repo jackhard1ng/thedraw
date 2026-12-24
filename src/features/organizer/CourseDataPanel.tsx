@@ -76,7 +76,7 @@ export function CourseDataPanel() {
         ...(order ? { holeHandicapOrder: order } : {}),
         ...(pars ? { holePars: pars } : {}),
       });
-      setMsg(res.data.promoted ? 'Saved — course promoted to supported.' : 'Saved.');
+      setMsg(res.data.promoted ? 'Saved. Course promoted to supported.' : 'Saved.');
       setEditing(null);
       setTeeText('');
       setStrokeIndex('');
@@ -105,7 +105,7 @@ export function CourseDataPanel() {
         Course data
       </SectionHeader>
       <p className="mb-3 text-xs text-ink-faint">
-        Most-played courses first — enter tee ratings and the scorecard's
+        Most-played courses first. Enter tee ratings and the scorecard's
         handicap row to unlock net events and tee suggestions there.
       </p>
 
@@ -144,13 +144,13 @@ export function CourseDataPanel() {
 
       {editing && (
         <Card className="mt-3 p-4">
-          <p className="mb-3 font-display uppercase tracking-wide text-sm">
+          <p className="mb-3 font-display text-sm">
             {editing.name}
           </p>
           <div className="space-y-4">
             <Field
               label="Tee sets"
-              hint='One per line: name, yardage, rating, slope, par — e.g. "Blue, 6500, 71.8, 128, 71"'
+              hint='One per line: name, yardage, rating, slope, par, e.g. "Blue, 6500, 71.8, 128, 71"'
             >
               <textarea
                 className="field-input tnum min-h-20"
@@ -160,7 +160,7 @@ export function CourseDataPanel() {
             </Field>
             <Field
               label="Stroke index (handicap row)"
-              hint="18 numbers from the scorecard, hole 1 through 18 — each of 1-18 once."
+              hint="18 numbers from the scorecard, hole 1 through 18, each of 1-18 once."
             >
               <input
                 className="field-input tnum"

@@ -65,12 +65,12 @@ export function ReviewRequests() {
         <div className="space-y-3">
           {rows.map((r) => (
             <Card key={r.id} className="p-4">
-              <p className="font-display uppercase tracking-wide text-ink">
+              <p className="font-display text-ink">
                 {formats[r.formatId]?.name ?? r.formatId}
               </p>
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-soft">
                 <span>
-                  Entry{' '}
+                  Stake per player{' '}
                   {r.proposedEntryCents === 0 ? (
                     <span className="text-pine">Free</span>
                   ) : (
@@ -103,7 +103,7 @@ export function ReviewRequests() {
           ))}
         </div>
       )}
-      {error && <p className="mt-3 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-3 text-sm text-error">{error}</p>}
     </div>
   );
 }

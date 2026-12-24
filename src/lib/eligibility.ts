@@ -63,11 +63,11 @@ export function checkEligibility(
 
   if (e.requiresVerifiedIndex && user.handicap.source === 'self') {
     reasons.push(
-      'A verified handicap index is required — request verification from the Handicap section of your profile.',
+      'A verified handicap index is required. Request verification from the Handicap section of your profile.',
     );
   }
 
-  if (e.requiresGhinVerified && user.handicap.source !== 'ghin') {
+  if (e.requiresGhinVerified && !(user.handicap.source === 'ghin' && user.handicap.verifiedAt)) {
     reasons.push('This event requires a GHIN-verified index.');
   }
 
@@ -83,7 +83,7 @@ export function checkEligibility(
     const days = (now - user.handicap.verifiedAt.toMillis()) / 86_400_000;
     if (days > e.maxHandicapVerificationAgeDays) {
       reasons.push(
-        `Re-verify your handicap — must be within the last ${e.maxHandicapVerificationAgeDays} days (${fresh}).`,
+        `Re-verify your handicap. Must be within the last ${e.maxHandicapVerificationAgeDays} days (${fresh}).`,
       );
     }
   }
@@ -104,7 +104,7 @@ export function checkEligibility(
   if (!meetsEvents && !meetsAttested && !meetsGhin) {
     const parts = [`${e.minEventsCompleted ?? 0} completed events`];
     if (e.minAttestedRounds != null) parts.push(`${e.minAttestedRounds} attested rounds`);
-    reasons.push(`Need ${parts.join(' or ')} first — or verify a GHIN index for instant access.`);
+    reasons.push(`Need ${parts.join(' or ')} first, or verify a GHIN index for instant access.`);
   }
 
   if (e.minAttendanceRate != null && stats.attendanceRate < e.minAttendanceRate) {
@@ -143,12 +143,10 @@ export const DEFAULT_PAID_ELIGIBILITY: Eligibility = {
   indexRange: null,
 };
 
-/** Stricter gate for high-stakes events (entry fee above the market threshold). */
+/** The top stake: any player with a verified GHIN handicap who shows up when they say they will. */
 export const HIGH_STAKES_ELIGIBILITY: Eligibility = {
   ...DEFAULT_PAID_ELIGIBILITY,
   requiresGhinVerified: true,
-  maxHandicapVerificationAgeDays: 30,
-  minEventsCompleted: 10,
-  minAttendanceRate: 0.95,
-  minAccountAgeDays: 90,
+  minEventsCompleted: 0,
+  minAccountAgeDays: 0,
 };

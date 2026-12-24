@@ -1,33 +1,42 @@
 /**
  * Match scheduling + results (spec §5). The players are the committee (§4): the
  * server records well-formed results and advances the draw. Silence resolves —
- * an unconfirmed result auto-confirms after 48h via the scheduler (§P1).
+ * an unconfirmed result confirms itself via the scheduler (§P1): 2 hours after a
+ * match scored live, 24 hours after a score typed in. A loser who reports the
+ * loss settles it on the spot.
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, FieldValue, Timestamp, requireAuth, requireActive, writeReputation, mostPlayed } from './shared';
-import { isValidMargin, loserOf } from './engine/scoring';
-import { EXTENSION_DAYS, RESULT_CONFIRM_HOURS, MIN_DATES } from './engine/scheduling';
+import { parseMargin, plausibleScore, loserOf } from './engine/scoring';
+import { EXTENSION_DAYS, RESULT_CONFIRM_HOURS, MIN_DATES, OVERLAP_MS } from './engine/scheduling';
 import { advanceWinner } from './lib/matchgen';
 import { notify } from './lib/notify';
 import { maybeCompleteTournament } from './completion';
+import { isSkinsEvent } from './tournaments';
 
 interface MatchDoc {
   tournamentId: string;
   round: number;
   podIndex?: number;
   entryIds: [string, string];
-  scheduling: { deadline: Timestamp | null; extensionsUsed: Record<string, boolean> };
+  scheduling: {
+    deadline: Timestamp | null;
+    extensionsUsed: Record<string, boolean>;
+    availabilityLog?: { entryId: string; dates: Timestamp[]; submittedAt: Timestamp }[];
+    agreedTime?: Timestamp | null;
+    placeId?: string | null;
+  };
   result: any;
   status: string;
   scorekeeperUid?: string | null;
 }
 
-/** Which of the match's two entries is captained by `uid`, or null. */
+/** Which of the match's two entries `uid` plays for, or null. Either partner acts for a team. */
 async function actorEntry(match: MatchDoc, uid: string): Promise<string | null> {
   for (const entryId of match.entryIds) {
     if (!entryId) continue;
-    const e = (await db.doc(`entries/${entryId}`).get()).data() as { captainId: string } | undefined;
-    if (e?.captainId === uid) return entryId;
+    const e = (await db.doc(`entries/${entryId}`).get()).data() as { userIds: string[] } | undefined;
+    if (e?.userIds.includes(uid)) return entryId;
   }
   return null;
 }
@@ -46,15 +55,28 @@ export const submitAvailability = onCall<{ matchId: string; dates: number[] }>(a
   if (!match) throw new HttpsError('not-found', 'Match not found.');
   const entryId = await actorEntry(match, uid);
   if (!entryId) throw new HttpsError('permission-denied', 'You are not in this match.');
-  if ((req.data.dates?.length ?? 0) < MIN_DATES) {
-    throw new HttpsError('invalid-argument', `Submit at least ${MIN_DATES} dates.`);
+  if (match.status !== 'scheduling') {
+    throw new HttpsError('failed-precondition', 'This match isn’t being scheduled right now.');
   }
-  await ref.update({
-    'scheduling.availabilityLog': FieldValue.arrayUnion({
-      entryId,
-      dates: req.data.dates.map((ms) => Timestamp.fromMillis(ms)),
-      submittedAt: Timestamp.now(),
-    }),
+  const now = Date.now();
+  const dates = [...new Set((req.data.dates ?? []).filter(Number.isFinite))].sort((a, b) => a - b);
+  if (dates.some((ms) => ms <= now)) {
+    throw new HttpsError('invalid-argument', 'One of those times has already passed. Pick times in the future.');
+  }
+  if (dates.length < MIN_DATES || dates.length > 20) {
+    throw new HttpsError('invalid-argument', `Pick at least ${MIN_DATES} times you can play.`);
+  }
+  // Sending dates again replaces the earlier list, so a time that stopped
+  // working can be taken back.
+  await db.runTransaction(async (tx) => {
+    const cur = (await tx.get(ref)).data() as MatchDoc;
+    const others = (cur.scheduling.availabilityLog ?? []).filter((l) => l.entryId !== entryId);
+    tx.update(ref, {
+      'scheduling.availabilityLog': [
+        ...others,
+        { entryId, dates: dates.map((ms) => Timestamp.fromMillis(ms)), submittedAt: Timestamp.now() },
+      ],
+    });
   });
   return { ok: true, status: match.status };
 });
@@ -86,8 +108,8 @@ export const useExtension = onCall<{ matchId: string }>(async (req) => {
     if (oe) {
       await notify({
         userId: oe.captainId,
-        title: 'Scheduling deadline extended',
-        body: `Your opponent used their one extension — the new deadline is ${new Date(newDeadline).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/Chicago' })}.`,
+        title: 'More time to schedule',
+        body: `Your opponent used their one extension. The new deadline is ${new Date(newDeadline).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'America/Chicago' })}.`,
         link: `/matches/${req.data.matchId}`,
       });
     }
@@ -95,69 +117,100 @@ export const useExtension = onCall<{ matchId: string }>(async (req) => {
   return { ok: true };
 });
 
-export const setAgreedTime = onCall<{
-  matchId: string;
-  agreedTime: number;
-  placeId: string | null;
-  bookedBy: string | null;
-}>(async (req) => {
+const whenText = (ms: number) =>
+  new Date(ms).toLocaleString('en-US', {
+    weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+    timeZone: 'America/Chicago',
+  });
+
+/**
+ * Put a tee time on the match. Used when a player accepts a time and when the
+ * deadline picks one, so both leave the match in the same state: a scorekeeper,
+ * and "committed" recorded once so attendance pairs 1:1 with the outcome.
+ */
+export async function lockMatchTime(
+  matchId: string,
+  at: number,
+  extra: { placeId?: string | null; bookedBy?: string | null } = {},
+) {
+  const ref = db.doc(`matches/${matchId}`);
+  const match = (await ref.get()).data() as MatchDoc;
+  const sides = await Promise.all(
+    match.entryIds.filter(Boolean).map(async (id) => (await db.doc(`entries/${id}`).get()).data() as { captainId: string; userIds: string[] }),
+  );
+  // Default scorekeeper = the player with more rounds played on the app (never
+  // handicap); one-tap claimable by the other. Only set it once.
+  const keeper = match.scorekeeperUid ?? (await mostPlayed(sides.map((e) => e.captainId ?? e.userIds[0])));
+  await ref.update({
+    'scheduling.agreedTime': Timestamp.fromMillis(at),
+    ...(extra.placeId ? { 'scheduling.placeId': extra.placeId } : {}),
+    ...(extra.bookedBy ? { 'scheduling.bookedBy': extra.bookedBy } : {}),
+    status: 'scheduled',
+    scorekeeperUid: keeper,
+  });
+}
+
+export const setAgreedTime = onCall<{ matchId: string; agreedTime: number; placeId?: string | null }>(async (req) => {
   const uid = requireAuth(req.auth);
+  await requireActive(uid);
   const ref = db.doc(`matches/${req.data.matchId}`);
   const match = (await ref.get()).data() as MatchDoc | undefined;
   if (!match) throw new HttpsError('not-found', 'Match not found.');
   const actor = await actorEntry(match, uid);
   if (!actor) throw new HttpsError('permission-denied', 'You are not in this match.');
-  // Default scorekeeper = the player with more rounds played on the app (never
-  // handicap); one-tap claimable by the other. Only set it once.
-  let defaultKeeper = match.scorekeeperUid ?? null;
-  if (!defaultKeeper) {
-    const captains: string[] = [];
-    for (const eid of match.entryIds) {
-      if (!eid) continue;
-      const e = (await db.doc(`entries/${eid}`).get()).data() as { captainId?: string; userIds?: string[] } | undefined;
-      const cap = e?.captainId ?? e?.userIds?.[0];
-      if (cap) captains.push(cap);
-    }
-    defaultKeeper = (await mostPlayed(captains)) ?? req.data.bookedBy ?? uid;
+  if (match.status !== 'scheduling') throw new HttpsError('failed-precondition', 'This match already has a tee time.');
+  const at = req.data.agreedTime;
+  if (!Number.isFinite(at) || at <= Date.now()) {
+    throw new HttpsError('invalid-argument', 'That time has already passed. Pick another one.');
   }
-  await ref.update({
-    'scheduling.agreedTime': Timestamp.fromMillis(req.data.agreedTime),
-    'scheduling.placeId': req.data.placeId,
-    'scheduling.bookedBy': req.data.bookedBy,
-    status: 'scheduled',
-    ...(match.scorekeeperUid ? {} : { scorekeeperUid: defaultKeeper }),
-  });
-  // Locking a time commits BOTH players — the other side gets a text, so a
-  // unilateral lock-in is never a surprise discovered at the course.
-  {
-    const when = new Date(req.data.agreedTime).toLocaleString('en-US', {
-      weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-      timeZone: 'America/Chicago',
+  // Locking a time commits both sides, so it has to be one the other side
+  // offered (or within the hour of one).
+  const other = match.entryIds.find((x) => x && x !== actor);
+  const offered = (match.scheduling.availabilityLog ?? [])
+    .filter((l) => l.entryId === other)
+    .flatMap((l) => l.dates.map((d) => d.toMillis()));
+  if (!offered.some((d) => Math.abs(d - at) <= OVERLAP_MS)) {
+    throw new HttpsError('failed-precondition', 'Your opponent hasn’t said they can play then. Pick a time they offered.');
+  }
+  await lockMatchTime(req.data.matchId, at, { placeId: req.data.placeId, bookedBy: uid });
+  const oe = (await db.doc(`entries/${other}`).get()).data() as { userIds: string[] } | undefined;
+  for (const u of oe?.userIds ?? []) {
+    await notify({
+      userId: u,
+      title: 'Your match has a tee time',
+      body: `Your opponent picked ${whenText(at)}, one of the times you offered. If that changed, say so in the match chat now.`,
+      deadlineCritical: true,
+      link: `/matches/${req.data.matchId}`,
     });
-    const other = match.entryIds.find((x) => x && x !== actor);
-    if (other) {
-      const oe = (await db.doc(`entries/${other}`).get()).data() as { userIds: string[] } | undefined;
-      for (const u of oe?.userIds ?? []) {
-        await notify({
-          userId: u,
-          title: 'Match locked in',
-          body: `Your opponent locked ${when}. If that doesn't work, say so in the match chat now.`,
-          deadlineCritical: true,
-          link: `/matches/${req.data.matchId}`,
-        });
-      }
-    }
   }
-  // Record "committed" once per match so attendance ("played X of Y committed",
-  // §4) is meaningful — it pairs 1:1 with the later played/noShow outcome.
-  if (!(match as MatchDoc & { committedRecorded?: boolean }).committedRecorded) {
-    const now = Date.now();
-    for (const entryId of match.entryIds) {
-      if (!entryId) continue;
-      const e = (await db.doc(`entries/${entryId}`).get()).data() as { userIds: string[] } | undefined;
-      for (const u of e?.userIds ?? []) await writeReputation(u, 'committed', req.data.matchId, now);
-    }
-    await ref.update({ committedRecorded: true });
+  return { ok: true };
+});
+
+/** Where the match is played. Strokes fall by that course's hole ranking, so it's set before scoring starts. */
+export const setMatchCourse = onCall<{ matchId: string; placeId: string }>(async (req) => {
+  const uid = requireAuth(req.auth);
+  await requireActive(uid);
+  const ref = db.doc(`matches/${req.data.matchId}`);
+  const match = (await ref.get()).data() as MatchDoc | undefined;
+  if (!match) throw new HttpsError('not-found', 'Match not found.');
+  const actor = await actorEntry(match, uid);
+  if (!actor) throw new HttpsError('permission-denied', 'You are not in this match.');
+  if (!['scheduling', 'scheduled'].includes(match.status) || (match.result?.holes ?? []).length > 0) {
+    throw new HttpsError('failed-precondition', 'The course is set once scoring starts.');
+  }
+  const course = (await db.doc(`courses/${req.data.placeId}`).get()).data() as { name: string } | undefined;
+  if (!course) throw new HttpsError('not-found', 'Course not found.');
+  if (match.scheduling.placeId === req.data.placeId) return { ok: true };
+  await ref.update({ 'scheduling.placeId': req.data.placeId, teeBooked: null });
+  const other = match.entryIds.find((x) => x && x !== actor);
+  const oe = other ? ((await db.doc(`entries/${other}`).get()).data() as { userIds: string[] } | undefined) : undefined;
+  for (const u of oe?.userIds ?? []) {
+    await notify({
+      userId: u,
+      title: `Course picked: ${course.name}`,
+      body: 'Your opponent set the course for your match. If that doesn’t work, change it or say so in the match chat.',
+      link: `/matches/${req.data.matchId}`,
+    });
   }
   return { ok: true };
 });
@@ -184,7 +237,7 @@ export const markTeeBooked = onCall<{ matchId: string; booked: boolean }>(async 
         await notify({
           userId: oe.captainId,
           title: 'Tee time booked',
-          body: 'Your opponent booked the tee time — you’re set. Details in the match chat.',
+          body: 'Your opponent booked the tee time. You’re set. Details in the match chat.',
           link: `/matches/${req.data.matchId}`,
         });
       }
@@ -193,43 +246,102 @@ export const markTeeBooked = onCall<{ matchId: string; booked: boolean }>(async 
   return { ok: true };
 });
 
+/** A photo the phone already shrank: a JPEG data URL that fits in one document. */
+const PHOTO_RE = /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/;
+const MAX_PHOTO_CHARS = 900_000;
+
 export const submitResult = onCall<{
   matchId: string;
   winnerEntryId: string;
   margin: string;
-  scorecardPhotoUrl?: string;
-}>(async (req) => {  const uid = requireAuth(req.auth);
-  const ref = db.doc(`matches/${req.data.matchId}`);
+  /** Photo of the paper card. Needed when you say you won. */
+  photo?: string | null;
+}>(async (req) => {
+  const uid = requireAuth(req.auth);
+  await requireActive(uid);
+  const { matchId, winnerEntryId, photo } = req.data;
+  const ref = db.doc(`matches/${matchId}`);
   const match = (await ref.get()).data() as MatchDoc | undefined;
   if (!match) throw new HttpsError('not-found', 'Match not found.');
   const entryId = await actorEntry(match, uid);
   if (!entryId) throw new HttpsError('permission-denied', 'You are not in this match.');
   // Only before a result exists: a reported result can't be overwritten (that
-  // would restart the 48h clock or re-open a finished match) — dispute instead.
+  // would restart the clock or re-open a finished match). Dispute instead.
   if (!['scheduling', 'scheduled', 'awaitingResult'].includes(match.status)) {
-    throw new HttpsError('failed-precondition', 'A result is already in — confirm it or dispute it.');
+    throw new HttpsError('failed-precondition', 'A result is already in. Confirm it or dispute it.');
   }
-  if (!isValidMargin(req.data.margin)) throw new HttpsError('invalid-argument', 'Enter a result margin, e.g. "3&2".');
-  if (!loserOf(match.entryIds, req.data.winnerEntryId)) {
+  const teeMs = match.scheduling.agreedTime?.toMillis();
+  if (match.status === 'scheduling' || !teeMs) {
+    throw new HttpsError('failed-precondition', 'Set the tee time first. You can report a result once the match is played.');
+  }
+  if (teeMs > Date.now()) {
+    throw new HttpsError('failed-precondition', 'You can report a result after the tee time.');
+  }
+  if (!loserOf(match.entryIds, winnerEntryId)) {
     throw new HttpsError('invalid-argument', 'Winner must be one of the two competitors.');
   }
-  await ref.update({
-    'result.submittedBy': entryId,
-    'result.submittedAt': Timestamp.now(),
-    'result.winnerEntryId': req.data.winnerEntryId,
-    'result.margin': req.data.margin,
-    'result.scorecardPhotoUrl': req.data.scorecardPhotoUrl ?? null,
-    'result.confirmDeadline': Timestamp.fromMillis(Date.now() + RESULT_CONFIRM_HOURS * 3_600_000),
-    status: 'awaitingConfirmation',
-  });
-  // Notify the other side — 48h to confirm or dispute, else it auto-confirms.
-  const other = match.entryIds.find((e) => e && e !== entryId);
-  if (other) {
-    const oe = (await db.doc(`entries/${other}`).get()).data() as { captainId: string } | undefined;
-    if (oe) await notify({ userId: oe.captainId, title: 'Confirm your result', body: 'Your opponent reported the match. Confirm or dispute within 48h, or it auto-confirms.', deadlineCritical: true, link: `/matches/${req.data.matchId}` });
+  const t = (await db.doc(`tournaments/${match.tournamentId}`).get()).data() as { formatId: string; marketId: string } | undefined;
+  const format = t ? ((await db.doc(`formats/${t.formatId}`).get()).data() as { holes?: number } | undefined) : undefined;
+  const margin = parseMargin(req.data.margin, format?.holes ?? 18);
+  if (!margin) throw new HttpsError('invalid-argument', 'That isn’t a possible match score. Pick one like 3&2 or 1 up.');
+
+  // Nobody lies to lose. When the loser reports it, there is nothing to wait for.
+  const conceding = winnerEntryId !== entryId;
+  if (photo && (!PHOTO_RE.test(photo) || photo.length > MAX_PHOTO_CHARS)) {
+    throw new HttpsError('invalid-argument', 'That photo didn’t work. Try taking it again.');
   }
+  if (!conceding && !photo) {
+    throw new HttpsError('failed-precondition', 'Add a photo of the scorecard to report a win.');
+  }
+  if (photo) {
+    const sides = await Promise.all(match.entryIds.map((id) => db.doc(`entries/${id}`).get()));
+    await db.doc(`scorecardPhotos/${matchId}`).set({
+      photo,
+      by: uid,
+      marketId: t?.marketId ?? '',
+      memberIds: sides.flatMap((s) => (s.data()?.userIds ?? []) as string[]),
+      at: Timestamp.now(),
+    });
+  }
+  // Two phones reporting at once: only the first one counts.
+  await db.runTransaction(async (tx) => {
+    const cur = (await tx.get(ref)).data() as MatchDoc;
+    if (!['scheduled', 'awaitingResult'].includes(cur.status)) {
+      throw new HttpsError('failed-precondition', 'A result is already in. Confirm it or dispute it.');
+    }
+    tx.update(ref, {
+      'result.submittedBy': entryId,
+      'result.submittedAt': Timestamp.now(),
+      'result.winnerEntryId': winnerEntryId,
+      'result.margin': margin,
+      'result.hasPhoto': !!photo,
+      'result.confirmDeadline': Timestamp.fromMillis(Date.now() + RESULT_CONFIRM_HOURS * 3_600_000),
+      status: 'awaitingConfirmation',
+    });
+  });
+  if (conceding) {
+    await finalizeMatch(matchId, entryId);
+    return { ok: true, status: 'complete' };
+  }
+  await askToConfirm(match, entryId, matchId, margin, RESULT_CONFIRM_HOURS);
   return { ok: true, status: 'awaitingConfirmation' };
 });
+
+/** Text the other side what was reported and how long they have to answer. */
+export async function askToConfirm(match: { entryIds: string[] }, submittedBy: string, matchId: string, margin: string, hours: number) {
+  const other = match.entryIds.find((e) => e && e !== submittedBy);
+  if (!other) return;
+  const oe = (await db.doc(`entries/${other}`).get()).data() as { userIds: string[] } | undefined;
+  for (const userId of oe?.userIds ?? []) {
+    await notify({
+      userId,
+      title: 'Confirm your match result',
+      body: `The result reported is ${margin}, with you losing. Confirm or dispute it within ${hours} hours. After that it's final.`,
+      deadlineCritical: true,
+      link: `/matches/${matchId}`,
+    });
+  }
+}
 
 export const confirmResult = onCall<{ matchId: string }>(async (req) => {
   const uid = requireAuth(req.auth);
@@ -242,10 +354,10 @@ export const confirmResult = onCall<{ matchId: string }>(async (req) => {
     throw new HttpsError('failed-precondition', 'There is no result waiting for confirmation.');
   }
   if (match.result?.disputed) {
-    throw new HttpsError('failed-precondition', 'This result is disputed — an organizer will rule on it.');
+    throw new HttpsError('failed-precondition', 'This result is disputed. An organizer will rule on it.');
   }
   if (entryId === match.result?.submittedBy) {
-    throw new HttpsError('failed-precondition', 'The other side confirms — you submitted it.');
+    throw new HttpsError('failed-precondition', 'The other side confirms. You submitted it.');
   }
   await finalizeMatch(req.data.matchId, entryId);
   return { ok: true };
@@ -259,10 +371,10 @@ export const disputeResult = onCall<{ matchId: string; note: string }>(async (re
   const disputerEntry = await actorEntry(match, uid);
   if (!disputerEntry) throw new HttpsError('permission-denied', 'You are not in this match.');
   if (match.status !== 'awaitingConfirmation') {
-    throw new HttpsError('failed-precondition', 'There is no reported result to dispute yet — talk it through in the match chat.');
+    throw new HttpsError('failed-precondition', 'There is no reported result to dispute yet. Talk it through in the match chat.');
   }
   if (disputerEntry === match.result?.submittedBy) {
-    throw new HttpsError('failed-precondition', 'You reported this result — your opponent confirms or disputes it.');
+    throw new HttpsError('failed-precondition', 'You reported this result. Your opponent confirms or disputes it.');
   }
   const t = (await db.doc(`tournaments/${match.tournamentId}`).get()).data() as { marketId: string; name: string } | undefined;
   await ref.update({ 'result.disputed': true });
@@ -336,17 +448,21 @@ export const disputeResult = onCall<{ matchId: string; note: string }>(async (re
  */
 export async function finalizeMatch(matchId: string, confirmedBy: string | null) {
   const ref = db.doc(`matches/${matchId}`);
-  const match = (await ref.get()).data() as MatchDoc | undefined;
-  if (!match || match.status === 'complete') return;
-  const winner = match.result?.winnerEntryId as string | undefined;
-  if (!winner) return;
-  const loser = loserOf(match.entryIds, winner);
-
-  await ref.update({
-    status: 'complete',
-    'result.confirmedBy': confirmedBy,
-    'result.confirmedAt': Timestamp.now(),
+  // Claim it: a confirm tap and the auto-confirm job can land together, and
+  // only one of them may record the result.
+  const match = await db.runTransaction(async (tx) => {
+    const cur = (await tx.get(ref)).data() as MatchDoc | undefined;
+    if (!cur || cur.status === 'complete' || !cur.result?.winnerEntryId) return null;
+    tx.update(ref, {
+      status: 'complete',
+      'result.confirmedBy': confirmedBy,
+      'result.confirmedAt': Timestamp.now(),
+    });
+    return cur;
   });
+  if (!match) return;
+  const winner = match.result.winnerEntryId as string;
+  const loser = loserOf(match.entryIds, winner);
   if (loser) await db.doc(`entries/${loser}`).update({ status: 'eliminated' });
 
   // Reputation: everyone who showed up played. And both sides are TOLD the
@@ -357,12 +473,14 @@ export async function finalizeMatch(matchId: string, confirmedBy: string | null)
     if (!entryId) continue;
     const e = (await db.doc(`entries/${entryId}`).get()).data() as { userIds: string[] } | undefined;
     for (const u of e?.userIds ?? []) {
+      // Counted together once it's over, so a match still to come never reads as a miss.
+      await writeReputation(u, 'committed', matchId, now);
       await writeReputation(u, 'played', matchId, now);
       const won = entryId === winner;
       await notify({
         userId: u,
-        title: won ? 'Result final — you win' : 'Result final',
-        body: `${match.result?.margin ? `${match.result.margin}. ` : ''}${auto ? 'Confirmed automatically after 48h of silence. ' : ''}${won ? 'On to the next round if there is one.' : 'Tough one — your record and the bracket are updated.'}`,
+        title: won ? 'Result final: you win' : 'Result final',
+        body: `${match.result?.margin ? `${match.result.margin}. ` : ''}${auto && !match.result?.resolvedByOrganizer ? 'Nobody disputed it in time, so it stands. ' : ''}${won ? 'On to the next round if there is one.' : 'Tough one. Your record and the bracket are updated.'}`,
         link: `/matches/${matchId}`,
       });
     }
@@ -407,11 +525,13 @@ export async function forfeitMatch(
     await db.doc(`entries/${forfeitedEntryId}`).update({ status: 'forfeited' });
     const fe = (await db.doc(`entries/${forfeitedEntryId}`).get()).data() as { userIds: string[] } | undefined;
     for (const u of fe?.userIds ?? []) {
+      // Walking away from a set tee time counts as a round missed.
+      if (match.status === 'scheduled') await writeReputation(u, 'committed', matchId, now);
       await writeReputation(u, 'forfeitNonResponse', matchId, now);
       await notify({
         userId: u,
         title: 'Match forfeited',
-        body: `${reason} You're out of this event, and the forfeit is on your record for a year — reply to deadlines to keep it clean.`,
+        body: `${reason} You're out of this event, and the forfeit is on your record for a year. Reply to deadlines to keep it clean.`,
         deadlineCritical: true,
         link: `/matches/${matchId}`,
       });
@@ -426,7 +546,7 @@ export async function forfeitMatch(
       await notify({
         userId: u,
         title: isFinal ? 'You win by forfeit' : 'You advance',
-        body: `Your opponent forfeited (${reason.toLowerCase()}). ${isFinal ? 'The result is yours — any winnings follow automatically.' : 'Watch for your next-round pairing.'}`,
+        body: `Your opponent forfeited (${reason.toLowerCase()}). ${isFinal ? 'The result is yours. Any winnings follow automatically.' : 'Watch for your next-round pairing.'}`,
         deadlineCritical: true,
         link: `/matches/${matchId}`,
       });
@@ -462,11 +582,21 @@ export const submitRoundScore = onCall<{
   const cardSnap = await ref.get();
   if (!cardSnap.exists) throw new HttpsError('not-found', 'No scorecard for that round.');
   // Only an open card: re-submitting a posted, disputed, final or DNF card would
-  // restart the 48h clock and sidestep a dispute entirely.
+  // restart the clock and sidestep a dispute entirely.
   if ((cardSnap.data() as { status: string }).status !== 'awaitingResult') {
-    throw new HttpsError('failed-precondition', 'This card is already posted — confirm or dispute it instead.');
+    throw new HttpsError('failed-precondition', 'This card is already posted. Confirm or dispute it instead.');
   }
-  if (!Number.isInteger(gross) || gross <= 0) throw new HttpsError('invalid-argument', 'Enter a valid gross score.');
+  if (await isSkinsEvent(tournamentId)) {
+    throw new HttpsError('failed-precondition', 'Skins are won hole by hole, so scores go in on the live card.');
+  }
+  const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as { startsAt?: Timestamp; formatId: string };
+  if (t.startsAt && t.startsAt.toMillis() > Date.now()) {
+    throw new HttpsError('failed-precondition', 'You can post a score after the tee time.');
+  }
+  const holes = ((await db.doc(`formats/${t.formatId}`).get()).data() as { holes?: number } | undefined)?.holes ?? 18;
+  if (!Number.isInteger(gross) || !plausibleScore(gross, holes)) {
+    throw new HttpsError('invalid-argument', `That doesn't look like a score for ${holes} holes. Enter your total strokes.`);
+  }
   // Net = gross − the playing handicap FROZEN at draw time. Null handicap
   // (gross format, or a course without tee data) means this card is gross-only.
   const frozenCh = (cardSnap.data() as { courseHandicap: number | null }).courseHandicap;
@@ -498,13 +628,13 @@ async function canAttestCard(
     .limit(1)
     .get();
   if (mine.empty) return 'Only players in this event can confirm or dispute a card.';
-  if (sc.submittedBy && sc.submittedBy === uid) return 'You posted this card — someone else in the group confirms it.';
+  if (sc.submittedBy && sc.submittedBy === uid) return 'You posted this card. Someone else in the group confirms it.';
   if (mine.docs[0].id === sc.entryId) {
     const own = (await db.doc(`entries/${sc.entryId}`).get()).data() as { userIds?: string[] } | undefined;
     // An auto-posted card (the DNF sweep) has no marker behind it — the
     // player can't vouch for their own; someone else in the field does.
     if (!sc.submittedBy || sc.submittedBy === 'auto' || (own?.userIds ?? []).includes(sc.submittedBy)) {
-      return 'You posted your own card — a playing partner confirms it.';
+      return 'You posted your own card. A playing partner confirms it.';
     }
   }
   return null;

@@ -4,29 +4,31 @@
  *
  *   - close registration at registrationCloses (capture or void)
  *   - forfeit / walkover at the scheduling deadline
- *   - auto-confirm results and scorecards after 48h of silence
+ *   - auto-confirm results and scorecards when nobody disputes them in time
  *   - void + refund + reschedule on dangerous weather
  *
  * Weather is the #1 expected support request; it is automated before launch.
  */
 import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, FieldValue, getPrivate, Timestamp } from './shared';
-import { resolveAtDeadline, type AvailabilityEntry } from './engine/scheduling';
-import { runClose } from './tournaments';
-import { finalizeMatch, forfeitMatch } from './matches';
+import { RESULT_CONFIRM_HOURS, resolveAtDeadline, type AvailabilityEntry } from './engine/scheduling';
+import { isSkinsEvent, runClose } from './tournaments';
+import { finalizeMatch, forfeitMatch, lockMatchTime } from './matches';
 import { maybeCompleteTournament } from './completion';
 import { boardSweep } from './boardlife';
 import { drawSweep } from './draw';
 import { tourSweep } from './tour';
+import { attendanceSweep } from './attendance';
+import { dollars } from './engine/money';
 import { notify } from './lib/notify';
-import { accountPayoutsEnabled, payout as stripePayout, stripeEnabled, voidIntent } from './lib/stripe';
+import { accountPayoutsEnabled, isInsufficientFunds, payout as stripePayout, stripeEnabled, voidIntent } from './lib/stripe';
 
 export const tick = onSchedule('every 60 minutes', async () => {
   const now = Date.now();
+  await attendanceSweep(now); // before closing, so freed spots can still be filled
   await closeDueTournaments(now);
   await remindBeforeDeadlines(now);
   await enforceSchedulingDeadlines(now);
-  await autoConfirmResults(now);
   await autoConfirmScorecards(now);
   await dnfSweep(now);
   await weatherSweep(now);
@@ -38,6 +40,11 @@ export const tick = onSchedule('every 60 minutes', async () => {
   await retryStuckCompletions(now);
   await unplayedMatchSweep(now);
   await abandonedSeatSweep(now);
+});
+
+/** A live-scored match confirms two hours after it's posted, so this can't wait for the hourly job. */
+export const confirmTick = onSchedule('every 10 minutes', async () => {
+  await autoConfirmResults(Date.now());
 });
 
 /**
@@ -73,7 +80,7 @@ export async function abandonedSeatSweep(now: number) {
     await notify({
       userId: e.captainId,
       title: 'Your spot was released',
-      body: `You didn't finish adding a card for ${t.name}, so the seat went back to the field. Nothing was charged — you can rejoin if there's room.`,
+      body: `You didn't finish adding a card for ${t.name}, so the seat went back to the field. Nothing was charged. You can rejoin if there's room.`,
       link: `/tournaments/${e.tournamentId}`,
     });
   }
@@ -120,7 +127,7 @@ export async function unplayedMatchSweep(now: number) {
         await notify({
           userId: u,
           title: 'Did your match happen?',
-          body: 'The tee time has passed with no result. Finish the live card or report the result so it settles. If it didn’t happen, say so in the match chat — after 3 days an organizer steps in.',
+          body: 'The tee time has passed with no result. Finish the live card or report the result so it settles. If it didn’t happen, say so in the match chat. After 3 days an organizer steps in.',
           deadlineCritical: true,
           link: `/matches/${d.id}`,
         });
@@ -145,7 +152,7 @@ export async function unplayedMatchSweep(now: number) {
         await notify({
           userId: u,
           title: 'Your match went to an organizer',
-          body: 'No result was reported, so an organizer will rule on it — tell them what happened in the match chat.',
+          body: 'No result was reported, so an organizer will rule on it. Tell them what happened in the match chat.',
           deadlineCritical: true,
           link: `/matches/${d.id}`,
         });
@@ -155,8 +162,8 @@ export async function unplayedMatchSweep(now: number) {
 }
 
 /**
- * Money owed but not yet deliverable — a winner who hadn't finished Connect
- * onboarding at completion time — is retried here every hour until it lands.
+ * Money owed but not yet deliverable (a winner who hadn't finished Connect
+ * onboarding, or card payments that hadn't cleared) is retried here every hour until it lands.
  * This is the guarantee behind "winners are paid automatically": finishing
  * onboarding is the ONLY step, and nobody has to ask anyone for their money.
  */
@@ -168,7 +175,7 @@ async function settlePendingPayouts() {
     .limit(50)
     .get();
   for (const d of rows.docs) {
-    const row = d.data() as { toUserId: string | null; amountCents: number; tournamentId: string | null };
+    const row = d.data() as { toUserId: string | null; amountCents: number; tournamentId: string | null; settleAttempt?: number };
     if (!row.toUserId) continue;
     const priv = await getPrivate(row.toUserId);
     if (!priv.stripeConnectId) continue; // still not onboarded — keep waiting
@@ -179,19 +186,24 @@ async function settlePendingPayouts() {
         destinationConnectId: priv.stripeConnectId,
         tournamentId: row.tournamentId ?? '',
         toUserId: row.toUserId,
-        idempotencyKey: `settle-${d.id}`, // one transfer per ledger row, ever
+        // The row id is the key completion used, so a transfer that went
+        // through but timed out is found again instead of sent twice. Stripe
+        // replays a refused request for a day under the same key, so only a
+        // refusal for uncleared funds, where nothing moved, gets a new one.
+        idempotencyKey: row.settleAttempt ? `${d.id}-${row.settleAttempt}` : d.id,
       });
       // Settlement update, not a mutation of history: the row records the same
       // debt — stripeRef flips from the pending marker to the real transfer.
       await d.ref.update({ stripeRef: tr.id, settledAt: Timestamp.now() });
       await notify({
         userId: row.toUserId,
-        title: `$${(row.amountCents / 100).toFixed(2)} on the way`,
-        body: 'Payout setup complete — your prize money just went out to your bank.',
+        title: `${dollars(row.amountCents)} on the way`,
+        body: 'Your prize was just sent to your Stripe account, which pays your bank.',
         deadlineCritical: true,
-        link: '/me',
+        link: '/winnings',
       });
     } catch (e) {
+      if (isInsufficientFunds(e)) await d.ref.update({ settleAttempt: (row.settleAttempt ?? 0) + 1 });
       console.error(`settle failed for ledger ${d.id}: ${(e as Error).message}`);
     }
   }
@@ -274,7 +286,7 @@ async function remindBeforeDeadlines(now: number) {
         await notify({
           userId: u,
           title: 'Match deadline tomorrow',
-          body: 'Post at least 3 dates you can play before the deadline — no response counts as a forfeit.',
+          body: 'Post at least 3 dates you can play before the deadline. No response counts as a forfeit.',
           deadlineCritical: true,
           link: `/matches/${d.id}`,
         });
@@ -285,7 +297,7 @@ async function remindBeforeDeadlines(now: number) {
   }
 }
 
-async function enforceSchedulingDeadlines(now: number) {
+export async function enforceSchedulingDeadlines(now: number) {
   const due = await db.collection('matches').where('status', '==', 'scheduling').where('scheduling.deadline', '<=', Timestamp.fromMillis(now)).get();
   for (const d of due.docs) {
     const m = d.data() as any;
@@ -298,7 +310,7 @@ async function enforceSchedulingDeadlines(now: number) {
     // Higher seed = better = lower seed number.
     const seeds = await Promise.all(entryIds.map(async (id) => ({ id, seed: ((await db.doc(`entries/${id}`).get()).data() as any)?.seed ?? 999 })));
     const higher = seeds.sort((a, b) => a.seed - b.seed)[0].id;
-    const outcome = resolveAtDeadline(entryIds, log, higher);
+    const outcome = resolveAtDeadline(entryIds, log, higher, now);
 
     if (outcome.kind === 'forfeit') {
       await forfeitMatch(d.id, outcome.forfeitedEntryId, outcome.advancingEntryId, outcome.reason);
@@ -306,7 +318,7 @@ async function enforceSchedulingDeadlines(now: number) {
       const loser = entryIds.find((e) => e !== outcome.advancingEntryId) ?? null;
       await forfeitMatch(d.id, loser, outcome.advancingEntryId, outcome.reason);
     } else if (outcome.kind === 'scheduleReady') {
-      await d.ref.update({ 'scheduling.agreedTime': Timestamp.fromMillis(outcome.at), status: 'scheduled' });
+      await lockMatchTime(d.id, outcome.at);
       // Silence picked the time (§P1) — both sides must hear WHICH time.
       const when = new Date(outcome.at).toLocaleString('en-US', {
         weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
@@ -315,7 +327,7 @@ async function enforceSchedulingDeadlines(now: number) {
       for (const id of entryIds) {
         const e = (await db.doc(`entries/${id}`).get()).data() as any;
         for (const u of e?.userIds ?? []) {
-          await notify({ userId: u, title: 'Match auto-scheduled', body: `The deadline passed with overlapping dates, so your match locked in at ${when}. Work out details in the match chat.`, deadlineCritical: true, link: `/matches/${d.id}` });
+          await notify({ userId: u, title: 'Your match has a tee time', body: `You both said you could play ${when}, so that's your tee time. Pick the course on the match page.`, deadlineCritical: true, link: `/matches/${d.id}` });
         }
       }
     } else if (outcome.kind === 'noOverlap' && !m.noOverlapNoticeSent) {
@@ -325,14 +337,14 @@ async function enforceSchedulingDeadlines(now: number) {
       for (const id of entryIds) {
         const e = (await db.doc(`entries/${id}`).get()).data() as any;
         for (const u of e?.userIds ?? []) {
-          await notify({ userId: u, title: 'No overlapping dates', body: 'You both posted availability but nothing lines up. Use your extension or agree on a date in the match chat — an organizer steps in if it stays stuck.', deadlineCritical: true, link: `/matches/${d.id}` });
+          await notify({ userId: u, title: 'No time works for both of you yet', body: 'Look at the times your opponent offered and accept one, or add more of your own. An organizer steps in if it stays stuck.', deadlineCritical: true, link: `/matches/${d.id}` });
         }
       }
     }
   }
 }
 
-async function autoConfirmResults(now: number) {
+export async function autoConfirmResults(now: number) {
   const due = await db.collection('matches').where('status', '==', 'awaitingConfirmation').where('result.confirmDeadline', '<=', Timestamp.fromMillis(now)).get();
   for (const d of due.docs) {
     const m = d.data() as any;
@@ -352,7 +364,7 @@ async function autoConfirmScorecards(now: number) {
       await notify({
         userId: sc.userId,
         title: 'Score is official',
-        body: `Your round of ${sc.gross} auto-confirmed after 48h with no objection.`,
+        body: `Your round of ${sc.gross} is final. Nobody disputed it.`,
         link: `/tournaments/${sc.tournamentId}/leaderboard`,
       });
     }
@@ -375,22 +387,25 @@ export async function dnfSweep(now: number) {
   const touched = new Set<string>();
   for (const d of due.docs) {
     const sc = d.data() as { tournamentId: string; userId: string; round: number; holes?: number[] | null; courseHandicap?: number | null };
-    // A live card with holes on it was PLAYED — the scorekeeper just never
-    // tapped Finish. Post it for confirmation instead of throwing it away.
-    const played = (Array.isArray(sc.holes) ? sc.holes : []).filter((x) => x > 0);
-    if (played.length > 0) {
-      const gross = played.reduce((a, b) => a + b, 0);
+    // A full live card was PLAYED; the scorekeeper just never tapped Finish.
+    // Post it for confirmation instead of throwing it away. A card with holes
+    // missing has no total to compare, so it closes with no score. In skins the
+    // holes that were entered still count.
+    const holes = Array.isArray(sc.holes) ? sc.holes : [];
+    const isSkins = await isSkinsEvent(sc.tournamentId);
+    if (holes.length > 0 && (isSkins ? holes.some((x) => x > 0) : holes.every((x) => x > 0))) {
+      const gross = holes.reduce((a, b) => a + b, 0);
       await d.ref.update({
         gross,
         net: sc.courseHandicap != null ? gross - sc.courseHandicap : null,
         submittedBy: 'auto', // not a player: the card's own player may attest it
-        confirmDeadline: Timestamp.fromMillis(now + 48 * 3_600_000),
+        confirmDeadline: Timestamp.fromMillis(now + RESULT_CONFIRM_HOURS * 3_600_000),
         status: 'awaitingConfirmation',
       });
       await notify({
         userId: sc.userId,
-        title: `Round ${sc.round}: your live card was posted`,
-        body: `Nobody tapped Finish, so the holes entered (${played.length}, gross ${gross}) were posted for you. Confirm or dispute within 48h, or it auto-confirms.`,
+        title: 'Your scorecard was posted',
+        body: `Nobody tapped Finish, so your ${isSkins ? 'holes were' : `${gross} was`} posted for you. Confirm or dispute within ${RESULT_CONFIRM_HOURS} hours. After that it's final.`,
         deadlineCritical: true,
         link: `/tournaments/${sc.tournamentId}/scorecard`,
       });
@@ -400,8 +415,8 @@ export async function dnfSweep(now: number) {
     touched.add(sc.tournamentId);
     await notify({
       userId: sc.userId,
-      title: `Round ${sc.round}: recorded as DNF`,
-      body: 'The deadline passed with no score, so this round closed as a DNF. The event moves on without it — jump back in next round.',
+      title: 'No score recorded',
+      body: `The deadline passed without a full score for round ${sc.round}, so it doesn't count.`,
       link: `/tournaments/${sc.tournamentId}/leaderboard`,
     });
   }
@@ -446,7 +461,7 @@ async function weatherSweep(now: number) {
         for (const id of entryIds) {
           const e = (await db.doc(`entries/${id}`).get()).data() as any;
           for (const u of e?.userIds ?? []) {
-            await notify({ userId: u, title: 'Match voided — weather', body: 'Dangerous weather at your course. The tee time is voided and the match is back to scheduling — post fresh dates. If you booked it, check the course’s rain policy.', deadlineCritical: true, link: `/matches/${d.id}` });
+            await notify({ userId: u, title: 'Match voided: weather', body: 'Dangerous weather at your course. The tee time is voided and the match is back to scheduling. Post fresh dates. If you booked it, check the course’s rain policy.', deadlineCritical: true, link: `/matches/${d.id}` });
           }
         }
       }

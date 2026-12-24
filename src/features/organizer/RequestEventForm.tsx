@@ -7,10 +7,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Field, SectionHeader } from '@/components/ui';
-import { dollarsToCents } from '@/lib/money';
+import { StakePicker } from '@/features/tournaments/GameChoices';
 import { requestEvent } from '@/lib/callable';
 import { useFormats } from '@/features/tournaments/useTournaments';
-import { PlacesAutocomplete, type CoursePick } from '@/features/courses/PlacesAutocomplete';
+import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 
 export function RequestEventForm() {
   const nav = useNavigate();
@@ -18,7 +18,7 @@ export function RequestEventForm() {
   const formatList = Object.values(formats);
 
   const [formatId, setFormatId] = useState('');
-  const [entry, setEntry] = useState('0');
+  const [entry, setEntry] = useState<number>(2000);
   const [field, setField] = useState(16);
   const [courses, setCourses] = useState<CoursePick[]>([]);
   const [dates, setDates] = useState<string[]>([]);
@@ -28,15 +28,7 @@ export function RequestEventForm() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  let entryCents = 0;
-  let feeError = false;
-  try {
-    entryCents = dollarsToCents(entry);
-  } catch {
-    feeError = true;
-  }
-
-  const valid = !!formatId && !feeError && field >= 2;
+  const valid = !!formatId && field >= 2;
 
   async function submit() {
     if (!valid) return;
@@ -45,7 +37,7 @@ export function RequestEventForm() {
     try {
       await requestEvent({
         formatId,
-        proposedEntryCents: entryCents,
+        proposedEntryCents: entry, // per player
         proposedField: field,
         preferredCourses: courses.map((c) => c.placeId),
         preferredDates: dates.map((d) => new Date(d).getTime()),
@@ -62,7 +54,7 @@ export function RequestEventForm() {
   if (done) {
     return (
       <div className="mx-auto max-w-sheet px-4 py-10 text-center">
-        <p className="font-display uppercase tracking-wide text-pine">Request submitted</p>
+        <p className="font-display text-pine">Request submitted</p>
         <p className="mt-1 text-sm text-ink-soft">
           An organizer will review it. You'll be notified when it's approved.
         </p>
@@ -88,10 +80,8 @@ export function RequestEventForm() {
           </select>
         </Field>
 
+        <StakePicker value={entry} onPick={setEntry} forOthers />
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Proposed entry ($)" hint="0 for free.">
-            <input className="field-input tnum" value={entry} onChange={(e) => setEntry(e.target.value)} />
-          </Field>
           <Field label="Field size">
             <input
               type="number"
@@ -103,7 +93,7 @@ export function RequestEventForm() {
         </div>
 
         <Field label="Preferred courses">
-          <PlacesAutocomplete
+          <CourseSearch
             onSelect={(c) => c && setCourses((cs) => (cs.find((x) => x.placeId === c.placeId) ? cs : [...cs, c]))}
           />
           {courses.length > 0 && (
@@ -162,7 +152,7 @@ export function RequestEventForm() {
           <textarea className="field-input min-h-20" value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
 
-        {error && <p className="text-sm text-tournament">{error}</p>}
+        {error && <p className="text-sm text-error">{error}</p>}
 
         <Button variant="primary" className="w-full" disabled={!valid || busy} onClick={submit}>
           {busy ? 'Sending…' : 'Send request'}

@@ -13,7 +13,8 @@ import { enterDraw, leaveDraw } from '@/lib/callable';
 import { PushNudge } from '@/features/notifications/PushNudge';
 import { areaLabel } from '@/lib/areas';
 import type { PlayRequest } from '@/types/models';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { rememberPage } from '@/lib/returnTo';
 
 // All seven days — the server and matcher were always day-agnostic; showing
 // only the weekend excluded the biggest free-time cohort in golf (weekday
@@ -30,6 +31,7 @@ const DAYS: { key: string; label: string }[] = [
 
 export function DrawCard() {
   const { fbUser, profile } = useAuth();
+  const nav = useNavigate();
   const marketId = profile?.marketId ?? 'kc';
   const [open, setOpen] = useState<(PlayRequest & { id: string })[]>([]);
   const [day, setDay] = useState('saturday');
@@ -38,6 +40,7 @@ export function DrawCard() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!fbUser) return; // the entrant list is members-only
     const q = query(
       collection(db, 'playRequests'),
       where('marketId', '==', marketId),
@@ -48,17 +51,24 @@ export function DrawCard() {
       (snap) => setOpen(snap.docs.map((d) => ({ id: d.id, ...(d.data() as PlayRequest) }))),
       () => setOpen([]),
     );
-  }, [marketId]);
+  }, [marketId, fbUser]);
 
   const mine = open.find((r) => r.userId === fbUser?.uid && r.day === day);
   // Count only entrants matchable WITH HIM (±8 index) — "5 in for Sat" would
   // over-promise when all five are scratch players he can never group with.
   const myIndex = profile?.handicap.index ?? 0;
   const countForDay = open.filter(
-    (r) => r.day === day && Math.abs(r.index - myIndex) <= 8,
+    (r) => r.day === day && r.userId !== fbUser?.uid && Math.abs(r.index - myIndex) <= 8,
   ).length;
 
+  const dayName = day[0].toUpperCase() + day.slice(1);
+
   async function toggle() {
+    if (!fbUser) {
+      rememberPage();
+      nav('/join');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -73,35 +83,30 @@ export function DrawCard() {
 
   return (
     <Card className="mb-4 border-tournament/30 p-4">
-      <div className="flex items-baseline justify-between">
-        <p className="font-display uppercase tracking-wide text-ink">
-          Enter the draw
-        </p>
-        <span className="text-xs text-ink-faint">
-          <Num>{countForDay}</Num> near your level in for {day.slice(0, 3)}
-        </span>
-      </div>
+      <p className="font-display text-lg font-semibold text-ink">Need a group?</p>
       <p className="mt-1 text-sm text-ink-soft">
-        One tap. We group you with players near your level and name who books.
+        Pick a day you can play. We'll find 1 to 3 other players near your handicap who are free that day, put you in a group chat and choose who books the tee time.
       </p>
+      {fbUser && (
       <p className="mt-1 text-xs text-ink-faint">
         {(profile?.areas?.length ?? 0) > 0 ? (
-          <>Matching in: {profile!.areas!.map((a) => areaLabel(marketId, a)).join(', ')} · </>
+          <>Matching in: {profile!.areas!.map((a) => areaLabel(marketId, a)).join(', ')}. </>
         ) : (
-          <>Matching anywhere in the metro · </>
+          <>Matching anywhere in the metro. </>
         )}
-        <Link to="/profile" className="text-tournament underline underline-offset-2">
-          set your areas
+        <Link to="/me" className="text-tournament underline underline-offset-2">
+          Set your areas
         </Link>
       </p>
+      )}
 
-      <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="mt-3 flex flex-wrap gap-2">
         {DAYS.map((d) => (
           <button
             key={d.key}
             type="button"
             onClick={() => setDay(d.key)}
-            className={`shrink-0 rounded-full border px-3 py-1.5 text-xs font-display uppercase tracking-wide transition-colors ${
+            className={`shrink-0 rounded-md border px-3 py-1.5 text-sm font-display transition-colors ${
               day === d.key
                 ? 'border-tournament bg-tournament text-paper'
                 : 'border-rule-strong text-ink-soft'
@@ -111,6 +116,12 @@ export function DrawCard() {
           </button>
         ))}
       </div>
+      {fbUser && countForDay > 0 && (
+        <p className="mt-2 text-sm text-ink-soft">
+          <Num className="font-medium text-ink">{countForDay}</Num> near your handicap{' '}
+          {countForDay === 1 ? 'wants' : 'want'} to play {dayName}.
+        </p>
+      )}
       <label className="mt-2 flex items-center gap-1.5 text-xs text-ink-soft">
         <input
           type="checkbox"
@@ -119,7 +130,7 @@ export function DrawCard() {
           disabled={!!mine}
           className="h-4 w-4 accent-tournament"
         />
-        I can book the tee time
+        I'm willing to book the tee time
       </label>
 
       <Button
@@ -131,19 +142,20 @@ export function DrawCard() {
         {busy
           ? '…'
           : mine
-            ? `You're in ${day.slice(0, 3)}'s draw — tap to withdraw`
-            : `Put me in ${day.slice(0, 3)}'s draw`}
+            ? `Stop looking for ${dayName}`
+            : `Find me a ${dayName} group`}
       </Button>
       {mine && (
         <p className="mt-2 text-xs text-ink-faint">
-          The draw runs every hour as players enter. We'll notify you the moment
-          you're grouped; an entry that finds no group expires after 7 days.
+          You're on the list for {dayName}. We check for a match every hour and
+          tell you as soon as you have a group. If nobody fits within 7 days, you
+          come off the list.
         </p>
       )}
       {mine && (
-        <PushNudge context="Turn on notifications so you know the moment you're drawn." />
+        <PushNudge context="Turn on notifications so you know when you have a group." />
       )}
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </Card>
   );
 }

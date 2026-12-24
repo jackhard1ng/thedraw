@@ -20,7 +20,7 @@ import {
   useUsers,
   type EntryWithId,
 } from '@/features/tournaments/useTournaments';
-import type { User } from '@/types/models';
+import type { MatchStatus, User } from '@/types/models';
 import { FollowButton } from './FollowButton';
 
 function PlayerBlock({
@@ -36,7 +36,7 @@ function PlayerBlock({
   const info = entryDisplay(entry, users);
   return (
     <div className={`flex-1 ${won ? 'text-tournament' : 'text-ink'}`}>
-      <p className="font-display uppercase tracking-wide text-lg">{info.name}</p>
+      <p className="font-display text-lg">{info.name}</p>
       <p className="mt-1 text-sm text-ink-faint">
         Index <Num>{formatIndex(info.index)}</Num>
         {entry.flight ? ` · Flight ${entry.flight}` : ''}
@@ -51,6 +51,15 @@ function PlayerBlock({
     </div>
   );
 }
+
+const STATUS_LINE: Partial<Record<MatchStatus, string>> = {
+  pendingOpponent: 'Waiting for the other match to finish',
+  awaitingResult: 'Waiting for the result',
+  awaitingConfirmation: 'Result entered, waiting to be confirmed',
+  forfeited: 'Decided by forfeit',
+  voidedWeather: 'Called off for weather',
+  voided: 'Called off',
+};
 
 export function PublicMatchPage() {
   const { id } = useParams();
@@ -74,11 +83,12 @@ export function PublicMatchPage() {
   const size = bracketSize(entryList?.length ?? 2);
   const remaining = entriesRemainingAt(match.round, size);
   const winner = match.result.winnerEntryId;
+  const winnerEntry = twoEntries.find((e) => e.id === winner); // undefined until the entries load
 
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
       <div className="text-center">
-        <p className="font-display uppercase tracking-widest text-xs text-ink-faint">
+        <p className="font-display text-sm text-ink-faint">
           The Draw{tournament ? ` · ${tournament.name}` : ''}
         </p>
         <h1 className="mt-1 text-2xl text-tournament">{roundLabel(remaining)}</h1>
@@ -95,8 +105,8 @@ export function PublicMatchPage() {
 
         {match.status === 'complete' ? (
           <p className="text-center text-ink">
-            <span className="font-display uppercase tracking-wide text-tournament">
-              {winner ? entryDisplay(twoEntries.find((e) => e.id === winner)!, users).name : ''}
+            <span className="font-display text-tournament">
+              {winnerEntry ? entryDisplay(winnerEntry, users).name : ''}
             </span>{' '}
             won <Num>{match.result.margin}</Num>
           </p>
@@ -109,7 +119,7 @@ export function PublicMatchPage() {
             Scheduling · deadline {relativeDays(match.scheduling.deadline)}
           </p>
         ) : (
-          <p className="text-center text-sm text-ink-faint">{match.status}</p>
+          <p className="text-center text-sm text-ink-soft">{STATUS_LINE[match.status] ?? ''}</p>
         )}
       </Card>
     </div>

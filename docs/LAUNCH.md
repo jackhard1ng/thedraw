@@ -20,7 +20,6 @@ The whole plan is four moves:
 | --- | --- | --- |
 | Firebase project (Blaze plan) | Hosting, Firestore, Auth, Cloud Functions | console.firebase.google.com |
 | Stripe account (live mode) | Entry authorizations + payouts to winners | dashboard.stripe.com |
-| Google Cloud Places API key | Course lookup by `place_id` | console.cloud.google.com |
 | Twilio account (optional at launch) | Critical-deadline SMS | twilio.com |
 | A domain | The URL on the flyer | any registrar |
 
@@ -48,8 +47,8 @@ That writes `.firebaserc`. Commit it if you like — it only names the project.
 ### 1b. Set the web (client) env
 
 Copy `.env.example` to `.env.production` and fill every `VITE_*` value from the
-Firebase console (Project settings → Your apps → SDK config) plus your Places
-and Stripe **publishable** keys:
+Firebase console (Project settings → Your apps → SDK config) plus your
+Stripe **publishable** key:
 
 ```
 VITE_FIREBASE_API_KEY=...
@@ -58,7 +57,6 @@ VITE_FIREBASE_PROJECT_ID=...
 VITE_FIREBASE_STORAGE_BUCKET=...
 VITE_FIREBASE_MESSAGING_SENDER_ID=...
 VITE_FIREBASE_APP_ID=...
-VITE_GOOGLE_PLACES_KEY=...
 VITE_FIREBASE_VAPID_KEY=...            # Cloud Messaging → Web Push certificates
 VITE_USE_EMULATORS=false
 VITE_DEFAULT_MARKET_ID=kc

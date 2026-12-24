@@ -43,7 +43,7 @@ function LegalLayout({ title, children }: { title: string; children: React.React
 }
 
 function H({ children }: { children: React.ReactNode }) {
-  return <h2 className="font-display uppercase tracking-wide text-xs text-ink">{children}</h2>;
+  return <h2 className="font-display text-sm text-ink">{children}</h2>;
 }
 
 /** Footer row of legal + support links. Drop into landing, profile, shells. */
@@ -75,7 +75,7 @@ export function TermsPage() {
     <LegalLayout title="Terms of Service">
       <p>
         The Draw is a matchmaking platform for competitive golf in the Kansas City
-        area — heads-up matches, scrambles, small events and leagues. Players book
+        area: one-on-one matches, scrambles, small events and leagues. Players book
         their own public tee times; The Draw never reserves tee times or holds
         course inventory. By creating an account you agree to these terms. If you
         don’t, don’t use it.
@@ -85,7 +85,7 @@ export function TermsPage() {
         <H>Who can use it</H>
         <p>
           You must be 18 or older, use your real name, and give accurate
-          information — including an honest handicap. Accounts that misrepresent
+          information, including an honest handicap. Accounts that misrepresent
           identity or skill may be adjusted, restricted, or removed.
         </p>
       </div>
@@ -106,18 +106,17 @@ export function TermsPage() {
           Joining is free. When you join a game with a stake, your card is{' '}
           <em>held</em>, not charged. The stake is captured only when the field
           locks; if the game doesn’t fill or is canceled, the hold is released and
-          you are never charged. The winner receives the pot minus a small platform
-          fee, shown itemized before you join (on very small fields a $10 per-event
-          minimum fee applies). Winnings transfer directly to your own connected
-          payout account — The Draw never keeps a balance of your money. Free
-          launch events have no player payment at all. See the{' '}
+          you are never charged. Every stake goes to the prizes. A platform
+          fee is added on top of your stake, and the total is shown before you join (whole dollars, $3 to $20 per player). Winnings transfer directly to your own connected
+          payout account. The Draw never keeps a balance of your money. Free
+          events are promotions run by The Draw and have no stake or fee. See the{' '}
           <Link to="/refunds" className="underline">Refund &amp; Cancellation Policy</Link>{' '}
           for withdrawals and no-shows.
         </p>
         <p>
-          <strong>Green fees always stay with the course.</strong> You pay the
-          course directly for your round; The Draw never handles green fees. Stakes
-          cover the pot and the stated platform fee only.
+          <strong>Everyone pays for their own tee time.</strong> You pay the
+          course directly for your round; The Draw never handles green fees. What you
+          pay to enter covers your stake and the stated platform fee only.
         </p>
       </div>
 
@@ -187,7 +186,7 @@ export function PrivacyPage() {
         <p>
           Your name, phone number, age confirmation (to verify you’re 18+), handicap
           and its source, your market and course preferences, competition results,
-          and — for paid events — payment details handled by Stripe. If you enable
+          and, for paid events, payment details handled by Stripe. If you enable
           notifications we store a device token to send them.
         </p>
       </div>
@@ -197,7 +196,10 @@ export function PrivacyPage() {
         <p>
           Your public profile shows your name, handicap tier, reliability, and
           competitive record. Your phone number, exact age, and payment identifiers
-          are kept in a private record that other members never receive.
+          are kept in a private record that other members never receive. After a
+          game, players can privately answer whether your handicap looked right and
+          whether they would play with you again. Individual answers are never
+          shown to anyone; only totals are used.
         </p>
       </div>
 
@@ -206,8 +208,8 @@ export function PrivacyPage() {
         <p>
           Card payments are processed by Stripe. The Draw does not store your full
           card number. Payouts go to a Stripe Connect account you control, and
-          Stripe may report payouts to tax authorities where the law requires —
-          winnings may be taxable income to you.
+          Stripe may report payouts to tax authorities where the law requires.
+          Winnings may be taxable income to you.
         </p>
       </div>
 
@@ -215,7 +217,7 @@ export function PrivacyPage() {
         <H>Messages</H>
         <p>
           We send transactional notifications (event reminders, results, critical
-          deadlines) by in-app inbox, push, and — for time-critical items — SMS.
+          deadlines) by in-app inbox, push, and, for time-critical items, SMS.
           You can turn off push and non-essential alerts in your profile.
         </p>
       </div>
@@ -246,8 +248,8 @@ export function RefundsPage() {
   return (
     <LegalLayout title="Refund & Cancellation Policy">
       <p>
-        Because of how The Draw handles money, most “refunds” never need to happen —
-        you’re not charged unless an event actually runs.
+        Because of how The Draw handles money, most “refunds” never need to happen.
+        You’re not charged unless an event actually runs.
       </p>
 
       <div className="space-y-2">
@@ -261,8 +263,8 @@ export function RefundsPage() {
       <div className="space-y-2">
         <H>Withdrawing before the field locks</H>
         <p>
-          You can withdraw any time until the field locks — at the entry deadline,
-          or the moment a game fills (a heads-up match locks as soon as your
+          You can withdraw any time until the field locks, at the entry deadline,
+          or the moment a game fills (a one-on-one match locks as soon as your
           opponent joins). Your hold is released and you are not charged.
         </p>
       </div>
@@ -272,18 +274,18 @@ export function RefundsPage() {
         <p>
           Once the field locks, your stake is captured and the pot is set around
           you. If you pull out after that or don’t show, your stake stays in the
-          pot — in a heads-up match the match is forfeited to your opponent — and
+          pot. In a one-on-one match the match is forfeited to your opponent, and
           a reliability mark is recorded on your profile. A match neither player
-          could play can be voided by an organizer, and both stakes are refunded
-          in full. If something genuinely went wrong — injury,
-          emergency, a course closure — email us and we’ll look at it.
+          could play can be voided by an organizer, and both players are refunded
+          in full, fee included. If something genuinely went wrong (injury,
+          emergency, a course closure), email us and we’ll look at it.
         </p>
       </div>
 
       <div className="space-y-2">
         <H>Green fees</H>
         <p>
-          Green fees always stay with the course: you pay the course directly, and
+          Everyone pays for their own tee time: you pay the course directly, and
           The Draw never collects, splits or refunds them. A refund of an entry fee does not include any money
           you paid a course.
         </p>
@@ -306,12 +308,12 @@ export function SupportPage() {
   return (
     <LegalLayout title="Support">
       <p>
-        Real person, real reply. If something’s wrong — a charge, a score, an event
-        that didn’t run right — reach out and we’ll sort it.
+        Real person, real reply. If something’s wrong (a charge, a score, an event
+        that didn’t run right), reach out and we’ll sort it.
       </p>
 
       <Card className="p-4">
-        <p className="font-display uppercase tracking-wide text-xs text-ink-faint">Email us</p>
+        <p className="font-display text-sm text-ink-faint">Email us</p>
         <a
           href={`mailto:${SUPPORT_EMAIL}`}
           className="mt-1 block text-lg text-tournament underline underline-offset-2"
@@ -319,7 +321,7 @@ export function SupportPage() {
           {SUPPORT_EMAIL}
         </a>
         <p className="mt-3 text-sm text-ink-soft">
-          Include your name, the event, and what happened — a screenshot helps.
+          Include your name, the event, and what happened. A screenshot helps.
         </p>
       </Card>
 
@@ -328,8 +330,8 @@ export function SupportPage() {
         <p>
           If it’s about a charge or a payout, say “PAYMENT” in the subject and we’ll
           prioritize it. Stakes are held on your card until the field locks and
-          winnings go straight to your own payout account — we never keep a
-          balance of your money — so most issues are quick to trace.
+          winnings go straight to your own payout account. We never keep a
+          balance of your money, so most issues are quick to trace.
         </p>
       </div>
 

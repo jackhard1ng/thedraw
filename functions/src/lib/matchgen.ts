@@ -45,9 +45,16 @@ interface NewMatch {
   forfeitedBy: null;
   forfeitReason: null;
   scorekeeperUid: null;
+  /** 'none' when the event is played without strokes. */
+  eventStrokes: 'full' | 'none';
 }
 
-function blankMatch(id: string, tid: string, round: number, entryIds: [string, string]): NewMatch {
+async function eventStrokesOf(tid: string): Promise<'full' | 'none'> {
+  const t = (await db.doc(`tournaments/${tid}`).get()).data() as { strokes?: string } | undefined;
+  return t?.strokes === 'none' ? 'none' : 'full';
+}
+
+function blankMatch(id: string, tid: string, round: number, entryIds: [string, string], eventStrokes: 'full' | 'none'): NewMatch {
   const bothPresent = entryIds[0] !== '' && entryIds[1] !== '';
   return {
     id,
@@ -76,6 +83,7 @@ function blankMatch(id: string, tid: string, round: number, entryIds: [string, s
     status: bothPresent ? 'scheduling' : 'pendingOpponent',
     forfeitedBy: null,
     forfeitReason: null,
+    eventStrokes,
     scorekeeperUid: null, // defaulted to the booker when the tee time is set
   };
 }
@@ -93,6 +101,7 @@ async function syncMatchThread(matchId: string, entryIds: [string, string]) {
 
 /** Generate a single-elimination bracket. Byes auto-advance to round 2. */
 export async function createBracketMatches(tid: string, entriesBySeed: string[]) {
+  const strokes = await eventStrokesOf(tid);
   const pairings = firstRoundPairings(entriesBySeed);
   const batch = db.batch();
   const byeAdvances: { round: number; index: number; slot: number; entryId: string }[] = [];
@@ -102,7 +111,7 @@ export async function createBracketMatches(tid: string, entriesBySeed: string[])
     const bothReal = p.entryA && p.entryB;
     if (bothReal) {
       const id = `${tid}_r1_m${p.index}`;
-      batch.set(db.doc(`matches/${id}`), blankMatch(id, tid, 1, [p.entryA!, p.entryB!]));
+      batch.set(db.doc(`matches/${id}`), blankMatch(id, tid, 1, [p.entryA!, p.entryB!], strokes));
       threadSyncs.push({ id, entryIds: [p.entryA!, p.entryB!] });
     } else {
       // exactly one real entry (the top seed of the pair) gets a bye to round 2
@@ -124,12 +133,13 @@ export async function createBracketMatches(tid: string, entriesBySeed: string[])
 
 /** Round-robin pods (each pod is independent). */
 export async function createPodMatches(tid: string, pods: string[][]) {
+  const strokes = await eventStrokesOf(tid);
   const batch = db.batch();
   const threadSyncs: { id: string; entryIds: [string, string] }[] = [];
   pods.forEach((pod, podIndex) => {
     for (const pair of podPairings(pod, podIndex)) {
       const id = `${tid}_p${podIndex}_m${pair.index}`;
-      const m = blankMatch(id, tid, 1, [pair.entryA, pair.entryB]);
+      const m = blankMatch(id, tid, 1, [pair.entryA, pair.entryB], strokes);
       m.podIndex = podIndex;
       batch.set(db.doc(`matches/${id}`), m);
       threadSyncs.push({ id, entryIds: [pair.entryA, pair.entryB] });
@@ -155,6 +165,20 @@ export type AllowanceSpec =
   | { type: 'scramble2'; low: number; high: number }
   | { type: 'none' }
   | null;
+
+/**
+ * An event with a net division needs strokes even when its format has none.
+ * Without this every net score is blank and the net prizes go to the lowest
+ * gross score. 90% of handicap, rough but available at any course.
+ */
+export function netAllowanceFor(
+  format: { scoring?: string; handicapAllowance?: unknown } | undefined,
+  divisionMode: string,
+): { percent: number; ratinglessOk: true } | null {
+  if (format?.scoring === 'skins') return { percent: 0.9, ratinglessOk: true };
+  if (divisionMode === 'grossOnly' || format?.scoring !== 'strokePlay' || format.handicapAllowance != null) return null;
+  return { percent: 0.9, ratinglessOk: true };
+}
 
 /**
  * Playing handicap from the spec. `tee` is null when the course has no rating
@@ -273,11 +297,12 @@ export async function advanceWinner(tid: string, fromRound: number, fromIndex: n
 async function placeIntoSlot(tid: string, round: number, index: number, slot: number, entryId: string) {
   const id = `${tid}_r${round}_m${index}`;
   const ref = db.doc(`matches/${id}`);
+  const strokes = await eventStrokesOf(tid);
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) {
       const entryIds: [string, string] = slot === 0 ? [entryId, ''] : ['', entryId];
-      tx.set(ref, blankMatch(id, tid, round, entryIds));
+      tx.set(ref, blankMatch(id, tid, round, entryIds, strokes));
       return;
     }
     const m = snap.data() as NewMatch;
@@ -313,7 +338,7 @@ async function placeIntoSlot(tid: string, round: number, index: number, slot: nu
       await notify({
         userId: u,
         title: `Round ${round}: you play ${nameOf(1 - i)}`,
-        body: 'Your next match is live. Post your availability within 48 hours — silence forfeits.',
+        body: 'Your next match is set. Post at least 3 times you can play within 48 hours, or you forfeit.',
         deadlineCritical: true,
         link: `/matches/${id}`,
       });

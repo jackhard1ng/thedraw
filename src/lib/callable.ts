@@ -5,6 +5,7 @@
  * clients never write those documents (§3). This file is the full callable
  * surface across all phases — the authoritative contract the UI builds against.
  */
+import type { MatchRuleChoices } from '@/types/models';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '@/lib/firebase';
 import type {
@@ -27,6 +28,19 @@ export const leaveRound = httpsCallable<{ postId: string }, { status: string }>(
   functions,
   'leaveRound',
 );
+export const cancelRound = httpsCallable<{ postId: string }, { ok: boolean }>(functions, 'cancelRound');
+export const editRound = httpsCallable<
+  {
+    postId: string;
+    title?: string | null;
+    description?: string | null;
+    teeTime?: number;
+    placeId?: string | null;
+    slotsTotal?: number;
+    handicapPref?: 'any' | 'similar';
+  },
+  { ok: boolean }
+>(functions, 'editRound');
 export const submitReport = httpsCallable<
   { targetType: ReportTargetType; targetId: string; reason: string; context?: string },
   { reportId: string }
@@ -64,6 +78,10 @@ export interface CreateTournamentInput {
   structure: TournamentStructure;
   roundDeadlineDays: number;
   fromRequestId?: string;
+  placeId?: string | null;
+  startsAt?: number | null; // one-day event: players confirm before it
+  hostPurse?: number[] | null; // cents by place, put up by the host
+  strokes?: 'full' | 'none';
 }
 export const createTournament = httpsCallable<CreateTournamentInput, { tournamentId: string }>(
   functions,
@@ -111,12 +129,16 @@ export const requestExtension = httpsCallable<{ matchId: string }, { ok: boolean
   'useExtension',
 );
 export const setAgreedTime = httpsCallable<
-  { matchId: string; agreedTime: number; placeId: string | null; bookedBy: string | null },
+  { matchId: string; agreedTime: number; placeId?: string | null },
   { ok: boolean }
 >(functions, 'setAgreedTime');
+export const setMatchCourse = httpsCallable<{ matchId: string; placeId: string }, { ok: boolean }>(
+  functions,
+  'setMatchCourse',
+);
 export const submitResult = httpsCallable<
-  { matchId: string; winnerEntryId: string; margin: string; scorecardPhotoUrl?: string },
-  { ok: boolean; status: string }
+  { matchId: string; winnerEntryId: string; margin: string; photo?: string | null },
+  { ok: boolean; status: 'complete' | 'awaitingConfirmation' }
 >(functions, 'submitResult');
 export const confirmResult = httpsCallable<{ matchId: string }, { ok: boolean }>(
   functions,
@@ -133,7 +155,7 @@ export const markTeeBooked = httpsCallable<
 
 // Stroke-play scorecards (gross foursome, multi-round stroke play).
 export const submitRoundScore = httpsCallable<
-  { tournamentId: string; round: number; gross: number; scorecardPhotoUrl?: string },
+  { tournamentId: string; round: number; gross: number },
   { ok: boolean; status: string }
 >(functions, 'submitRoundScore');
 export const confirmRoundScore = httpsCallable<
@@ -155,7 +177,7 @@ export const saveStrokeHole = httpsCallable<
   { ok: boolean }
 >(functions, 'saveStrokeHole');
 export const finalizeGroup = httpsCallable<
-  { groupId: string },
+  { groupId: string; pickedUp?: string[] },
   { ok: boolean }
 >(functions, 'finalizeGroup');
 export const postGroupTotals = httpsCallable<
@@ -163,12 +185,12 @@ export const postGroupTotals = httpsCallable<
   { ok: boolean }
 >(functions, 'postGroupTotals');
 export const saveMatchHole = httpsCallable<
-  { matchId: string; hole: number; scores: Record<string, number> },
+  { matchId: string; hole: number; scores: Record<string, number>; wonBy?: string | null },
   { ok: boolean }
 >(functions, 'saveMatchHole');
 export const finalizeMatchScores = httpsCallable<
   { matchId: string },
-  { ok: boolean; margin?: string }
+  { ok: boolean; margin: string; final: boolean }
 >(functions, 'finalizeMatchScores');
 
 // ---- Cancellation ladder (§5). Green fees are never handled by the app. ----
@@ -272,7 +294,7 @@ export const reviewEventRequest = httpsCallable<
   { ok: boolean }
 >(functions, 'reviewEventRequest');
 
-// ---- Instant events (addendum §2 — the 10% tier) ---------------------------
+// ---- Instant events (addendum §2 — the standard fee) ---------------------------
 // A member instantiates a pre-approved template: course, date, fee within the
 // template's bounds, payout shape from its allowed list. Live immediately.
 export const createInstantEvent = httpsCallable<
@@ -283,6 +305,7 @@ export const createInstantEvent = httpsCallable<
     entryFeeCents: number;
     payoutShape: string; // key from the template's allowedPayoutShapes
     name?: string;
+    strokes?: 'full' | 'none' | 'either';
   },
   { tournamentId: string }
 >(functions, 'createInstantEvent');
@@ -343,6 +366,11 @@ export const updateMyIndex = httpsCallable<
   { ok: boolean; index: number; reverify: boolean }
 >(functions, 'updateMyIndex');
 
+export const setHandicapSource = httpsCallable<
+  { source: HandicapSource; ghinNumber?: string; sourceUrl?: string },
+  { ok: boolean }
+>(functions, 'setHandicapSource');
+
 export const searchPlayers = httpsCallable<
   { query: string },
   { results: { uid: string; displayName: string; index: number; verified: boolean }[] }
@@ -366,3 +394,75 @@ export const checkPayoutStatus = httpsCallable<
   Record<string, never>,
   { onboarded: boolean; started: boolean }
 >(functions, 'checkPayoutStatus');
+// The signed-in player's own prizes, and whether each has been sent.
+export interface Winnings {
+  totalCents: number;
+  waitingCents: number;
+  hostOwesCents: number;
+  payoutsStarted: boolean;
+  payoutsReady: boolean;
+  /** Reported wins that aren't final yet. confirmsAt is null while one is disputed. */
+  pending: { matchId: string; eventName: string; amountCents: number; confirmsAt: number | null }[];
+  prizes: {
+    id: string;
+    tournamentId: string | null;
+    eventName: string;
+    amountCents: number;
+    sent: boolean;
+    fromHost: boolean;
+    wonAt: number | null;
+  }[];
+}
+export const myWinnings = httpsCallable<Record<string, never>, Winnings>(functions, 'myWinnings');
+
+// ---- Bring a friend to a 2v2 ----
+export const createPartnerInvite = httpsCallable<{ tournamentId: string; teamName?: string }, { inviteId: string }>(
+  functions,
+  'createPartnerInvite',
+);
+export const acceptPartnerInvite = httpsCallable<{ inviteId: string }, { entered: boolean }>(
+  functions,
+  'acceptPartnerInvite',
+);
+
+// ---- Match rules both sides agree to ----
+export const proposeMatchRules = httpsCallable<{ matchId: string } & MatchRuleChoices, { ok: boolean }>(
+  functions,
+  'proposeMatchRules',
+);
+export const agreeMatchRules = httpsCallable<{ matchId: string; version: number }, { ok: boolean }>(
+  functions,
+  'agreeMatchRules',
+);
+
+// ---- Private fair-play answers ----
+export const ratePlayer = httpsCallable<
+  { scope: 'match' | 'post'; id: string; aboutId: string; fit: 'better' | 'right' | 'worse'; again: boolean },
+  { ok: boolean }
+>(functions, 'ratePlayer');
+
+// ---- Splitting a prepaid tee time (a shared tab, never a payment) ----
+export const setTeeCost = httpsCallable<
+  { scope: 'match' | 'post'; id: string; perPlayerCents: number; payTo: string },
+  { ok: boolean }
+>(functions, 'setTeeCost');
+export const markTeeShare = httpsCallable<
+  { scope: 'match' | 'post'; id: string; userId: string; share: 'agreed' | 'paid' | 'settled' },
+  { ok: boolean }
+>(functions, 'markTeeShare');
+
+// ---- Hosted events: showing up, and prizes the host pays ----
+export const confirmAttendance = httpsCallable<{ entryId: string }, { ok: boolean }>(functions, 'confirmAttendance');
+export const joinWaitlist = httpsCallable<{ tournamentId: string; leave?: boolean }, { ok: boolean }>(
+  functions,
+  'joinWaitlist',
+);
+export const markNoShow = httpsCallable<{ entryId: string }, { ok: boolean }>(functions, 'markNoShow');
+export interface HostPrize {
+  id: string;
+  name: string;
+  amountCents: number;
+  paid: boolean;
+}
+export const hostPrizes = httpsCallable<{ tournamentId: string }, { prizes: HostPrize[] }>(functions, 'hostPrizes');
+export const markHostPrizePaid = httpsCallable<{ prizeId: string }, { ok: boolean }>(functions, 'markHostPrizePaid');

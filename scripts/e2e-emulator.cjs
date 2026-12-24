@@ -4,7 +4,7 @@
  *            close (seed+draw) → schedule+play both semis → final →
  *            completion → awards. Verifies every stage.
  *   Flow B — paid stroke-play (built directly in Firestore, Stripe off):
- *            completion math — team split, tie split, $10 min fee → ledger rows.
+ *            completion math — team split, tie split, whole-dollar fee → ledger rows.
  *   Flow C — instant event template validation.
  */
 process.env.FIRESTORE_EMULATOR_HOST = '127.0.0.1:8080';
@@ -33,6 +33,22 @@ function check(name, cond, extra) {
 }
 const call = (fn, uid, data) => fn.run({ auth: { uid, token: {} }, data, rawRequest: {} });
 
+/** 10 or 11 AM in Kansas City, `days` from now. */
+const tee = (days) => {
+  const d = new Date();
+  return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + days, 16);
+};
+const HOUR_AGO = () => Timestamp.fromMillis(Date.now() - 3600000);
+const PHOTO = 'data:image/jpeg;base64,AAAA';
+/** Scoring opens at the tee time, so move the tee time to an hour ago. */
+const teedOff = (matchId) => db.doc(`matches/${matchId}`).update({ 'scheduling.agreedTime': HOUR_AGO() });
+const eventTeedOff = (id) => db.doc(`tournaments/${id}`).update({ startsAt: HOUR_AGO() });
+/** The winner types the result in after the round, with a photo of the card. */
+const win = async (uid, data) => {
+  await teedOff(data.matchId);
+  return call(fns.submitResult, uid, { photo: PHOTO, ...data });
+};
+
 async function makeUser(uid, name, index, opts = {}) {
   await db.doc(`users/${uid}`).set({
     marketId: 'kc', displayName: name, photoUrl: null, isAdult: true, gender: 'other',
@@ -40,10 +56,19 @@ async function makeUser(uid, name, index, opts = {}) {
     handicap: { index, source: 'ghin', ghinNumber: '123', sourceUrl: null,
       verifiedAt: Timestamp.now(), verifiedBy: 'org1' },
     role: opts.role ?? 'member', organizerMarkets: opts.role === 'organizer' ? ['kc'] : [],
-    canCreatePaidEvents: opts.role === 'organizer', stripeCustomerId: 'cus_x', stripeConnectId: null,
+    canCreatePaidEvents: ['organizer', 'admin'].includes(opts.role), stripeCustomerId: 'cus_x', stripeConnectId: null,
     createdAt: Timestamp.fromMillis(Date.now() - 60 * 86400000), status: 'active',
     areas: opts.areas ?? [],
   });
+}
+
+// Free games are promotions, so only an admin can create one. Most flows below
+// just need a free game to play through: make the creator an admin for the call.
+async function freeGame(uid, data) {
+  const ref = db.doc(`users/${uid}`);
+  const { role } = (await ref.get()).data();
+  await ref.update({ role: 'admin' });
+  try { return await call(fns.createInstantEvent, uid, data); } finally { await ref.update({ role }); }
 }
 
 async function main() {
@@ -72,10 +97,15 @@ async function main() {
   await db.doc('eventTemplates/sundayFoursome').set({
     marketId: 'kc', name: 'Sunday Foursome', formatId: 'grossFoursome', fieldSize: 4,
     entryFeeMinCents: 2000, entryFeeMaxCents: 20000,
-    allowedPayoutShapes: ['winnerTakeAll', '70_30'], adminFeePercent: 10,
+    allowedPayoutShapes: ['winnerTakeAll', '70_30'], adminFeePercent: 6,
     requiresGhinAboveCents: 7500, active: true,
   });
-  await makeUser('org1', 'Olive Organizer', 5.0, { role: 'organizer' });
+  await db.doc('courses/swopeTest').set({
+    placeId: 'swopeTest', marketId: 'kc', name: 'Swope Test', address: '', location: null, tier: 'listed',
+    accessType: 'public', holeHandicapOrder: null, holePars: null, teeSets: null, roundCount: 0,
+  });
+  await makeUser('org1', 'Olive Organizer', 5.0, { role: 'admin' });
+  await makeUser('org2', 'Oscar Organizer', 6.0, { role: 'organizer' });
   await makeUser('p1', 'Doyle, K.', 7.1);
   await makeUser('p2', 'Harding, J.', 12.4);
   await makeUser('p3', 'Vogel, M.', 15.8);
@@ -129,10 +159,10 @@ async function main() {
   const day = Date.now() + 2 * 86400000;
   await call(fns.submitAvailability, 'p4', { matchId: `${tid}_r1_m0`, dates: [day, day + 86400000, day + 2 * 86400000] });
   await call(fns.submitAvailability, 'p3', { matchId: `${tid}_r1_m0`, dates: [day, day + 3 * 86400000, day + 4 * 86400000] });
-  await call(fns.setAgreedTime, 'p4', { matchId: `${tid}_r1_m0`, agreedTime: day, placeId: null, bookedBy: 'p4' });
+  await call(fns.setAgreedTime, 'p4', { matchId: `${tid}_r1_m0`, agreedTime: day });
   check('m0 scheduled', (await db.doc(`matches/${tid}_r1_m0`).get()).data().status === 'scheduled');
 
-  await call(fns.submitResult, 'p4', { matchId: `${tid}_r1_m0`, winnerEntryId: entries.p4, margin: '3&2' });
+  await win('p4', { matchId: `${tid}_r1_m0`, winnerEntryId: entries.p4, margin: '3&2' });
   check('m0 awaitingConfirmation', (await db.doc(`matches/${tid}_r1_m0`).get()).data().status === 'awaitingConfirmation');
   // Submitter cannot confirm own result
   let selfConfirm = false;
@@ -145,8 +175,8 @@ async function main() {
   // Play m1 the same way, p1 wins
   await call(fns.submitAvailability, 'p1', { matchId: `${tid}_r1_m1`, dates: [day, day + 86400000, day + 2 * 86400000] });
   await call(fns.submitAvailability, 'p2', { matchId: `${tid}_r1_m1`, dates: [day, day + 86400000, day + 5 * 86400000] });
-  await call(fns.setAgreedTime, 'p1', { matchId: `${tid}_r1_m1`, agreedTime: day, placeId: null, bookedBy: 'p1' });
-  await call(fns.submitResult, 'p1', { matchId: `${tid}_r1_m1`, winnerEntryId: entries.p1, margin: '2&1' });
+  await call(fns.setAgreedTime, 'p1', { matchId: `${tid}_r1_m1`, agreedTime: day });
+  await win('p1', { matchId: `${tid}_r1_m1`, winnerEntryId: entries.p1, margin: '2&1' });
   await call(fns.confirmResult, 'p2', { matchId: `${tid}_r1_m1` });
 
   // Final should exist with both winners
@@ -157,8 +187,8 @@ async function main() {
   // Play the final, p1 upsets p4
   await call(fns.submitAvailability, 'p4', { matchId: `${tid}_r2_m0`, dates: [day, day + 86400000, day + 2 * 86400000] });
   await call(fns.submitAvailability, 'p1', { matchId: `${tid}_r2_m0`, dates: [day, day + 86400000, day + 2 * 86400000] });
-  await call(fns.setAgreedTime, 'p1', { matchId: `${tid}_r2_m0`, agreedTime: day + 86400000, placeId: null, bookedBy: 'p1' });
-  await call(fns.submitResult, 'p1', { matchId: `${tid}_r2_m0`, winnerEntryId: entries.p1, margin: '1 up' });
+  await call(fns.setAgreedTime, 'p1', { matchId: `${tid}_r2_m0`, agreedTime: day + 86400000 });
+  await win('p1', { matchId: `${tid}_r2_m0`, winnerEntryId: entries.p1, margin: '1 up' });
   await call(fns.confirmResult, 'p4', { matchId: `${tid}_r2_m0` });
 
   const tDone = (await db.doc(`tournaments/${tid}`).get()).data();
@@ -179,12 +209,12 @@ async function main() {
 
   // ================= FLOW B — paid stroke play, ties + team split + min fee =================
   console.log('\nFLOW B — paid completion math (Stripe off)');
-  // Build directly: $50 entry, 10% admin, 4 entries, one is a TEAM of two.
+  // Build directly: $50 entry, standard fee, 4 entries, one is a TEAM of two.
   // p1 and p2 TIE for 1st gross. Payout 70/30.
   const tid2 = 'paidTest1';
   await db.doc(`tournaments/${tid2}`).set({
     marketId: 'kc', formatId: 'grossFoursome', createdBy: 'org1', name: 'Paid Test',
-    description: '', entryFeeCents: 5000, adminFeePercent: 10,
+    description: '', entryFeeCents: 5000, adminFeePercent: 6,
     payoutTable: [
       { division: 'gross', place: 1, sharePercent: 70 },
       { division: 'gross', place: 2, sharePercent: 30 }],
@@ -215,23 +245,24 @@ async function main() {
   const t2 = (await db.doc(`tournaments/${tid2}`).get()).data();
   check('paid tournament complete', t2.status === 'complete', t2.status);
 
-  // Money: collected 3×5000=15000; admin = max(3×500, 1000)=1500; pool=13500
-  // Tie for 1st: e1+e2 split (70%+30%) of 13500 = 13500 → 6750 each. e3 gets 0.
+  // Money: collected 3×5000=15000; the fee is on top; pool=15000
+  // Tie for 1st: e1+e2 split (70%+30%) of 15000 → 7500 each. e3 gets 0.
   const ledger = await db.collection('ledger').where('tournamentId', '==', tid2).get();
   const payouts = ledger.docs.map((d) => d.data()).filter((r) => r.type === 'payout');
   const total = payouts.reduce((a, r) => a + r.amountCents, 0);
-  check('pool = 13500 (min fee applied at 10% → percentage fee larger)', total === 13500, total);
+  check('pool is every stake (15000)', total === 15000, total);
   const byUser2 = {};
   payouts.forEach((r) => { byUser2[r.toUserId] = (byUser2[r.toUserId] ?? 0) + r.amountCents; });
-  check('tie split: p1 = 6750', byUser2.p1 === 6750, byUser2);
-  check('tie split: p2 = 6750', byUser2.p2 === 6750, byUser2);
+  check('tie split: p1 = 7500', byUser2.p1 === 7500, byUser2);
+  check('tie split: p2 = 7500', byUser2.p2 === 7500, byUser2);
   check('team got nothing (3rd of 2 places)', !byUser2.p3 && !byUser2.p4, byUser2);
 
   // FLOW B2 — team WINS: verify even individual transfers
   const tid3 = 'paidTest2';
+  await db.doc('formats/teamStroke').set({ ...(await db.doc('formats/grossFoursome').get()).data(), id: 'teamStroke', teamSize: 2 });
   await db.doc(`tournaments/${tid3}`).set({
-    marketId: 'kc', formatId: 'grossFoursome', createdBy: 'org1', name: 'Team Win Test',
-    description: '', entryFeeCents: 10000, adminFeePercent: 10,
+    marketId: 'kc', formatId: 'teamStroke', createdBy: 'org1', name: 'Team Win Test',
+    description: '', entryFeeCents: 10000, adminFeePercent: 6,
     payoutTable: [{ division: 'gross', place: 1, sharePercent: 100 }],
     divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse',
     sponsoredPrizes: null, minEntries: 2, maxEntries: 2,
@@ -244,20 +275,20 @@ async function main() {
   await db.doc(`scorecards/${tid3}_t3e1_1`).set({ tournamentId: tid3, entryId: 't3e1', userId: 'p3', round: 1, placeId: 'x', gross: 68, courseHandicap: null, net: null, holes: null, submittedBy: 'p3', confirmedBy: 'org1', confirmDeadline: null, scorecardPhotoUrl: null, status: 'complete' });
   await db.doc(`scorecards/${tid3}_t3e2_1`).set({ tournamentId: tid3, entryId: 't3e2', userId: 'p1', round: 1, placeId: 'x', gross: 71, courseHandicap: null, net: null, holes: null, submittedBy: 'p1', confirmedBy: 'org1', confirmDeadline: null, scorecardPhotoUrl: null, status: 'complete' });
   await maybeCompleteTournament(tid3);
-  // collected 2×10000=20000; admin=max(2000,1000)=2000; pool=18000; team of 2 wins → 9000 each
+  // collected 2×10000=20000; the fee is on top; team of 2 wins → 10000 each
   const l3 = await db.collection('ledger').where('tournamentId', '==', tid3).get();
   const pay3 = l3.docs.map((d) => d.data()).filter((r) => r.type === 'payout');
   const by3 = {};
   pay3.forEach((r) => { by3[r.toUserId] = r.amountCents; });
-  check('team split individually: p3 = 9000', by3.p3 === 9000, by3);
-  check('team split individually: p4 = 9000', by3.p4 === 9000, by3);
+  check('team split individually: p3 = 10000', by3.p3 === 10000, by3);
+  check('team split individually: p4 = 10000', by3.p4 === 10000, by3);
   check('2 separate transfers, never lumped', pay3.length === 2, pay3.length);
 
-  // Min-fee dominance: tiny event — 2 × $20, 10% → $4 < $10 min → pool 3000
+  // Small stake: 2 × $20, $3 fee each on top → pool 4000
   const tid4 = 'paidTest3';
   await db.doc(`tournaments/${tid4}`).set({
     marketId: 'kc', formatId: 'grossFoursome', createdBy: 'org1', name: 'Tiny Event',
-    description: '', entryFeeCents: 2000, adminFeePercent: 10,
+    description: '', entryFeeCents: 2000, adminFeePercent: 6,
     payoutTable: [{ division: 'gross', place: 1, sharePercent: 100 }],
     divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse',
     sponsoredPrizes: null, minEntries: 2, maxEntries: 2,
@@ -272,17 +303,17 @@ async function main() {
   await maybeCompleteTournament(tid4);
   const l4 = await db.collection('ledger').where('tournamentId', '==', tid4).get();
   const pay4 = l4.docs.map((d) => d.data()).filter((r) => r.type === 'payout');
-  check('$10 min fee applied: winner gets 4000-1000=3000', pay4.length === 1 && pay4[0].amountCents === 3000 && pay4[0].toUserId === 'p1', pay4.map((r) => [r.toUserId, r.amountCents]));
+  check('$20 match: winner gets both stakes (4000)', pay4.length === 1 && pay4[0].amountCents === 4000 && pay4[0].toUserId === 'p1', pay4.map((r) => [r.toUserId, r.amountCents]));
 
   // ================= FLOW C — instant events =================
   console.log('\nFLOW C — instant event template validation');
   const { tournamentId: itid } = await call(fns.createInstantEvent, 'p1', {
-    templateId: 'sundayFoursome', placeId: null, startsAt: Date.now() + 5 * 86400000,
+    templateId: 'sundayFoursome', placeId: 'swopeTest', startsAt: tee(5),
     entryFeeCents: 5000, payoutShape: '70_30',
   });
   const inst = (await db.doc(`tournaments/${itid}`).get()).data();
   check('instant event live immediately', inst.status === 'open');
-  check('instant fee = template 10%', inst.adminFeePercent === 10);
+  check('instant fee = template fee', inst.adminFeePercent === 6);
   check('payout table frozen from shape', inst.payoutTable.length === 2 && inst.payoutTable[0].sharePercent === 70);
   check('field = template size, runs full or not at all', inst.minEntries === 4 && inst.maxEntries === 4);
 
@@ -294,12 +325,12 @@ async function main() {
   // Bounds enforced
   let bounds = false;
   try {
-    await call(fns.createInstantEvent, 'p1', { templateId: 'sundayFoursome', placeId: null, startsAt: Date.now() + 86400000, entryFeeCents: 50000, payoutShape: '70_30' });
+    await call(fns.createInstantEvent, 'p1', { templateId: 'sundayFoursome', placeId: 'swopeTest', startsAt: tee(1), entryFeeCents: 50000, payoutShape: '70_30' });
   } catch { bounds = true; }
   check('fee outside template bounds rejected', bounds);
   let badShape = false;
   try {
-    await call(fns.createInstantEvent, 'p1', { templateId: 'sundayFoursome', placeId: null, startsAt: Date.now() + 86400000, entryFeeCents: 5000, payoutShape: '60_30_10' });
+    await call(fns.createInstantEvent, 'p1', { templateId: 'sundayFoursome', placeId: 'swopeTest', startsAt: tee(1), entryFeeCents: 5000, payoutShape: '60_30_10' });
   } catch { badShape = true; }
   check('disallowed payout shape rejected', badShape);
 
@@ -314,12 +345,12 @@ async function main() {
   await db.doc('eventTemplates/headsUp').set({
     marketId: 'kc', name: 'Heads-Up Match', formatId: 'headsUpNine', fieldSize: 2, fieldSizeMin: 2,
     entryFeeMinCents: 1000, entryFeeMaxCents: 20000, allowedPayoutShapes: ['winnerTakeAll'],
-    adminFeePercent: 10, requiresGhinAboveCents: 10000, active: true,
+    adminFeePercent: 6, requiresGhinAboveCents: 10000, active: true,
   });
 
   // (M1) The REAL paid template produces a correct 2-player match-play event.
   const huPaid = await call(fns.createInstantEvent, 'p1', {
-    templateId: 'headsUp', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 2000, payoutShape: 'winnerTakeAll',
+    templateId: 'headsUp', placeId: 'swopeTest', startsAt: tee(5), entryFeeCents: 2000, payoutShape: 'winnerTakeAll',
   });
   const huDoc = (await db.doc(`tournaments/${huPaid.tournamentId}`).get()).data();
   check('heads-up event live immediately', huDoc.status === 'open');
@@ -334,8 +365,8 @@ async function main() {
     entryFeeMinCents: 0, entryFeeMaxCents: 0, allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 0, requiresGhinAboveCents: 999999, active: true,
   });
-  const huFree = await call(fns.createInstantEvent, 'p1', {
-    templateId: 'headsUpFree', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
+  const huFree = await freeGame('p1', {
+    templateId: 'headsUpFree', placeId: 'swopeTest', startsAt: tee(5), entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const hf = huFree.tournamentId;
   const he1 = (await call(fns.enterTournament, 'p1', { tournamentId: hf })).entryId;
@@ -347,11 +378,8 @@ async function main() {
   check('heads-up builds a single-match bracket (rounds=1)', hfAfter.bracketRounds === 1, hfAfter.bracketRounds);
   const hm0 = (await db.doc(`matches/${hf}_r1_m0`).get()).data();
   check('the one match pairs both players', hm0 && hm0.entryIds.includes(he1) && hm0.entryIds.includes(he2));
-  const hday = Date.now() + 2 * 86400000;
-  await call(fns.submitAvailability, 'p1', { matchId: `${hf}_r1_m0`, dates: [hday, hday + 86400000, hday + 2 * 86400000] });
-  await call(fns.submitAvailability, 'p2', { matchId: `${hf}_r1_m0`, dates: [hday, hday + 86400000, hday + 2 * 86400000] });
-  await call(fns.setAgreedTime, 'p1', { matchId: `${hf}_r1_m0`, agreedTime: hday, placeId: null, bookedBy: 'p1' });
-  await call(fns.submitResult, 'p1', { matchId: `${hf}_r1_m0`, winnerEntryId: he1, margin: '2&1' });
+  check('an instant match keeps the event tee time', hm0.status === 'scheduled');
+  await win('p1', { matchId: `${hf}_r1_m0`, winnerEntryId: he1, margin: '2&1' });
   await call(fns.confirmResult, 'p2', { matchId: `${hf}_r1_m0` });
   const hfDone = (await db.doc(`tournaments/${hf}`).get()).data();
   check('heads-up match complete → tournament complete', hfDone.status === 'complete', hfDone.status);
@@ -360,11 +388,11 @@ async function main() {
   check('heads-up champion = p1', hByUser.p1 === 'champion', hByUser);
 
   // (M3) Paid winner-take-all payout math for a 2-player match: direct-seed a
-  // completed bracket, verify the winner nets the pot minus the $10 floor fee.
+  // completed bracket, verify the winner gets the whole pot.
   const huPay = 'headsUpPaid1';
   await db.doc(`tournaments/${huPay}`).set({
     marketId: 'kc', formatId: 'headsUpNine', createdBy: 'p1', name: 'Heads-Up $20',
-    description: '', entryFeeCents: 2000, adminFeePercent: 10,
+    description: '', entryFeeCents: 2000, adminFeePercent: 6,
     payoutTable: [{ division: 'gross', place: 1, sharePercent: 100 }],
     divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse',
     sponsoredPrizes: null, minEntries: 2, maxEntries: 2,
@@ -381,15 +409,30 @@ async function main() {
   await maybeCompleteTournament(huPay);
   const huLedger = await db.collection('ledger').where('tournamentId', '==', huPay).get();
   const huPayouts = huLedger.docs.map((d) => d.data()).filter((r) => r.type === 'payout');
-  // pool: 2×2000=4000; admin=max(2×200,1000)=1000; winner nets 3000.
-  check('heads-up winner nets pot minus $10 floor (3000)', huPayouts.length === 1 && huPayouts[0].amountCents === 3000 && huPayouts[0].toUserId === 'p1', huPayouts.map((r) => [r.toUserId, r.amountCents]));
+  // pool: 2×2000=4000; the fee is on top, so the winner gets it all.
+  check('heads-up winner gets the whole pot (4000)', huPayouts.length === 1 && huPayouts[0].amountCents === 4000 && huPayouts[0].toUserId === 'p1', huPayouts.map((r) => [r.toUserId, r.amountCents]));
+
+  // (M4) The winner sees the prize on their own Winnings page; nobody else does.
+  const wonBefore = await call(fns.myWinnings, 'p1', {});
+  const huPrize = wonBefore.prizes.find((x) => x.tournamentId === huPay);
+  check('winnings lists the heads-up prize by name', huPrize && huPrize.amountCents === 4000 && huPrize.eventName === 'Heads-Up $20', huPrize);
+  check('unsent prize shows as waiting', huPrize && huPrize.sent === false && wonBefore.payoutsReady === false);
+  check('winnings total is the sum of the prizes', wonBefore.totalCents === wonBefore.prizes.reduce((a, x) => a + x.amountCents, 0));
+  let deleteBlocked = '';
+  try { await call(fns.deleteAccount, 'p1', {}); } catch (e) { deleteBlocked = e.message; }
+  check('account with waiting winnings cannot be deleted', /winnings waiting/.test(deleteBlocked), deleteBlocked);
+  await huLedger.docs.find((d) => d.data().type === 'payout').ref.update({ stripeRef: 'tr_test' });
+  const wonAfter = await call(fns.myWinnings, 'p1', {});
+  check('a sent prize leaves the waiting amount', wonAfter.waitingCents === wonBefore.waitingCents - 4000 && wonAfter.totalCents === wonBefore.totalCents);
+  const loserView = await call(fns.myWinnings, 'p2', {});
+  check('the loser does not see the prize', !loserView.prizes.some((x) => x.tournamentId === huPay));
 
   // ================= FLOW N — stroke-play dispute holds payout =============
   console.log('\nFLOW N — stroke-play dispute: holds the event, organizer rules, then pays');
   const dt = 'disputeTest1';
   await db.doc(`tournaments/${dt}`).set({
     marketId: 'kc', formatId: 'grossFoursome', createdBy: 'org1', name: 'Dispute Test',
-    description: '', entryFeeCents: 2000, adminFeePercent: 10,
+    description: '', entryFeeCents: 2000, adminFeePercent: 6,
     payoutTable: [{ division: 'gross', place: 1, sharePercent: 100 }],
     divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse',
     sponsoredPrizes: null, minEntries: 2, maxEntries: 2,
@@ -433,8 +476,8 @@ async function main() {
   const dDone = (await db.doc(`tournaments/${dt}`).get()).data();
   check('event completes after the ruling', dDone.status === 'complete', dDone.status);
   const dPay = (await db.collection('ledger').where('tournamentId', '==', dt).get()).docs.map((d) => d.data()).filter((r) => r.type === 'payout');
-  // p1 ruled 71 beats p2's 75 → winner-take-all, pool 4000 − $10 floor = 3000.
-  check('winner (p1) paid pot minus floor after ruling', dPay.length === 1 && dPay[0].toUserId === 'p1' && dPay[0].amountCents === 3000, dPay.map((r) => [r.toUserId, r.amountCents]));
+  // p1 ruled 71 beats p2's 75 → winner-take-all, pool 4000.
+  check('winner (p1) paid the whole pot after ruling', dPay.length === 1 && dPay[0].toUserId === 'p1' && dPay[0].amountCents === 4000, dPay.map((r) => [r.toUserId, r.amountCents]));
 
   // ================= FLOW O — live stroke scoring (scorekeeper + groups) =====
   console.log('\nFLOW O — live stroke: groups at close, keeper enters holes, finalize → confirm');
@@ -443,8 +486,8 @@ async function main() {
     entryFeeMinCents: 0, entryFeeMaxCents: 0, allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 0, requiresGhinAboveCents: 999999, active: true,
   });
-  const liveEvt = await call(fns.createInstantEvent, 'p1', {
-    templateId: 'liveFoursome', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
+  const liveEvt = await freeGame('p1', {
+    templateId: 'liveFoursome', placeId: 'swopeTest', startsAt: tee(5), entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const lt = liveEvt.tournamentId;
   const le = {};
@@ -461,6 +504,7 @@ async function main() {
   // p1 claims scoring, then enters three holes for the whole group.
   await call(fns.claimScorekeeper, 'p1', { scope: 'group', id: `${lt}_g0` });
   check('scorekeeper claim works', (await db.doc(`scoreGroups/${lt}_g0`).get()).data().scorekeeperUid === 'p1');
+  await eventTeedOff(lt);
   const grossMap = { p1: [4, 5, 4], p2: [5, 5, 6], p3: [6, 5, 5], p4: [4, 4, 4] };
   for (let h = 1; h <= 3; h++) {
     const scores = {};
@@ -469,10 +513,15 @@ async function main() {
   }
   const liveCard = (await db.doc(`scorecards/${lt}_${le.p4}_1`).get()).data();
   check('holes land on the card live (p4 thru 3 = 12)', Array.isArray(liveCard.holes) && liveCard.holes.slice(0, 3).reduce((a, b) => a + b, 0) === 12, liveCard.holes?.slice(0, 3));
-  // Finish the group → each card posts its running gross for confirmation.
+  const missing = await call(fns.finalizeGroup, 'p1', { groupId: `${lt}_g0` }).then(() => '', (e) => e.message);
+  check('a card with holes missing cannot be finished', /4/.test(missing), missing);
+  for (let h = 4; h <= 18; h++) {
+    await call(fns.saveStrokeHole, 'p1', { groupId: `${lt}_g0`, hole: h, scores: Object.fromEntries(Object.values(le).map((e) => [e, 4])) });
+  }
+  // Finish the group → each card posts its gross for confirmation.
   await call(fns.finalizeGroup, 'p1', { groupId: `${lt}_g0` });
   const p4card = (await db.doc(`scorecards/${lt}_${le.p4}_1`).get()).data();
-  check('finalize sets gross from holes (p4 = 12) and awaits confirmation', p4card.gross === 12 && p4card.status === 'awaitingConfirmation', { g: p4card.gross, s: p4card.status });
+  check('finalize sets gross from holes (p4 = 72) and awaits confirmation', p4card.gross === 72 && p4card.status === 'awaitingConfirmation', { g: p4card.gross, s: p4card.status });
   check('group closes after finalize', (await db.doc(`scoreGroups/${lt}_g0`).get()).data().status === 'closed');
   // The keeper (p1) posted every card, so the keeper can't vouch for any of
   // them; each player attests the marker's numbers on their own card, and a
@@ -488,23 +537,32 @@ async function main() {
 
   // ================= FLOW P — live match scoring (net, derive result) =======
   console.log('\nFLOW P — live match: keeper enters holes, finalize derives net margin → confirm');
-  const lmEvt = await call(fns.createInstantEvent, 'p1', {
-    templateId: 'headsUpFree', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
+  const lmEvt = await freeGame('p1', {
+    templateId: 'headsUpFree', placeId: 'swopeTest', startsAt: tee(5), entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const lm = lmEvt.tournamentId;
   const lme1 = (await call(fns.enterTournament, 'p1', { tournamentId: lm })).entryId;
   const lme2 = (await call(fns.enterTournament, 'p2', { tournamentId: lm })).entryId;
   await call(fns.closeRegistration, 'org1', { tournamentId: lm });
-  const lmday = Date.now() + 2 * 86400000;
-  await call(fns.submitAvailability, 'p1', { matchId: `${lm}_r1_m0`, dates: [lmday, lmday + 86400000, lmday + 2 * 86400000] });
-  await call(fns.submitAvailability, 'p2', { matchId: `${lm}_r1_m0`, dates: [lmday, lmday + 86400000, lmday + 2 * 86400000] });
-  await call(fns.setAgreedTime, 'p1', { matchId: `${lm}_r1_m0`, agreedTime: lmday, placeId: null, bookedBy: 'p1' });
   check('a player is the default match scorekeeper', ['p1', 'p2'].includes((await db.doc(`matches/${lm}_r1_m0`).get()).data().scorekeeperUid));
+  // Match rules come first: one side alone can't open the scoring.
+  const lmId = `${lm}_r1_m0`;
+  await teedOff(lmId);
+  const refused = async (p) => { try { await p; return false; } catch { return true; } };
+  check('no scoring before the rules are agreed', await refused(call(fns.saveMatchHole, 'p1', { matchId: lmId, hole: 1, scores: { [lme1]: 4, [lme2]: 6 } })));
+  await call(fns.agreeMatchRules, 'p1', { matchId: lmId, version: 0 });
+  check('one side agreeing is not enough', await refused(call(fns.saveMatchHole, 'p1', { matchId: lmId, hole: 1, scores: { [lme1]: 4, [lme2]: 6 } })));
+  await call(fns.proposeMatchRules, 'p2', { matchId: lmId, strokes: 'none', gimmes: 'leather', lie: 'down', tees: 'White' });
+  check('a changed rule needs the other side again', await refused(call(fns.saveMatchHole, 'p1', { matchId: lmId, hole: 1, scores: { [lme1]: 4, [lme2]: 6 } })));
+  check('agreeing to an out of date version is refused', await refused(call(fns.agreeMatchRules, 'p1', { matchId: lmId, version: 0 })));
+  check('an outsider cannot agree', await refused(call(fns.agreeMatchRules, 'p3', { matchId: lmId, version: 1 })));
+  await call(fns.agreeMatchRules, 'p1', { matchId: lmId, version: 1 });
   // p1 (seed 1 = entryIds[0]) wins each of 5 holes; closes out 5&4 over 9.
   for (let h = 1; h <= 5; h++) {
     await call(fns.saveMatchHole, 'p1', { matchId: `${lm}_r1_m0`, hole: h, scores: { [lme1]: 4, [lme2]: 6 } });
   }
   const liveMatch = (await db.doc(`matches/${lm}_r1_m0`).get()).data();
+  check('the rules lock at the first score', await refused(call(fns.proposeMatchRules, 'p2', { matchId: lmId, strokes: 'full', gimmes: 'none', lie: 'down', tees: '' })));
   check('match holes land live (5 entered)', Array.isArray(liveMatch.result.holes) && liveMatch.result.holes.length === 5);
   const finRes = await call(fns.finalizeMatchScores, 'p1', { matchId: `${lm}_r1_m0` });
   const afterFin = (await db.doc(`matches/${lm}_r1_m0`).get()).data();
@@ -522,8 +580,8 @@ async function main() {
   for (let i = 0; i < 3; i++) {
     await db.collection('reputationEvents').add({ userId: 'mkB', type: 'played', matchId: `seed_${i}`, timestamp: Timestamp.now(), expiresAt: Timestamp.fromMillis(Date.now() + 365 * 86400000) });
   }
-  const qEvt = await call(fns.createInstantEvent, 'mkA', {
-    templateId: 'liveFoursome', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
+  const qEvt = await freeGame('mkA', {
+    templateId: 'liveFoursome', placeId: 'swopeTest', startsAt: tee(5), entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const qt = qEvt.tournamentId;
   const qa = (await call(fns.enterTournament, 'mkA', { tournamentId: qt })).entryId;
@@ -531,27 +589,28 @@ async function main() {
   await call(fns.closeRegistration, 'org1', { tournamentId: qt });
   const qgrp = (await db.doc(`scoreGroups/${qt}_g0`).get()).data();
   check('default scorekeeper is the most-played member (mkB, not mkA)', qgrp.scorekeeperUid === 'mkB', qgrp.scorekeeperUid);
+  await eventTeedOff(qt);
   // Paper fallback: the keeper posts final totals instead of hole-by-hole.
   let paperNonKeeper = false;
-  try { await call(fns.postGroupTotals, 'mkA', { groupId: `${qt}_g0`, totals: { [qa]: 44 } }); } catch { paperNonKeeper = true; }
+  try { await call(fns.postGroupTotals, 'mkA', { groupId: `${qt}_g0`, totals: { [qa]: 84 } }); } catch { paperNonKeeper = true; }
   check('only the scorekeeper can post paper totals', paperNonKeeper);
-  await call(fns.postGroupTotals, 'mkB', { groupId: `${qt}_g0`, totals: { [qa]: 44, [qb]: 40 } });
+  await call(fns.postGroupTotals, 'mkB', { groupId: `${qt}_g0`, totals: { [qa]: 84, [qb]: 80 } });
   const qacard = (await db.doc(`scorecards/${qt}_${qa}_1`).get()).data();
-  check('paper totals post gross and await confirmation', qacard.gross === 44 && qacard.status === 'awaitingConfirmation', { g: qacard.gross, s: qacard.status });
+  check('paper totals post gross and await confirmation', qacard.gross === 84 && qacard.status === 'awaitingConfirmation', { g: qacard.gross, s: qacard.status });
   check('group closes after posting totals', (await db.doc(`scoreGroups/${qt}_g0`).get()).data().status === 'closed');
   let qKeeperConfirm = false;
   try { await call(fns.confirmRoundScore, 'mkB', { scorecardId: `${qt}_${qa}_1` }); } catch { qKeeperConfirm = true; }
   check('the keeper who posted totals cannot confirm them', qKeeperConfirm);
   await call(fns.confirmRoundScore, 'mkA', { scorecardId: `${qt}_${qb}_1` });
   await call(fns.confirmRoundScore, 'mkA', { scorecardId: `${qt}_${qa}_1` }); // own card, posted by the keeper
-  check('paper-scored event completes (mkB 40 beats mkA 44)', (await db.doc(`tournaments/${qt}`).get()).data().status === 'complete');
+  check('paper-scored event completes (mkB 80 beats mkA 84)', (await db.doc(`tournaments/${qt}`).get()).data().status === 'complete');
 
   // ================= FLOW R — tee time carries through + lock-when-full + booking
   console.log('\nFLOW R — heads-up: set a time, 2nd join locks it already-scheduled; book handoff');
   await makeUser('uu1', 'Reed, T.', 9.0);
   await makeUser('uu2', 'Stone, L.', 11.0);
-  const teeAt = Date.now() + 5 * 86400000;
-  const rEvt = await call(fns.createInstantEvent, 'uu1', {
+  const teeAt = tee(5);
+  const rEvt = await freeGame('uu1', {
     templateId: 'headsUpFree', placeId: 'swopeTest', startsAt: teeAt, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const rt = rEvt.tournamentId;
@@ -582,14 +641,14 @@ async function main() {
   check('heads-up result row: winner reads "Won 5&4" vs the opponent', fp1 && fp1.outcome === 'won' && fp1.label === 'Won 5&4' && fp1.opponentUserIds[0] === 'p2', fp1 && fp1.label);
   check('heads-up result row carries the opponent\'s frozen index', fp1 && fp1.opponentIndexes[0] === 12.4, fp1 && fp1.opponentIndexes);
   check('loser row reads "Lost 5&4"', fp2 && fp2.outcome === 'lost' && fp2.label === 'Lost 5&4', fp2 && fp2.label);
-  // Live stroke group from FLOW O: p4 12, p1 13, p2 16, p3 16.
+  // Live stroke group from FLOW O: p4 72, p1 73, p2 76, p3 76.
   const sp4 = (await db.doc(`playerResults/${lt}_p4`).get()).data();
   const sp2 = (await db.doc(`playerResults/${lt}_p2`).get()).data();
-  check('stroke row: low gross reads "1st of 4" with the score', sp4 && sp4.label === '1st of 4' && sp4.gross === 12 && sp4.outcome === 'won', sp4 && sp4.label);
+  check('stroke row: low gross reads "1st of 4" with the score', sp4 && sp4.label === '1st of 4' && sp4.gross === 72 && sp4.outcome === 'won', sp4 && sp4.label);
   check('stroke row: shared score reads "T3 of 4"', sp2 && sp2.label === 'T3 of 4' && sp2.outcome === 'placed', sp2 && sp2.label);
   // Paid heads-up from FLOW M3: stake and winnings land on the row.
   const mp1 = (await db.doc(`playerResults/headsUpPaid1_p1`).get()).data();
-  check('money row shows the stake and what they won', mp1 && mp1.perPlayerCents === 2000 && mp1.wonCents === 3000, mp1 && [mp1.perPlayerCents, mp1.wonCents]);
+  check('money row shows the stake and what they won', mp1 && mp1.perPlayerCents === 2000 && mp1.wonCents === 4000, mp1 && [mp1.perPlayerCents, mp1.wonCents]);
   // Head-to-head: p1's history against p2.
   const h2h = await db.collection('playerResults').where('userId', '==', 'p1').where('opponentUserIds', 'array-contains', 'p2').get();
   check('head-to-head query finds their matches against each other', h2h.size >= 2 && h2h.docs.every((d) => d.data().kind === 'match'), h2h.size);
@@ -618,22 +677,22 @@ async function main() {
   // ================= FLOW T — audit fixes: money/state safety ===============
   console.log('\nFLOW T — re-entry, single close, sudden death, void & refund, abandoned seats, forfeit final');
   const hu = async (creator) =>
-    (await call(fns.createInstantEvent, creator, {
-      templateId: 'headsUpFree', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
+    (await freeGame(creator, {
+      templateId: 'headsUpFree', placeId: 'swopeTest', startsAt: tee(5), entryFeeCents: 0, payoutShape: 'winnerTakeAll',
     })).tournamentId;
   const ensureScheduled = async (mid, who) => {
     const m = (await db.doc(`matches/${mid}`).get()).data();
     if (m.status === 'scheduling') {
       const d = Date.now() + 2 * 86400000;
       for (const u of who) await call(fns.submitAvailability, u, { matchId: mid, dates: [d, d + 86400000, d + 2 * 86400000] });
-      await call(fns.setAgreedTime, who[0], { matchId: mid, agreedTime: d, placeId: null, bookedBy: who[0] });
+      await call(fns.setAgreedTime, who[0], { matchId: mid, agreedTime: d });
     }
   };
 
   // Tee times must leave room to fill + lock.
   let tooSoon = false;
   try {
-    await call(fns.createInstantEvent, 'p3', { templateId: 'headsUpFree', placeId: null, startsAt: Date.now() + 10 * 60000, entryFeeCents: 0, payoutShape: 'winnerTakeAll' });
+    await freeGame('p3', { templateId: 'headsUpFree', placeId: 'swopeTest', startsAt: Date.now() + 10 * 60000, entryFeeCents: 0, payoutShape: 'winnerTakeAll' });
   } catch { tooSoon = true; }
   check('an instant game needs a tee time at least 30 min out', tooSoon);
 
@@ -648,8 +707,8 @@ async function main() {
   check('a live entry still blocks a duplicate', dupBlocked);
 
   // Two closes at once → one draw, one set of notifications.
-  const ccEvt = await call(fns.createInstantEvent, 'p2', {
-    templateId: 'liveFoursome', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
+  const ccEvt = await freeGame('p2', {
+    templateId: 'liveFoursome', placeId: 'swopeTest', startsAt: tee(5), entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const cc = ccEvt.tournamentId;
   await call(fns.enterTournament, 'p1', { tournamentId: cc });
@@ -662,6 +721,7 @@ async function main() {
   const ccNotes = await db.collection('notifications').where('userId', '==', 'p1').where('link', '==', `/tournaments/${cc}`).get();
   const lockNotes = ccNotes.docs.filter((d) => /locked in/.test(d.data().title));
   check('concurrent closes run the draw once', ccT.status === 'inProgress' && lockNotes.length === 1, { s: ccT.status, n: lockNotes.length });
+  await eventTeedOff(cc);
   // A posted stroke score can't be silently re-submitted.
   const ccEntry = (await db.collection('entries').where('tournamentId', '==', cc).where('userIds', 'array-contains', 'p1').get()).docs[0].id;
   await call(fns.submitRoundScore, 'p1', { tournamentId: cc, round: 1, gross: 80 });
@@ -676,7 +736,10 @@ async function main() {
   const sdB = (await call(fns.enterTournament, 'mkB', { tournamentId: sdT })).entryId;
   const sdM = `${sdT}_r1_m0`;
   await ensureScheduled(sdM, ['mkA', 'mkB']);
+  await teedOff(sdM);
   const sdKeeper = (await db.doc(`matches/${sdM}`).get()).data().scorekeeperUid;
+  await call(fns.agreeMatchRules, 'mkA', { matchId: sdM, version: 0 });
+  await call(fns.agreeMatchRules, 'mkB', { matchId: sdM, version: 0 });
   for (let h = 1; h <= 9; h++) await call(fns.saveMatchHole, sdKeeper, { matchId: sdM, hole: h, scores: { [sdA]: 4, [sdB]: 4 } });
   await call(fns.saveMatchHole, sdKeeper, { matchId: sdM, hole: 10, scores: { [sdA]: 4, [sdB]: 5 } });
   await call(fns.finalizeMatchScores, sdKeeper, { matchId: sdM });
@@ -771,7 +834,7 @@ async function main() {
     marketId: 'kc', createdBy: 'p1', title: 'Saturday standing game', description: null,
     timing: { mode: 'fixed', fixedTime: Timestamp.fromMillis(teeMs), windowStart: null, windowEnd: null, flexibleDays: null },
     course: { mode: 'specific', placeId: 'course_x', preferredPlaceIds: null },
-    booking: 'booked', slotsTotal: 2, slotsFilled: 1, hosting: null,
+    booking: 'booked', slotsTotal: 3, slotsFilled: 3, hosting: null, // p1, a friend, and p2
     vibe: 'open', stakes: 'open', handicapPref: 'any', handicapRange: null, format: 'open',
     joinedUserIds: ['p2'], stakesAmount: null, stakesHandledByApp: false,
     recurrence: 'weekly', status: 'full', createdAt: Timestamp.now(),
@@ -782,12 +845,11 @@ async function main() {
   check('standing game respawned for next week', clones.size === 1);
   if (clones.size) {
     const c = clones.docs[0].data();
-    check('clone is open with fresh slots', c.status === 'open' && c.slotsFilled === 0 && c.joinedUserIds.length === 0);
+    check('clone keeps the host and their friend, and reopens the joined spot', c.status === 'open' && c.slotsFilled === 2 && c.joinedUserIds.length === 0);
     check('clone tee time = +7 days', Math.abs(c.timing.fixedTime.toMillis() - (teeMs + 7 * 86400000)) < 1000);
   }
-  // committed reputation written for the group
-  const repP2 = await db.collection('reputationEvents').where('userId', '==', 'p2').where('type', '==', 'committed').get();
-  check('committed reputation for joined player', repP2.size >= 1);
+  const attended = async (type) => (await db.collection('reputationEvents').where('userId', '==', 'p2').where('type', '==', type).get()).size;
+  const before = { committed: await attended('committed'), played: await attended('played') };
 
   // Attestation: p2 logs a round on the post; p1 (groupmate) attests it.
   const roundRef = await db.collection('rounds').add({
@@ -806,8 +868,8 @@ async function main() {
   await call(fns.attestRound, 'p1', { roundId: roundRef.id });
   const attested = (await roundRef.get()).data();
   check('groupmate attest → source attested', attested.source === 'attested' && attested.attestedBy === 'p1');
-  const playedRep = await db.collection('reputationEvents').where('userId', '==', 'p2').where('type', '==', 'played').get();
-  check('played reputation written on attest', playedRep.size >= 1);
+  check('a vouched round counts as one committed and one played',
+    (await attended('committed')) === before.committed + 1 && (await attended('played')) === before.played + 1);
 
   // Run it back: a GROUP MEMBER (p2, not the creator) reruns the completed
   // post — new post next week, same group pre-invited, tapper hosts.
@@ -818,7 +880,7 @@ async function main() {
   const rr = (await db.doc(`roundPosts/${rerun.postId}`).get()).data();
   check('rerun exists, hosted by the tapper', rr.createdBy === 'p2' && rr.rerunOfId === 'standing1');
   check('rerun pre-invites the rest of the group', rr.joinedUserIds.length === 1 && rr.joinedUserIds[0] === 'p1');
-  check('rerun is full and needs booking', rr.status === 'full' && rr.booking === 'needsBooking');
+  check('rerun needs booking, and the old host’s friend is not assumed', rr.status === 'open' && rr.slotsFilled === 2 && rr.booking === 'needsBooking');
   check('rerun tee time moved to a future week', rr.timing.fixedTime.toMillis() > Date.now());
 
   // ================= FLOW F — Enter the Draw ================================
@@ -1001,6 +1063,13 @@ async function main() {
   check('week 1 stop exists immediately', stops1.size === 1 && stops1.docs[0].data().weekNumber === 1);
   check('week 1 plays the first rotation course', stops1.docs[0].data().placeId === 'netCourse');
 
+  check('a league week gives strokes for its net standings', (await db.doc(`tournaments/${stops1.docs[0].data().tournamentId}`).get()).data().handicapAllowanceOverride?.percent === 0.9);
+  const { netAllowanceFor } = require(path + '/lib/lib/matchgen.js');
+  check('strokes only where a net division needs them',
+    netAllowanceFor({ scoring: 'strokePlay', handicapAllowance: null }, 'both')?.percent === 0.9 &&
+    netAllowanceFor({ scoring: 'strokePlay', handicapAllowance: null }, 'grossOnly') === null &&
+    netAllowanceFor({ scoring: 'matchPlay', handicapAllowance: null }, 'both') === null);
+
   // Sweep just inside the 6-day lead window before week 2 → creates week 2.
   await tourSweep(wk1 + 7 * 86_400_000 - 5 * 86_400_000);
   const stops2 = await db.collection('tourStops').where('seriesId', '==', seriesId).get();
@@ -1019,7 +1088,7 @@ async function main() {
   await db.doc('eventTemplates/netClassic').set({
     marketId: 'kc', name: 'Net Classic', formatId: 'grossFoursome',
     fieldSize: 8, fieldSizeMin: 4, entryFeeMinCents: 2000, entryFeeMaxCents: 10000,
-    allowedPayoutShapes: ['70_30'], adminFeePercent: 10, requiresGhinAboveCents: 7500,
+    allowedPayoutShapes: ['70_30'], adminFeePercent: 6, requiresGhinAboveCents: 7500,
     netCapable: true, netAllowancePercent: 0.9, active: true,
   });
   // A brand-new, self-declared crew member (0 events, account made just now).
@@ -1030,7 +1099,7 @@ async function main() {
     createdAt: Timestamp.now(), status: 'active', areas: [],
   });
   const instEvt = await call(fns.createInstantEvent, 'crew1', {
-    templateId: 'netClassic', placeId: null, startsAt: Date.now() + 3 * 86400000,
+    templateId: 'netClassic', placeId: 'swopeTest', startsAt: tee(3),
     entryFeeCents: 2000, payoutShape: '70_30',
   });
   const instT = (await db.doc(`tournaments/${instEvt.tournamentId}`).get()).data();
@@ -1156,6 +1225,431 @@ async function main() {
   check('full data promotes to supported', promo.promoted === true);
   const promoted = (await db.doc('courses/promoteMe').get()).data();
   check('tier is supported with 2 tee sets', promoted.tier === 'supported' && promoted.teeSets.length === 2);
+
+  // ================= FLOW Z: 2v2 with a friend, ratings, split tee times ====
+  console.log('\nFLOW Z: partner invites, private ratings, tee time costs');
+  await db.doc('formats/twoVTwoMatch').set({
+    id: 'twoVTwoMatch', name: '2v2 Scramble Match', teamSize: 2, scoring: 'matchPlay',
+    handicapAllowance: { type: 'scramble2', low: 0.35, high: 0.15 }, advancement: 'bracket', holes: 18,
+    flightBy: 'combinedIndex', requiresWitness: true, eligibleForMoney: true,
+  });
+  await db.doc('eventTemplates/freeTwoVTwo').set({
+    marketId: 'kc', name: '2v2 Match (free)', formatId: 'twoVTwoMatch', fieldSize: 2,
+    entryFeeMinCents: 0, entryFeeMaxCents: 0, allowedPayoutShapes: ['winnerTakeAll'],
+    adminFeePercent: 0, requiresGhinAboveCents: 999999, active: true,
+  });
+  await makeUser('z1', 'Cap, A.', 10); await makeUser('z2', 'Friend, B.', 20);
+  await makeUser('z3', 'Cap, C.', 0); await makeUser('z4', 'Friend, D.', 10);
+  await makeUser('z5', 'Late, E.', 9);
+  const zt = (await freeGame('z1', {
+    templateId: 'freeTwoVTwo', placeId: 'swopeTest', startsAt: tee(5), entryFeeCents: 0, payoutShape: 'winnerTakeAll',
+  })).tournamentId;
+  const inv1 = (await call(fns.createPartnerInvite, 'z1', { tournamentId: zt })).inviteId;
+  check('sharing twice gives the same link', (await call(fns.createPartnerInvite, 'z1', { tournamentId: zt })).inviteId === inv1);
+  check('an invite holds no spot', (await db.doc(`tournaments/${zt}`).get()).data().entryIds.length === 0);
+  check('you cannot accept your own invite', await refused(call(fns.acceptPartnerInvite, 'z1', { inviteId: inv1 })));
+  const zAcc = await call(fns.acceptPartnerInvite, 'z2', { inviteId: inv1 });
+  check('accepting a free 2v2 enters the team', zAcc.entered && (await db.doc(`tournaments/${zt}`).get()).data().entryIds.length === 1);
+  check('a used invite cannot be used again', await refused(call(fns.acceptPartnerInvite, 'z5', { inviteId: inv1 })));
+  const inv2 = (await call(fns.createPartnerInvite, 'z3', { tournamentId: zt })).inviteId;
+  await call(fns.acceptPartnerInvite, 'z4', { inviteId: inv2 });
+  const zM = `${zt}_r1_m0`;
+  const zm = (await db.doc(`matches/${zM}`).get()).data();
+  check('two teams make one scheduled match', zm?.status === 'scheduled' && zm.entryIds.length === 2, zm?.status);
+  const { matchHandicaps } = require(path + '/lib/matchrules.js');
+  const zh = matchHandicaps([{ id: 'a', combinedIndex: 30, indexes: [10, 20] }, { id: 'b', combinedIndex: 10, indexes: [0, 10] }], { type: 'scramble2', low: 0.35, high: 0.15 }, 'full');
+  check('scramble teams get 35/15 strokes, not the sum', zh.a === 5 && zh.b === 0, zh);
+
+  // Tee time costs
+  const cost = { scope: 'match', id: zM };
+  check('an outsider cannot post a cost', await refused(call(fns.setTeeCost, 'z5', { ...cost, perPlayerCents: 5000, payTo: 'x' })));
+  await call(fns.setTeeCost, 'z1', { ...cost, perPlayerCents: 5000, payTo: 'Venmo @cap' });
+  await call(fns.markTeeShare, 'z2', { ...cost, userId: 'z2', share: 'agreed' });
+  check('nobody else can answer for you', await refused(call(fns.markTeeShare, 'z2', { ...cost, userId: 'z3', share: 'agreed' })));
+  check('only the payer can mark it received', await refused(call(fns.markTeeShare, 'z2', { ...cost, userId: 'z2', share: 'settled' })));
+  check('a second person cannot take over the tab', await refused(call(fns.setTeeCost, 'z3', { ...cost, perPlayerCents: 100, payTo: 'x' })));
+  await call(fns.markTeeShare, 'z1', { ...cost, userId: 'z2', share: 'settled' });
+  await call(fns.markTeeShare, 'z3', { ...cost, userId: 'z3', share: 'agreed' });
+  await call(fns.setTeeCost, 'z1', { ...cost, perPlayerCents: 6000, payTo: 'Venmo @cap' });
+  const zTab = (await db.doc(`teeCosts/match_${zM}`).get()).data().shares;
+  check('a new price asks again, but settled stays settled', zTab.z2 === 'settled' && zTab.z3 === 'asked', zTab);
+
+  // Ratings
+  check('no rating before the match is final', await refused(call(fns.ratePlayer, 'z1', { scope: 'match', id: zM, aboutId: 'z3', fit: 'better', again: true })));
+  const rated = async (by, n, fit) => {
+    await db.doc(`roundPosts/zp${n}`).set({ marketId: 'kc', createdBy: by, joinedUserIds: ['z3'], status: 'completed' });
+    await call(fns.ratePlayer, by, { scope: 'post', id: `zp${n}`, aboutId: 'z3', fit, again: true });
+  };
+  await rated('z1', 1, 'better'); await rated('z1', 2, 'better'); await rated('z2', 3, 'better');
+  check('one player answering twice counts once (no flag at 2)', !(await db.doc('handicapFlags/z3').get()).exists);
+  await rated('z4', 4, 'right');
+  check('three players, most say better: organizer sees it', (await db.doc('handicapFlags/z3').get()).data()?.better === 2);
+  check('nothing public before five players', !(await db.doc('playerTrust/z3').get()).exists);
+  await rated('z5', 5, 'right'); await rated('p1', 6, 'right');
+  const zTrust = (await db.doc('playerTrust/z3').get()).data();
+  check('five players: public words, flag clears under half', zTrust?.playAgain === 'nearly everyone' && zTrust.handicapRight === null && !(await db.doc('handicapFlags/z3').get()).exists, zTrust);
+  check('you cannot rate yourself', await refused(call(fns.ratePlayer, 'z3', { scope: 'post', id: 'zp1', aboutId: 'z3', fit: 'right', again: true })));
+
+  // ================= FLOW AB: match times and results =======================
+  console.log('\nFLOW AB: match times, who confirms and how long they get');
+  const { findOverlap } = require(path + '/lib/engine/scheduling.js');
+  const { parseMargin, netMatchState } = require(path + '/lib/engine/scoring.js');
+  const { autoConfirmResults } = require(path + '/lib/scheduled.js');
+  const reason = (p) => p.then(() => '', (e) => e.message);
+  const H1 = 3600000;
+  const nine = tee(3);
+  check('9 AM and 2 PM are not the same tee time', findOverlap([nine], [nine + 5 * H1]) === null);
+  check('9:00 and 9:45 are, and the later one is used', findOverlap([nine], [nine + 0.75 * H1]) === nine + 0.75 * H1);
+  check('a time that has passed never matches', findOverlap([Date.now() - H1], [Date.now() - H1]) === null);
+  check('possible margins only', parseMargin('3 & 2') === '3&2' && parseMargin('1 UP') === '1 up' && !parseMargin('banana') && !parseMargin('9&1') && !parseMargin('5&5', 9));
+
+  const bracket = async (a, b) => {
+    const id = (await call(fns.createTournament, 'org1', {
+      formatId: 'singlesMatch', name: 'Time Test', description: '', entryFeeCents: 0, adminFeePercent: 0,
+      payoutTable: [], divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse',
+      minEntries: 2, maxEntries: 2, registrationOpens: Date.now() - 1000, registrationCloses: Date.now() + 86400000,
+      structure: 'bracket', roundDeadlineDays: 7,
+    })).tournamentId;
+    await call(fns.publishTournament, 'org1', { tournamentId: id });
+    const ea = (await call(fns.enterTournament, a, { tournamentId: id })).entryId;
+    const eb = (await call(fns.enterTournament, b, { tournamentId: id })).entryId;
+    if ((await db.doc(`tournaments/${id}`).get()).data().status === 'open') await call(fns.closeRegistration, 'org1', { tournamentId: id });
+    return { id, mid: `${id}_r1_m0`, ea, eb };
+  };
+  await makeUser('ab1', 'Alvarez, B.', 6); await makeUser('ab2', 'Nguyen, C.', 13);
+  const b1 = await bracket('ab1', 'ab2');
+  const mdoc = async (mid) => (await db.doc(`matches/${mid}`).get()).data();
+  const D = 86400000;
+  check('past times are refused', /already passed/.test(await reason(call(fns.submitAvailability, 'ab1', { matchId: b1.mid, dates: [Date.now() - H1, nine, nine + D] }))));
+  check('two times is not enough', /at least 3/.test(await reason(call(fns.submitAvailability, 'ab1', { matchId: b1.mid, dates: [nine, nine + D] }))));
+  await call(fns.submitAvailability, 'ab1', { matchId: b1.mid, dates: [nine, nine + D, nine + 2 * D] });
+  await call(fns.submitAvailability, 'ab1', { matchId: b1.mid, dates: [nine + D, nine + 2 * D, nine + 3 * D] });
+  check('sending times again replaces the first list', (await mdoc(b1.mid)).scheduling.availabilityLog.length === 1);
+  check('you cannot lock a time your opponent never offered', /opponent/.test(await reason(call(fns.setAgreedTime, 'ab1', { matchId: b1.mid, agreedTime: nine + D }))));
+  check('no result before there is a tee time', /tee time first/.test(await reason(call(fns.submitResult, 'ab1', { matchId: b1.mid, winnerEntryId: b1.ea, margin: '3&2', photo: PHOTO }))));
+  await call(fns.setMatchCourse, 'ab2', { matchId: b1.mid, placeId: 'swopeTest' });
+  check('a bracket match can have its course set', (await mdoc(b1.mid)).scheduling.placeId === 'swopeTest');
+  await call(fns.setAgreedTime, 'ab2', { matchId: b1.mid, agreedTime: nine + D });
+  check('accepting an offered time schedules the match', (await mdoc(b1.mid)).status === 'scheduled');
+  check('no result before the tee time', /after the tee time/.test(await reason(call(fns.submitResult, 'ab1', { matchId: b1.mid, winnerEntryId: b1.ea, margin: '3&2', photo: PHOTO }))));
+  await teedOff(b1.mid);
+  check('a made-up score is refused', /possible match score/.test(await reason(call(fns.submitResult, 'ab1', { matchId: b1.mid, winnerEntryId: b1.ea, margin: 'banana', photo: PHOTO }))));
+  check('claiming a win needs a photo', /photo/.test(await reason(call(fns.submitResult, 'ab1', { matchId: b1.mid, winnerEntryId: b1.ea, margin: '3&2' }))));
+  await call(fns.submitResult, 'ab1', { matchId: b1.mid, winnerEntryId: b1.ea, margin: '3&2', photo: PHOTO });
+  const typed = await mdoc(b1.mid);
+  const hoursLeft = (m) => (m.result.confirmDeadline.toMillis() - Date.now()) / H1;
+  check('a typed win gives the other side 24 hours', typed.status === 'awaitingConfirmation' && hoursLeft(typed) > 23.9 && hoursLeft(typed) <= 24, hoursLeft(typed));
+  await autoConfirmResults(Date.now() + 23 * H1);
+  check('it is not final at 23 hours', (await mdoc(b1.mid)).status === 'awaitingConfirmation');
+  await autoConfirmResults(Date.now() + 24.1 * H1);
+  check('silence makes it final at 24 hours', (await mdoc(b1.mid)).status === 'complete');
+
+  const b2 = await bracket('ab1', 'ab2');
+  await db.doc(`matches/${b2.mid}`).update({ status: 'scheduled', 'scheduling.agreedTime': HOUR_AGO() });
+  const lost = await call(fns.submitResult, 'ab1', { matchId: b2.mid, winnerEntryId: b2.eb, margin: '2 up' });
+  check('reporting your own loss is final at once, no photo', lost.status === 'complete' && (await mdoc(b2.mid)).status === 'complete');
+
+  const b3 = await bracket('ab1', 'ab2');
+  await db.doc(`matches/${b3.mid}`).update({ status: 'scheduled', scorekeeperUid: 'ab1', 'scheduling.agreedTime': Timestamp.fromMillis(Date.now() + 2 * H1) });
+  await call(fns.agreeMatchRules, 'ab1', { matchId: b3.mid, version: 0 });
+  await call(fns.agreeMatchRules, 'ab2', { matchId: b3.mid, version: 0 });
+  check('scoring stays shut until just before the tee time', /30 minutes/.test(await reason(call(fns.saveMatchHole, 'ab1', { matchId: b3.mid, hole: 1, scores: { [b3.ea]: 4, [b3.eb]: 5 } }))));
+  await teedOff(b3.mid);
+  for (let h = 1; h <= 10; h++) await call(fns.saveMatchHole, 'ab1', { matchId: b3.mid, hole: h, scores: {}, wonBy: b3.ea });
+  const live3 = await call(fns.finalizeMatchScores, 'ab1', { matchId: b3.mid });
+  check('conceded holes count: 10 up with 8 to play', live3.margin === '10&8', live3);
+  check('a match scored in the app gives 2 hours', live3.final === false && hoursLeft(await mdoc(b3.mid)) > 1.9 && hoursLeft(await mdoc(b3.mid)) <= 2);
+  await call(fns.disputeResult, 'ab2', { matchId: b3.mid, note: 'No' });
+  await autoConfirmResults(Date.now() + 100 * H1);
+  check('a disputed result waits for a ruling', (await mdoc(b3.mid)).status === 'awaitingConfirmation');
+  check('a conceded hole beats the strokes on it', netMatchState([{ hole: 1, scores: { a: 9, b: 3 }, winnerEntryId: 'a' }], ['a', 'b'], { a: 0, b: 0 }, null, 18).up === 1);
+
+  // The winner sees the money before it's final.
+  const pendT = 'pendingPay1';
+  await db.doc(`tournaments/${pendT}`).set({
+    ...(await db.doc('tournaments/headsUpPaid1').get()).data(), name: 'Pending $50', entryFeeCents: 5000, status: 'inProgress', entryIds: ['pp1', 'pp2'], createdBy: 'ab1',
+  });
+  const paidEntry = (id, uid, tournamentId, extra = {}) => db.doc(`entries/${id}`).set({
+    tournamentId, teamId: null, teamName: null, userIds: [uid], displayNames: [uid], captainId: uid, combinedIndex: 10, flight: null, seed: 1, paymentIntentId: 'pi', paymentStatus: 'captured', status: 'active', ...extra,
+  });
+  await paidEntry('pp1', 'ab1', pendT); await paidEntry('pp2', 'ab2', pendT);
+  await db.doc(`matches/${pendT}_r1_m0`).set({
+    tournamentId: pendT, round: 1, entryIds: ['pp1', 'pp2'], status: 'scheduled',
+    scheduling: { deadline: null, extensionsUsed: {}, availabilityLog: [], agreedTime: HOUR_AGO(), placeId: null }, result: { disputed: false },
+  });
+  await call(fns.submitResult, 'ab1', { matchId: `${pendT}_r1_m0`, winnerEntryId: 'pp1', margin: '1 up', photo: PHOTO });
+  const pend = (await call(fns.myWinnings, 'ab1', {})).pending;
+  check('winnings show $100 pending with a time', pend.length === 1 && pend[0].amountCents === 10000 && pend[0].confirmsAt > Date.now(), pend);
+  check('the loser sees nothing pending', (await call(fns.myWinnings, 'ab2', {})).pending.length === 0);
+  await call(fns.confirmResult, 'ab2', { matchId: `${pendT}_r1_m0` });
+  const settled = await call(fns.myWinnings, 'ab1', {});
+  check('once confirmed it moves from pending to won', settled.pending.length === 0 && settled.prizes.some((p) => p.tournamentId === pendT && p.amountCents === 10000));
+
+  // ================= FLOW AC: stakes, strokes choice, skins =================
+  console.log('\nFLOW AC: set stakes, strokes on or off, skins');
+  const paidGame = (uid, over = {}) => call(fns.createInstantEvent, uid, {
+    templateId: 'headsUp', placeId: 'swopeTest', startsAt: tee(4), entryFeeCents: 2000, payoutShape: 'winnerTakeAll', ...over,
+  });
+  check('$35 is not a stake', /set stakes/.test(await reason(paidGame('ab1', { entryFeeCents: 3500 }))));
+  await db.doc('users/ab2').update({ 'handicap.verifiedAt': null });
+  check('$200 needs a verified handicap', /verified/.test(await reason(paidGame('ab2', { entryFeeCents: 20000 }))));
+  check('a verified player can put up $200', !!(await paidGame('ab1', { entryFeeCents: 20000 })).tournamentId);
+  check('a game needs a course', /course/.test(await reason(paidGame('ab1', { placeId: null }))));
+  const twoAm = new Date(tee(4)); twoAm.setUTCHours(8);
+  check('no 2 AM tee times', /between 5 AM/.test(await reason(paidGame('ab1', { startsAt: twoAm.getTime() }))));
+  const either = (await paidGame('ab1', { strokes: 'either' })).tournamentId;
+  check('open to either is saved on the listing', (await db.doc(`tournaments/${either}`).get()).data().strokes === 'either');
+  const noStrokes = (await freeGame('ab1', { templateId: 'headsUpFree', placeId: 'swopeTest', startsAt: tee(4), entryFeeCents: 0, payoutShape: 'winnerTakeAll', strokes: 'none' })).tournamentId;
+  await call(fns.enterTournament, 'ab1', { tournamentId: noStrokes });
+  await call(fns.enterTournament, 'ab2', { tournamentId: noStrokes });
+  check('a no-strokes game makes a no-strokes match', (await mdoc(`${noStrokes}_r1_m0`)).eventStrokes === 'none');
+
+  await db.doc('formats/skins').set({
+    id: 'skins', name: 'Skins', teamSize: 1, scoring: 'skins', handicapAllowance: null, advancement: 'singleRound',
+    holes: 18, groupSize: 4, flightBy: 'individualIndex', requiresWitness: true, eligibleForMoney: true,
+  });
+  await db.doc('eventTemplates/skinsFree').set({
+    marketId: 'kc', name: 'Skins (free)', formatId: 'skins', fieldSize: 4, fieldSizeMin: 3, entryFeeMinCents: 0, entryFeeMaxCents: 20000,
+    allowedPayoutShapes: ['skins'], adminFeePercent: 6, netCapable: true, netAllowancePercent: 1, active: true,
+  });
+  await makeUser('sk1', 'Skin One', 0); await makeUser('sk2', 'Skin Two', 9); await makeUser('sk3', 'Skin Three', 18);
+  // Everyone makes 4 except where `low` says otherwise.
+  const playSkins = async (strokes, low) => {
+    const id = (await freeGame('sk1', { templateId: 'skinsFree', placeId: 'swopeTest', startsAt: tee(4), entryFeeCents: 0, payoutShape: 'skins', strokes })).tournamentId;
+    const e = {};
+    for (const u of ['sk1', 'sk2', 'sk3']) e[u] = (await call(fns.enterTournament, u, { tournamentId: id })).entryId;
+    await call(fns.closeRegistration, 'org1', { tournamentId: id });
+    // Stripe is off here, so mark the stakes paid by hand.
+    await db.doc(`tournaments/${id}`).update({ startsAt: HOUR_AGO(), entryFeeCents: 2000 });
+    for (const x of Object.values(e)) await db.doc(`entries/${x}`).update({ paymentStatus: 'captured', paymentIntentId: 'pi' });
+    await call(fns.claimScorekeeper, 'sk1', { scope: 'group', id: `${id}_g0` });
+    for (let h = 1; h <= 18; h++) {
+      await call(fns.saveStrokeHole, 'sk1', { groupId: `${id}_g0`, hole: h, scores: Object.fromEntries(Object.keys(e).map((u) => [e[u], low(u, h)])) });
+    }
+    await call(fns.finalizeGroup, 'sk1', { groupId: `${id}_g0` });
+    const confirmer = { sk1: 'sk2', sk2: 'sk2', sk3: 'sk3' };
+    for (const u of Object.keys(e)) await call(fns.confirmRoundScore, confirmer[u], { scorecardId: `${id}_${e[u]}_1` });
+    const rows = (await db.collection('ledger').where('tournamentId', '==', id).get()).docs.map((d) => d.data()).filter((r) => r.type === 'payout');
+    const won = {}; rows.forEach((r) => { won[r.toUserId] = (won[r.toUserId] ?? 0) + r.amountCents; });
+    return { id, won, status: (await db.doc(`tournaments/${id}`).get()).data().status };
+  };
+  // No strokes: sk1 birdies 1 and 2, sk2 birdies 3. Two skins to one: $40 and $20.
+  const s1 = await playSkins('none', (u, h) => ((u === 'sk1' && h <= 2) || (u === 'sk2' && h === 3) ? 3 : 4));
+  check('skins without strokes: 2 skins and 1 split $60 into $40 and $20', s1.status === 'complete' && s1.won.sk1 === 4000 && s1.won.sk2 === 2000 && !s1.won.sk3, s1);
+  // Full strokes, everyone makes 4: sk3 gets one on all 18, sk2 on nine. sk3 wins only the holes sk2 has none.
+  const s2 = await playSkins('full', () => 4);
+  check('skins with strokes: the 18 handicap wins the holes nobody else gets a shot', s2.won.sk3 === 6000 && !s2.won.sk1 && !s2.won.sk2, s2);
+  check('the history row counts the skins', (await db.doc(`playerResults/${s2.id}_sk3`).get()).data()?.label === '9 skins', (await db.doc(`playerResults/${s2.id}_sk3`).get()).data()?.label);
+  const s3 = await playSkins('none', () => 4);
+  check('no skins won: everyone is refunded, nobody is paid', s3.status === 'cancelled' && Object.keys(s3.won).length === 0, s3);
+
+  // ================= FLOW AD: posted rounds and profiles ====================
+  console.log('\nFLOW AD: joining, editing and cancelling a round, and profile fixes');
+  const post = async (id, uid, over = {}) => {
+    const u = (await db.doc(`users/${uid}`).get()).data();
+    await db.doc(`roundPosts/${id}`).set({
+      marketId: 'kc', createdBy: uid, creatorName: u.displayName, creatorIndex: u.handicap.index, title: null, description: null,
+      timing: { mode: 'fixed', fixedTime: Timestamp.fromMillis(tee(6)), windowStart: null, windowEnd: null, flexibleDays: null },
+      course: { mode: 'flexible', placeId: null, preferredPlaceIds: null }, booking: 'needsBooking', slotsTotal: 4, slotsFilled: 1,
+      hosting: null, vibe: 'open', stakes: 'open', handicapPref: 'any', handicapRange: null, format: 'open', joinedUserIds: [],
+      status: 'open', createdAt: Timestamp.now(), ...over,
+    });
+    return id;
+  };
+  const inbox = async (uid, re) => (await db.collection('notifications').where('userId', '==', uid).get()).docs.filter((d) => re.test(`${d.data().title} ${d.data().body}`)).length;
+  await makeUser('bd1', 'Hank Host', 10); await makeUser('bd2', 'Marcus Dorsey', 13); await makeUser('bd3', 'Hi Capper', 30);
+  await post('bd_old', 'bd1', { timing: { mode: 'fixed', fixedTime: HOUR_AGO(), windowStart: null, windowEnd: null, flexibleDays: null } });
+  check('you cannot join after the tee time', /teed off/.test(await reason(call(fns.joinRound, 'bd2', { postId: 'bd_old' }))));
+  await post('bd_sim', 'bd1', { handicapPref: 'similar' });
+  check('"similar to me" keeps a 30 out of a 10\'s round', /within 8/.test(await reason(call(fns.joinRound, 'bd3', { postId: 'bd_sim' }))));
+  await call(fns.joinRound, 'bd2', { postId: 'bd_sim' });
+  check('the host hears who joined', (await inbox('bd1', /Marcus Dorsey joined .*2 spots still open/)) === 1);
+  check('only the host can edit', await refused(call(fns.editRound, 'bd2', { postId: 'bd_sim', title: 'x' })));
+  await call(fns.editRound, 'bd1', { postId: 'bd_sim', title: 'Early nine', teeTime: tee(7), placeId: 'swopeTest' });
+  const edited = (await db.doc('roundPosts/bd_sim').get()).data();
+  check('an edit moves the round and tells the group', edited.title === 'Early nine' && edited.timing.fixedTime.toMillis() === tee(7) && (await inbox('bd2', /tee time is now .*Swope Test/)) === 1);
+  check('the group cannot shrink below who is in', await refused(call(fns.editRound, 'bd1', { postId: 'bd_sim', slotsTotal: 1 })));
+  await call(fns.editRound, 'bd1', { postId: 'bd_sim', slotsTotal: 2 });
+  check('shrinking to who is in closes it', (await db.doc('roundPosts/bd_sim').get()).data().status === 'full');
+  await call(fns.leaveRound, 'bd2', { postId: 'bd_sim' });
+  check('the host hears who left', (await inbox('bd1', /Marcus Dorsey left Early nine/)) === 1);
+  await call(fns.joinRound, 'bd2', { postId: 'bd_sim' });
+  check('only the host can cancel', await refused(call(fns.cancelRound, 'bd2', { postId: 'bd_sim' })));
+  const dayName = new Date(tee(7)).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/Chicago' }).toLowerCase();
+  check('no second group on a day you already play', /already have a round/.test(await reason(call(fns.enterDraw, 'bd2', { day: dayName }))));
+  await call(fns.cancelRound, 'bd1', { postId: 'bd_sim' });
+  check('cancelling tells everyone in it', (await db.doc('roundPosts/bd_sim').get()).data().status === 'cancelled' && (await inbox('bd2', /cancelled Early nine/)) === 1);
+  await call(fns.enterDraw, 'bd2', { day: dayName });
+  await post('bd_day', 'bd2', { timing: { mode: 'fixed', fixedTime: Timestamp.fromMillis(tee(7)), windowStart: null, windowEnd: null, flexibleDays: null } });
+  await drawSweep(Date.now());
+  const bdReq = (await db.collection('playRequests').where('userId', '==', 'bd2').get()).docs[0].data();
+  check('finding your own round takes you off the list', bdReq.status === 'withdrawn', bdReq.status);
+
+  const { nameSearchKeys } = require(path + '/lib/social.js');
+  await db.doc('users/bd2').update({ searchKeys: nameSearchKeys('Marcus Dorsey') });
+  const found = async (q) => (await call(fns.searchPlayers, 'bd1', { query: q })).results.map((r) => r.uid).join();
+  check('partner search finds first and last names', (await found('Dor')) === 'bd2' && (await found('marcus d')) === 'bd2' && (await found('zzz')) === '');
+  await call(fns.setHandicapSource, 'bd2', { source: 'ghin', ghinNumber: '1234-567' });
+  const bh = (await db.doc('users/bd2').get()).data().handicap;
+  check('a GHIN number can be added later, and clears the badge', bh.ghinNumber === '1234567' && bh.verifiedAt === null);
+  check('a made-up GHIN number is refused', await refused(call(fns.setHandicapSource, 'bd2', { source: 'ghin', ghinNumber: '12' })));
+
+  // What the phone may write directly, checked against firestore.rules.
+  const jwt = (uid) => `${Buffer.from('{"alg":"none","typ":"JWT"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: uid, user_id: uid, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600, aud: 'the-draw-test', iss: 'https://securetoken.google.com/the-draw-test', firebase: { sign_in_provider: 'custom' } })).toString('base64url')}.`;
+  const base = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/the-draw-test/databases/(default)/documents`;
+  const val = (v) => v === null ? { nullValue: null } : Number.isInteger(v) ? { integerValue: String(v) } : v instanceof Date ? { timestampValue: v.toISOString() }
+    : typeof v === 'string' ? { stringValue: v } : Array.isArray(v) ? { arrayValue: { values: v.map(val) } } : { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, val(x)])) } };
+  const asUser = async (uid, method, doc, data) => (await fetch(`${base}/${doc}`, {
+    method, headers: { Authorization: `Bearer ${jwt(uid)}`, 'Content-Type': 'application/json' },
+    body: data ? JSON.stringify({ fields: val(data).mapValue.fields }) : undefined,
+  })).status;
+  const round = (over) => ({ userId: 'bd1', placeId: 'x', playedAt: new Date(), holes: 18, totalScore: 84, teePosition: 'middle', source: 'selfReported', attestedBy: null, roundPostId: null, ...over });
+  check('rules: a real round can be logged', (await asUser('bd1', 'PATCH', 'rounds/r_ok', round())) === 200);
+  check('rules: a score of 5 cannot', (await asUser('bd1', 'PATCH', 'rounds/r_5', round({ totalScore: 5 }))) === 403);
+  check('rules: nor a round next week', (await asUser('bd1', 'PATCH', 'rounds/r_f', round({ playedAt: new Date(Date.now() + 7 * D) }))) === 403);
+  check('rules: a player cannot mark their own round vouched for', (await asUser('bd1', 'PATCH', 'rounds/r_ok', round({ source: 'attested' }))) === 403);
+  const rp = (at) => ({ createdBy: 'bd1', slotsTotal: 4, slotsFilled: 1, joinedUserIds: [], status: 'open', timing: { mode: 'fixed', fixedTime: at } });
+  check('rules: a future round can be posted, a past one cannot',
+    (await asUser('bd1', 'PATCH', 'roundPosts/rp_ok', rp(new Date(tee(3))))) === 200 && (await asUser('bd1', 'PATCH', 'roundPosts/rp_no', rp(new Date(Date.now() - D)))) === 403);
+  check('rules: scorecard photos are for the two sides only',
+    (await asUser('ab2', 'GET', `scorecardPhotos/${b1.mid}`)) === 200 && (await asUser('bd1', 'GET', `scorecardPhotos/${b1.mid}`)) === 403);
+
+  // ================= FLOW AA: hosted event, confirmations, waitlist, prizes ==
+  console.log('\nFLOW AA: free event with the host\'s prize money, and no-shows');
+  const { attendanceSweep } = require(path + '/lib/attendance.js');
+  const H = 3600000;
+  const teeOff = Date.now() + 10 * 86400000;
+  const host = (over = {}) => call(fns.createTournament, 'org1', {
+    formatId: 'grossFoursome', name: 'Opening Day', description: '', entryFeeCents: 0, adminFeePercent: 0,
+    payoutTable: [], divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'sponsoredPrizes',
+    minEntries: 2, maxEntries: 3, registrationOpens: Date.now() - 1000, registrationCloses: teeOff - 24 * H,
+    structure: 'singleRound', roundDeadlineDays: 1, startsAt: teeOff, hostPurse: [15000, 7500, 2500], ...over,
+  });
+  check('a member cannot start a free game', await refused(call(fns.createInstantEvent, 'p1', {
+    templateId: 'headsUpFree', placeId: 'swopeTest', startsAt: teeOff, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
+  })));
+  const freeEvent = {
+    formatId: 'grossFoursome', name: 'Side event', description: '', entryFeeCents: 0, adminFeePercent: 0,
+    payoutTable: [], divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'sponsoredPrizes',
+    minEntries: 2, maxEntries: 4, registrationOpens: Date.now() - 1000, registrationCloses: teeOff - 24 * H,
+    structure: 'singleRound', roundDeadlineDays: 1, startsAt: teeOff,
+  };
+  const why = await call(fns.createTournament, 'org2', freeEvent).then(() => '', (e) => e.message);
+  check('an organizer who is not an admin cannot run a free event', /Free events are promotions/.test(why), why);
+  const whyLeague = await call(fns.createTourSeries, 'org2', {
+    name: 'Free League', season: '2027', schedule: { firstStartAt: teeOff, weeks: 2, entryFeeCents: 0, maxEntries: 8, placeIds: ['netCourse'] },
+  }).then(() => '', (e) => e.message);
+  check('nor a free league', /Free events are promotions/.test(whyLeague), whyLeague);
+  check('a prize over $1,000 is refused', await refused(host({ hostPurse: [100100] })));
+  check('cents in a prize are refused', await refused(host({ hostPurse: [1050] })));
+  check('host money and entry fees do not mix', await refused(host({ entryFeeCents: 2000 })));
+  const ho = (await host()).tournamentId;
+  await call(fns.publishTournament, 'org1', { tournamentId: ho });
+  const hE = {};
+  for (const u of ['z1', 'z2', 'z3']) hE[u] = (await call(fns.enterTournament, u, { tournamentId: ho })).entryId;
+  await call(fns.joinWaitlist, 'z4', { tournamentId: ho });
+  await call(fns.joinWaitlist, 'z5', { tournamentId: ho });
+  const hActive = async () => (await db.collection('entries').where('tournamentId', '==', ho).where('status', '==', 'active').get()).docs.map((d) => d.data().userIds[0]).sort().join();
+  await attendanceSweep(teeOff - 80 * H);
+  check('nobody is asked early', !(await db.doc(`entries/${hE.z1}`).get()).data().askedAt);
+  await attendanceSweep(teeOff - 71 * H);
+  await call(fns.confirmAttendance, 'z1', { entryId: hE.z1 });
+  check('you cannot confirm for someone else', await refused(call(fns.confirmAttendance, 'z1', { entryId: hE.z2 })));
+  await attendanceSweep(teeOff - 47 * H);
+  check('nobody is dropped before 36 hours', (await hActive()) === 'z1,z2,z3', await hActive());
+  await call(fns.confirmAttendance, 'z3', { entryId: hE.z3 });
+  await attendanceSweep(teeOff - 35 * H);
+  check('the unconfirmed spot goes to the first on the waitlist', (await hActive()) === 'z1,z3,z4', await hActive());
+  await call(fns.withdrawEntry, 'z3', { entryId: hE.z3 });
+  check('withdrawing fills from the waitlist at once', (await hActive()) === 'z1,z4,z5', await hActive());
+  await call(fns.closeRegistration, 'org1', { tournamentId: ho });
+  const cardOf = async (u) => (await db.collection('scorecards').where('tournamentId', '==', ho).where('userId', '==', u).get()).docs[0].id;
+  const z5Entry = (await db.collection('entries').where('tournamentId', '==', ho).where('userIds', 'array-contains', 'z5').get()).docs[0].id;
+  check('no-shows cannot be marked before the start', await refused(call(fns.markNoShow, 'org1', { entryId: z5Entry })));
+  await db.doc(`tournaments/${ho}`).update({ startsAt: Timestamp.fromMillis(Date.now() - H) });
+  check('a player cannot mark a no-show', await refused(call(fns.markNoShow, 'z1', { entryId: z5Entry })));
+  await call(fns.markNoShow, 'org1', { entryId: z5Entry });
+  await call(fns.submitRoundScore, 'z1', { tournamentId: ho, round: 1, gross: 80 });
+  await call(fns.submitRoundScore, 'z4', { tournamentId: ho, round: 1, gross: 80 });
+  await call(fns.confirmRoundScore, 'z4', { scorecardId: await cardOf('z1') });
+  await call(fns.confirmRoundScore, 'z1', { scorecardId: await cardOf('z4') });
+  check('hosted event completes without the no-show', (await db.doc(`tournaments/${ho}`).get()).data().status === 'complete');
+  const owed = (await call(fns.hostPrizes, 'org1', { tournamentId: ho })).prizes;
+  check('a tie splits 1st and 2nd, and 3rd stays with the host', owed.length === 2 && owed.every((p) => p.amountCents === 11250 && !p.paid), owed);
+  const hw = await call(fns.myWinnings, 'z1', {});
+  check('winner sees the host owes them', hw.hostOwesCents === 11250 && hw.waitingCents === 0, hw);
+  check('a winner cannot delete an account with an unpaid prize', await refused(call(fns.deleteAccount, 'z1', {})));
+  check('a player cannot mark a prize paid', await refused(call(fns.markHostPrizePaid, 'z4', { prizeId: owed[0].id })));
+  for (const p of owed) await call(fns.markHostPrizePaid, 'org1', { prizeId: p.id });
+  check('paid prizes show as sent', (await call(fns.myWinnings, 'z1', {})).hostOwesCents === 0);
+  const ho2 = (await host()).tournamentId;
+  await call(fns.publishTournament, 'org1', { tournamentId: ho2 });
+  check('a no-show is kept out of the next prize event', await refused(call(fns.enterTournament, 'z5', { tournamentId: ho2 })));
+  check('others can still enter', !!(await call(fns.enterTournament, 'z1', { tournamentId: ho2 })).entryId);
+  const { itemizeEntry, splitPurse } = require(path + '/lib/engine/money.js');
+  check('fees are whole dollars: $20→$2, $50→$4, $100→$7, $200→$13, $500→$20',
+    [[2000, 300], [5000, 400], [10000, 700], [20000, 1300], [50000, 2000]].every(([e, f]) => itemizeEntry(e, 6, { teamSize: 1, maxEntries: 2 }).adminCents === f));
+  check('a tournament is $1 more: $20→$3, $50→$5, $100→$8',
+    [[2000, 400], [5000, 600], [10000, 900]].every(([e, f]) => itemizeEntry(e, 6, { teamSize: 1, maxEntries: 8 }).adminCents === f));
+  check('a 2v2 team pays per partner: $40 team entry → $6', itemizeEntry(4000, 6, { teamSize: 2, maxEntries: 2 }).adminCents === 600);
+  const charge = (stake, teamSize, maxEntries, pct = 6) => itemizeEntry(stake, pct, { teamSize, maxEntries });
+  check('the card is charged stake plus fee', charge(2000, 1, 2).chargeCents === 2300 && charge(4000, 2, 2).chargeCents === 4600 && charge(5000, 1, 8).chargeCents === 5600);
+  check('the whole stake goes to the prizes', charge(2000, 1, 2).prizeCents === 2000 && charge(5000, 1, 8).prizeCents === 5000);
+  check('a 0% event adds nothing', charge(2000, 1, 2, 0).chargeCents === 2000 && charge(0, 1, 2).chargeCents === 0);
+  // Stripe's listed rates: 2.9% + 30¢ a card, 0.25% + 25¢ a payout, $2 a month per paid player.
+  const matchNet = (stake, team) => {
+    const { chargeCents, adminCents } = charge(stake * team, team, 2);
+    return 2 * adminCents - 2 * (chargeCents * 0.029 + 30) - team * 225 - 2 * stake * team * 0.0025;
+  };
+  const stakes = Array.from({ length: 181 }, (_, i) => 2000 + i * 100);
+  check('a tournament always costs more than a match', stakes.every((s) => charge(s, 1, 8).adminCents > charge(s, 1, 2).adminCents));
+  check('no match from $20 to $200 costs us more than its fee', stakes.every((s) => matchNet(s, 1) > 0 && matchNet(s, 2) > 0));
+  check('a whole-dollar pot pays whole-dollar prizes', splitPurse(3400, [70, 30]).join() === '2400,1000', splitPurse(3400, [70, 30]));
+
+  // ---- League chat alerts everyone else in the league ----
+  await db.doc('tourSeries/chatLeague').set({ marketId: 'kc', name: 'Chat League', status: 'active' });
+  await db.doc('threads/chatLeague').set({ memberIds: ['p1', 'p2', 'p3'] });
+  await fns.onChatMessage.run({ params: { threadId: 'chatLeague', messageId: 'm1' }, data: { data: () => ({ authorId: 'p1', authorName: 'P One', text: 'Who is in Tuesday?' }) } });
+  const lgNotes = (await db.collection('notifications').where('threadId', '==', 'chatLeague').get()).docs.map((d) => d.data());
+  check('league chat alerts the others and links to the league', lgNotes.map((n) => n.userId).sort().join() === 'p2,p3' && lgNotes.every((n) => n.link === '/tour'), lgNotes);
+
+  // ---- What the card is actually charged, with a stand-in for Stripe ----
+  const stripeLib = require(path + '/lib/lib/stripe.js');
+  const asked = { held: [], charged: [], refunded: [] };
+  Object.assign(stripeLib, {
+    stripeEnabled: () => true,
+    ensureCustomer: async () => 'cus_test',
+    authorizeEntryFee: async (a) => { asked.held.push(a.amountCents); return { id: `pi_hold_${asked.held.length}`, client_secret: 's' }; },
+    captureIntent: async () => ({}),
+    chargeSavedMethod: async (a) => { asked.charged.push(a.amountCents); return { id: 'pi_saved' }; },
+    refundIntent: async (id) => { asked.refunded.push(id); return {}; },
+  });
+  const ct = 'chargeTest1';
+  await db.doc(`tournaments/${ct}`).set({
+    marketId: 'kc', formatId: 'singlesMatch', createdBy: 'org1', name: 'Charge Test',
+    description: '', entryFeeCents: 2000, adminFeePercent: 6,
+    payoutTable: [{ division: 'gross', place: 1, sharePercent: 100 }],
+    divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse',
+    sponsoredPrizes: null, minEntries: 2, maxEntries: 2,
+    registrationOpens: Timestamp.fromMillis(Date.now() - 1000), registrationCloses: Timestamp.fromMillis(Date.now() + 86400000),
+    eligibility: {}, structure: 'bracket', roundDeadlineDays: 1, status: 'open', entryIds: [],
+  });
+  await makeUser('ch1', 'Charge One', 8);
+  await makeUser('ch2', 'Charge Two', 9);
+  await call(fns.enterTournament, 'ch1', { tournamentId: ct });
+  await call(fns.enterTournament, 'ch2', { tournamentId: ct });
+  check('joining a $20 match holds $23', asked.held.join() === '2300,2300', asked.held);
+  const ctEntries = (await db.collection('entries').where('tournamentId', '==', ct).get()).docs;
+  await ctEntries[0].ref.update({ paymentStatus: 'authorized' });
+  await ctEntries[1].ref.update({ paymentStatus: 'methodSaved', paymentMethodId: 'pm_1' });
+  await call(fns.closeRegistration, 'org1', { tournamentId: ct });
+  check('a saved card is charged $23 too', asked.charged.join() === '2300', asked.charged);
+  const ctRows = async (type) => (await db.collection('ledger').where('tournamentId', '==', ct).get()).docs.map((d) => d.data()).filter((r) => r.type === type).map((r) => r.amountCents).join();
+  check('the ledger splits it $20 to prizes, $3 fee', (await ctRows('entryFee')) === '2000,2000' && (await ctRows('adminFee')) === '300,300', [await ctRows('entryFee'), await ctRows('adminFee')]);
+  const ctMatch = (await db.collection('matches').where('tournamentId', '==', ct).get()).docs[0];
+  await ctMatch.ref.update({ unreported: true });
+  await call(fns.voidUnplayedMatch, 'org1', { matchId: ctMatch.id });
+  check('voiding the match refunds the fee as well', asked.refunded.length === 2 && (await ctRows('refund')) === '2300,2300', [asked.refunded, await ctRows('refund')]);
 
   console.log(`\n========== ${pass} passed, ${fail} failed ==========`);
   process.exit(fail ? 1 : 0);

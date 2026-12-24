@@ -18,6 +18,7 @@ import {
   requireAuth,
   requireActive,
   requireOrganizer,
+  requirePromoter,
   getUser,
   getPrivate,
   setPrivate,
@@ -26,7 +27,6 @@ import {
   deriveStats,
   writeLedger,
   mostPlayed,
-  writeReputation,
 } from './shared';
 import {
   checkEligibility,
@@ -34,8 +34,8 @@ import {
   FREE_ELIGIBILITY,
   type EligibilityRules,
 } from './engine/eligibility';
-import { itemizeEntry } from './engine/money';
-import { createBracketMatches, createPodMatches, createScorecards } from './lib/matchgen';
+import { isStake, itemizeEntry, VERIFIED_STAKE_CENTS } from './engine/money';
+import { createBracketMatches, createPodMatches, createScorecards, netAllowanceFor } from './lib/matchgen';
 import { makePods } from './engine/pods';
 import {
   authorizeEntryFee,
@@ -49,6 +49,7 @@ import {
   ensureCustomer,
   stripeEnabled,
 } from './lib/stripe';
+import { fillFromWaitlist } from './attendance';
 import { notify } from './lib/notify';
 
 interface FormatDoc {
@@ -105,11 +106,32 @@ export const createTournament = onCall(async (req) => {
     roundDeadlineDays: number;
     placeId?: string | null; // designated course (enables net at that course)
     fromRequestId?: string;
+    /** Whether handicaps count. 'none' plays everyone straight up. */
+    strokes?: 'full' | 'none';
+    /** One-day event: the first tee time. Players are asked to confirm before it. */
+    startsAt?: number | null;
+    /** Cash the host puts up, in cents, by place. Only for a free event. */
+    hostPurse?: number[] | null;
   };
 
   const isPaid = d.entryFeeCents > 0;
   if (!Number.isInteger(d.entryFeeCents) || d.entryFeeCents < 0) {
     throw new HttpsError('invalid-argument', 'entryFeeCents must be a non-negative integer.');
+  }
+  if (!isPaid) requirePromoter(user);
+  const hostPurse = d.hostPurse ?? [];
+  if (hostPurse.length > 0) {
+    if (isPaid) throw new HttpsError('invalid-argument', 'Money you put up is for a free event.');
+    if (hostPurse.length > 10 || hostPurse.some((c) => !Number.isInteger(c) || c < 100 || c > 100_000 || c % 100 !== 0)) {
+      // $1,000 is also the most an amateur golfer may accept.
+      throw new HttpsError('invalid-argument', 'Each prize must be a whole dollar amount from $1 to $1,000.');
+    }
+    if (hostPurse.some((c, i) => i > 0 && c > hostPurse[i - 1])) {
+      throw new HttpsError('invalid-argument', 'A lower place can’t pay more than the one above it.');
+    }
+  }
+  if (d.startsAt != null && d.startsAt <= d.registrationCloses) {
+    throw new HttpsError('invalid-argument', 'Entries have to close before the first tee time.');
   }
   if (isPaid) {
     // Paid events require the paid flag on the organizer AND the market switch.
@@ -121,7 +143,6 @@ export const createTournament = onCall(async (req) => {
     }
   }
   // A free event has no pot — its share grid is moot, so skip the sum check.
-  if (isPaid) validatePayoutTable(d.payoutTable, d.prizeType === 'cashPurse');
   // Prizes put up by the organizer/sponsor: shown before entry, never pooled.
   let sponsoredPrizes: { place: number; description: string; value: string }[] | null = null;
   if (Array.isArray(d.sponsoredPrizes) && d.sponsoredPrizes.length > 0) {
@@ -134,6 +155,14 @@ export const createTournament = onCall(async (req) => {
   }
 
   const format = await getFormat(d.formatId);
+  if (isPaid && !isStake(d.entryFeeCents, format.teamSize)) {
+    throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200 a player.');
+  }
+  // Skins split the pot over the skins won, so there's no table to publish.
+  if (isPaid && format.scoring !== 'skins') validatePayoutTable(d.payoutTable, d.prizeType === 'cashPurse');
+  if (d.strokes === 'none' && (d.divisionMode !== 'grossOnly' || d.payoutTable.some((r) => r.division === 'net'))) {
+    throw new HttpsError('invalid-argument', 'A net prize needs strokes. Turn strokes on, or pay the lowest score only.');
+  }
   if (isPaid && !format.eligibleForMoney) {
     throw new HttpsError('failed-precondition', 'This format is not eligible for money events.');
   }
@@ -142,7 +171,7 @@ export const createTournament = onCall(async (req) => {
   // its published purse would quietly flow to the gross winner — the exact
   // player the net division exists to protect would fund the shark's prize.
   const hasNetRows = d.payoutTable.some((r) => r.division === 'net');
-  if ((hasNetRows || d.divisionMode === 'netOnly') && format.scoring !== 'matchPlay') {
+  if ((hasNetRows || d.divisionMode === 'netOnly') && format.scoring === 'strokePlay') {
     const netCourseId = format.designatedCourses?.[0] ?? d.placeId ?? null;
     const course = netCourseId
       ? ((await db.doc(`courses/${netCourseId}`).get()).data() as
@@ -171,6 +200,7 @@ export const createTournament = onCall(async (req) => {
   const eligibility: EligibilityRules = {
     ...base,
     ...(isPaid && !indexLoadBearing ? { requiresVerifiedIndex: false } : {}),
+    ...(isPaid && d.entryFeeCents / format.teamSize >= VERIFIED_STAKE_CENTS ? { requiresGhinVerified: true } : {}),
     ...(d.eligibility ?? {}),
   };
 
@@ -185,6 +215,8 @@ export const createTournament = onCall(async (req) => {
     adminFeePercent: d.adminFeePercent ?? 0,
     payoutTable: d.payoutTable,
     divisionMode: d.divisionMode,
+    strokes: d.strokes ?? 'full',
+    handicapAllowanceOverride: d.strokes === 'none' ? null : netAllowanceFor(format, d.divisionMode),
     doubleDipRule: d.doubleDipRule,
     prizeType: d.prizeType,
     sponsoredPrizes,
@@ -196,6 +228,8 @@ export const createTournament = onCall(async (req) => {
     structure: d.structure,
     roundDeadlineDays: d.roundDeadlineDays ?? 7,
     placeId: d.placeId ?? null,
+    ...(d.startsAt != null ? { startsAt: Timestamp.fromMillis(d.startsAt), confirmRequired: true } : {}),
+    ...(hostPurse.length > 0 ? { hostPurse } : {}),
     status: 'draft',
     entryIds: [],
   });
@@ -233,7 +267,7 @@ export const cancelTournament = onCall<{ tournamentId: string }>(async (req) => 
   // money is captured the event plays out (or an organizer voids a specific
   // unplayed match, which refunds) — cancelling here would strand captured money.
   if (t.status !== 'draft' && t.status !== 'open') {
-    throw new HttpsError('failed-precondition', 'This event has already locked — money is captured, so it can’t be cancelled here.');
+    throw new HttpsError('failed-precondition', 'This event has already locked. Money is captured, so it can’t be cancelled here.');
   }
   await voidAllAuthorizations(req.data.tournamentId);
   await ref.update({ status: 'cancelled' });
@@ -241,15 +275,25 @@ export const cancelTournament = onCall<{ tournamentId: string }>(async (req) => 
 });
 
 // ---------------------------------------------------------------------------
-export const enterTournament = onCall(async (req) => {
-  const uid = requireAuth(req.auth);
+interface EntryRequest {
+  tournamentId: string;
+  partnerId?: string;
+  teamId?: string;
+  teamName?: string;
+}
+
+export const enterTournament = onCall<EntryRequest>(async (req) => enterFor(requireAuth(req.auth), req.data));
+
+/** Skins are decided hole by hole, so totals and missing holes work differently. */
+export async function isSkinsEvent(tournamentId: string): Promise<boolean> {
+  const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as { formatId?: string } | undefined;
+  if (!t?.formatId) return false;
+  return ((await db.doc(`formats/${t.formatId}`).get()).data() as { scoring?: string } | undefined)?.scoring === 'skins';
+}
+
+/** Enter `uid` as captain. Also used when a partner accepts an invite to a free event. */
+export async function enterFor(uid: string, { tournamentId, partnerId, teamId, teamName }: EntryRequest) {
   const user = await requireActive(uid);
-  const { tournamentId, partnerId, teamId, teamName } = req.data as {
-    tournamentId: string;
-    partnerId?: string;
-    teamId?: string;
-    teamName?: string;
-  };
 
   const tRef = db.doc(`tournaments/${tournamentId}`);
   const t = (await tRef.get()).data() as
@@ -281,6 +325,13 @@ export const enterTournament = onCall(async (req) => {
   // act, the PLATFORM takes the fee, and the creator is just a player.
   if (t.createdBy === uid && t.adminFeePercent > 0 && !(t as { isInstant?: boolean }).isInstant) {
     throw new HttpsError('permission-denied', 'You cannot enter an event you take a fee from.');
+  }
+
+  if (((t as { hostPurse?: number[] }).hostPurse ?? []).length > 0) {
+    const missed = await db.collection('reputationEvents').where('userId', '==', uid).where('type', '==', 'noShow').get();
+    if (missed.docs.some((d) => (d.data().timestamp as Timestamp).toMillis() > now - 60 * 86_400_000)) {
+      throw new HttpsError('failed-precondition', 'You missed an event without cancelling, so prize events are closed to you for 60 days.');
+    }
   }
 
   const isPaid = t.entryFeeCents > 0;
@@ -408,7 +459,10 @@ export const enterTournament = onCall(async (req) => {
       }
       if (paymentMode === 'authorize') {
         const pi = await authorizeEntryFee({
-          amountCents: t.entryFeeCents,
+          amountCents: itemizeEntry(t.entryFeeCents, t.adminFeePercent, {
+            teamSize: format.teamSize,
+            maxEntries: t.maxEntries,
+          }).chargeCents,
           customerId,
           tournamentId,
           entryId: entryRef.id,
@@ -444,7 +498,7 @@ export const enterTournament = onCall(async (req) => {
   // Reputation: committing to an event you entered.
   await maybeLockWhenFull(tournamentId); // free events fill right here (#2)
   return { entryId: entryRef.id, clientSecret, paymentMode };
-});
+}
 
 // ---------------------------------------------------------------------------
 // confirmEntryPayment — the client calls this after Stripe Elements succeeds.
@@ -471,7 +525,7 @@ export const confirmEntryPayment = onCall<{ entryId: string }>(async (req) => {
   if (e.paymentMode === 'setup' && e.setupIntentId) {
     const si = await retrieveSetupIntent(e.setupIntentId);
     if (si.status !== 'succeeded' || !si.payment_method) {
-      throw new HttpsError('failed-precondition', 'Card was not saved — try again.');
+      throw new HttpsError('failed-precondition', 'Card was not saved. Try again.');
     }
     await eRef.update({
       paymentStatus: 'methodSaved',
@@ -484,7 +538,7 @@ export const confirmEntryPayment = onCall<{ entryId: string }>(async (req) => {
   if (e.paymentIntentId) {
     const pi = await retrievePaymentIntent(e.paymentIntentId);
     if (pi.status !== 'requires_capture') {
-      throw new HttpsError('failed-precondition', 'Payment was not completed — try again.');
+      throw new HttpsError('failed-precondition', 'Payment was not completed. Try again.');
     }
     await eRef.update({ paymentStatus: 'authorized' });
     await maybeLockWhenFull(e.tournamentId); // last paid seat → lock now (#2)
@@ -524,6 +578,7 @@ export const withdrawEntry = onCall<{ entryId: string }>(async (req) => {
   await db.doc(`tournaments/${e.tournamentId}`).update({ entryIds: FieldValue.arrayRemove(req.data.entryId) });
   await eRef.update({ status: 'withdrawn' });
   await removeThreadMembers(e.tournamentId, (e as unknown as { userIds?: string[] }).userIds ?? [uid]);
+  await fillFromWaitlist(e.tournamentId);
   return { ok: true };
 });
 
@@ -617,14 +672,17 @@ export async function runClose(tournamentId: string) {
     await Promise.all(
       entries.flatMap((e) =>
         (e.userIds as string[]).map((u) =>
-          notify({ userId: u, title: `${t.name} cancelled`, body: "It didn't fill — your hold was released and nothing was charged.", deadlineCritical: true, link: `/tournaments/${tournamentId}` }),
+          notify({ userId: u, title: `${t.name} cancelled`, body: "It didn't fill. Your hold was released and nothing was charged.", deadlineCritical: true, link: `/tournaments/${tournamentId}` }),
         ),
       ),
     );
     return;
   }
 
-  const { prizeCents, adminCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent);
+  const { prizeCents, adminCents, chargeCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent, {
+    teamSize: (await getFormat(t.formatId)).teamSize,
+    maxEntries: t.maxEntries,
+  });
 
   // Collect the money — capture holds, charge saved methods. Per-entry
   // isolation: one declined card drops THAT entry, never jams the event.
@@ -639,7 +697,7 @@ export async function runClose(tournamentId: string) {
         } else if (e.paymentStatus === 'methodSaved' && e.paymentMethodId) {
           const captainPriv = await getPrivate(e.captainId);
           const pi = await chargeSavedMethod({
-            amountCents: t.entryFeeCents,
+            amountCents: chargeCents,
             customerId: captainPriv.stripeCustomerId as string,
             paymentMethodId: e.paymentMethodId,
             tournamentId,
@@ -683,7 +741,7 @@ export async function runClose(tournamentId: string) {
           try { await refundIntent(piId); } catch (err) { console.error(`refund failed for ${e.id}: ${(err as Error).message}`); }
         }
         await db.doc(`entries/${e.id}`).update({ paymentStatus: 'refunded' });
-        await notify({ userId: e.captainId, title: `${t.name} cancelled`, body: 'Too many payment failures left the field short. Your stake was refunded in full.', deadlineCritical: true, link: `/tournaments/${tournamentId}` });
+        await notify({ userId: e.captainId, title: `${t.name} cancelled`, body: 'Too many payment failures left the field short. Your full payment was refunded, fee included.', deadlineCritical: true, link: `/tournaments/${tournamentId}` });
       }
       await tRef.update({ status: 'cancelled' });
       return;
@@ -718,12 +776,7 @@ export async function runClose(tournamentId: string) {
         'scheduling.bookedBy': t.createdBy,
         status: 'scheduled',
         scorekeeperUid: keeper,
-        committedRecorded: true,
       });
-      const now = Date.now();
-      for (const e of entries) {
-        for (const u of e.userIds) await writeReputation(u, 'committed', `${tournamentId}_r1_m0`, now);
-      }
     }
   } else if (t.structure === 'pods' || format?.advancement === 'roundRobin') {
     const pods = makePods(entriesBySeed);
@@ -784,7 +837,8 @@ export async function runClose(tournamentId: string) {
 
     // An instant net event overrides the format's (null) allowance with its
     // stored percent so the net division actually gets strokes.
-    const allowance = t.handicapAllowanceOverride ?? format?.handicapAllowance ?? null;
+    // A net event with strokes switched off plays straight up.
+    const allowance = t.strokes === 'none' ? null : t.handicapAllowanceOverride ?? format?.handicapAllowance ?? null;
     await createScorecards(
       tournamentId,
       entries.map((e) => ({
@@ -840,9 +894,9 @@ export async function runClose(tournamentId: string) {
           body:
             format?.scoring === 'matchPlay'
               ? entries.length === 2
-                ? 'Your match is set — confirm the tee time, chat, and keep score inside.'
-                : 'The draw is made — open your match to schedule it.'
-              : 'The field is locked — your group and live scoring are on the event page.',
+                ? 'Your match is set. Confirm the tee time, chat, and keep score inside.'
+                : 'The draw is made. Open your match to schedule it.'
+              : 'The field is locked. Your group and live scoring are on the event page.',
           deadlineCritical: true,
           link: `/tournaments/${tournamentId}`,
         }),

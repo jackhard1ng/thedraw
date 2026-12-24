@@ -1,17 +1,22 @@
 /**
  * App shell + routing. Three gates, in order:
- *   1. not signed in            -> SignIn (phone/Google)
+ *   1. not signed in            -> browse everything; joining asks for an account
  *   2. signed in, no profile    -> Onboarding (creates users doc)
  *   3. signed in, has profile   -> the app (board is home)
  */
 import { useEffect } from 'react';
-import { BrowserRouter, Route, Routes, Navigate, useNavigate } from 'react-router-dom';
+import { BrowserRouter, Link, Route, Routes, Navigate, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { AuthProvider, useAuth } from '@/context/AuthContext';
 import { Spinner } from '@/components/ui';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { BottomNav } from '@/components/BottomNav';
 import { Masthead } from '@/components/Mark';
 import { Landing } from '@/features/landing/Landing';
+import { SignIn } from '@/features/auth/SignIn';
+import { cityFor } from '@/lib/markets';
+import { rememberPage, takeRememberedPage } from '@/lib/returnTo';
+import { TournamentListPage } from '@/features/tournaments/TournamentListPage';
+import { TourPage } from '@/features/tour/TourPage';
 import { Onboarding } from '@/features/onboarding/Onboarding';
 import { BoardPage } from '@/features/board/BoardPage';
 import { CreatePostPage } from '@/features/board/CreatePostPage';
@@ -27,49 +32,73 @@ import { TournamentBracketPage } from '@/features/tournaments/TournamentBracketP
 import { TournamentLeaderboardPage } from '@/features/tournaments/TournamentLeaderboardPage';
 import { PublicMatchPage } from '@/features/spectating/PublicMatchPage';
 import { ResultsFeed } from '@/features/spectating/ResultsFeed';
-import { OrderOfMerit } from '@/features/spectating/OrderOfMerit';
+import { NotFound } from '@/components/NotFound';
 import { legalRoutes, TermsPage, PrivacyPage, RefundsPage, SupportPage } from '@/features/legal';
 
-/**
- * Signed-out chrome for public spectating pages: masthead + a persistent
- * "sign in" strip instead of the app's bottom nav.
- */
+/** Same chrome as the app, with sign-up where a member's own things would be. */
 function PublicShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-dvh pb-16">
-      <Masthead marketName="Kansas City" />
+      <Masthead
+        marketName={cityFor(null).name}
+        right={
+          <Link
+            to="/join"
+            onClick={() => rememberPage()}
+            className="rounded-md bg-white px-3 py-1 font-display text-sm font-semibold text-tournament"
+          >
+            Sign up
+          </Link>
+        }
+      />
       {children}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-paper-raised/95 p-3 text-center backdrop-blur">
-        <a
-          href="/"
-          className="font-display uppercase tracking-wide text-sm text-tournament"
-          onClick={() => {
-            // Remember where they were, so a shared event link survives signup
-            // and drops them back on the game instead of a strange board.
-            localStorage.setItem(RETURN_TO_KEY, window.location.pathname);
-          }}
-        >
-          The Draw — sign in to play →
-        </a>
-      </div>
+      <BottomNav />
     </div>
   );
 }
 
-const RETURN_TO_KEY = 'thedraw.returnTo';
+/** A page that needs an account. Signing in reveals the page at the same URL. */
+function JoinGate() {
+  useEffect(() => rememberPage(), []);
+  return <SignIn />;
+}
 
-/** After auth, bounce once to the deep link the visitor started on. */
+/** Pages about the member, or that create something. Visitors get sign-up. */
+const MEMBER_PATHS = [
+  '/post/new',
+  '/rounds/new',
+  '/me',
+  '/profile',
+  '/inbox',
+  '/players/:uid',
+  '/tournaments/new-game',
+  '/tournaments/:id/scorecard',
+  '/matches/:id',
+  '/organizer/*',
+  '/request-event',
+  '/winnings',
+  '/payouts',
+  '/wallet',
+];
+
+/** After auth, bounce once to the page the visitor started on. */
 function ReturnToRedirect() {
   const nav = useNavigate();
   useEffect(() => {
-    const dest = localStorage.getItem(RETURN_TO_KEY);
-    if (dest && dest !== '/' && dest !== window.location.pathname) {
-      localStorage.removeItem(RETURN_TO_KEY);
-      nav(dest, { replace: true });
-    } else if (dest) {
-      localStorage.removeItem(RETURN_TO_KEY);
-    }
+    const here = window.location.pathname + window.location.search;
+    const dest = takeRememberedPage() ?? (here === '/join' ? '/' : here);
+    if (dest !== here) nav(dest, { replace: true });
   }, [nav]);
+  return null;
+}
+
+/** A new page opens at its top. Going back keeps your place. */
+function ScrollToTop() {
+  const { pathname } = useLocation();
+  const how = useNavigationType();
+  useEffect(() => {
+    if (how !== 'POP') window.scrollTo(0, 0);
+  }, [pathname, how]);
   return null;
 }
 
@@ -85,26 +114,32 @@ function Shell() {
   }
 
   if (!fbUser) {
-    // Spectating is PUBLIC (§5 + firestore.rules): shared links to posts,
-    // tournaments, brackets, results, and match pages must open for a
-    // signed-out visitor — the whole point of a shareable competitive record.
+    // Browsing is PUBLIC (§5 + firestore.rules): a visitor can look at the
+    // board, tournaments, brackets and results, and is asked for an account
+    // only when they join, post, or open a member's profile.
     return (
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route path="/join" element={<SignIn />} />
+        {MEMBER_PATHS.map((p) => (
+          <Route key={p} path={p} element={<JoinGate />} />
+        ))}
+        <Route path="/tournaments" element={<PublicShell><TournamentListPage /></PublicShell>} />
+        <Route path="/tour" element={<PublicShell><TourPage /></PublicShell>} />
         <Route path="/post/:postId" element={<PublicShell><PostDetailPage /></PublicShell>} />
         <Route path="/tournaments/:id" element={<PublicShell><TournamentDetailPage /></PublicShell>} />
         <Route path="/tournaments/:id/bracket" element={<PublicShell><TournamentBracketPage /></PublicShell>} />
         <Route path="/tournaments/:id/leaderboard" element={<PublicShell><TournamentLeaderboardPage /></PublicShell>} />
         <Route path="/m/:id" element={<PublicShell><PublicMatchPage /></PublicShell>} />
         <Route path="/results" element={<PublicShell><ResultsFeed /></PublicShell>} />
-        <Route path="/standings" element={<PublicShell><OrderOfMerit /></PublicShell>} />
+        <Route path="/standings" element={<Navigate to="/results?view=standings" replace />} />
         {/* Legal + support must resolve signed-out — Stripe/app-store crawlers
             and shared links reach them without an account. */}
         <Route path="/terms" element={<PublicShell><TermsPage /></PublicShell>} />
         <Route path="/privacy" element={<PublicShell><PrivacyPage /></PublicShell>} />
         <Route path="/refunds" element={<PublicShell><RefundsPage /></PublicShell>} />
         <Route path="/support" element={<PublicShell><SupportPage /></PublicShell>} />
-        <Route path="*" element={<Landing />} />
+        <Route path="*" element={<PublicShell><NotFound /></PublicShell>} />
       </Routes>
     );
   }
@@ -114,11 +149,13 @@ function Shell() {
     <div className="min-h-dvh pb-16">
       <ReturnToRedirect />
       <Masthead
-        marketName={profile.marketId === 'kc' ? 'Kansas City' : profile.marketId.toUpperCase()}
+        marketName={cityFor(profile.marketId).name}
         right={<Bell />}
       />
       <Routes>
         <Route path="/" element={<BoardPage />} />
+        {/* ReturnToRedirect moves them on from here. */}
+        <Route path="/join" element={<Spinner />} />
         <Route path="/post/new" element={<CreatePostPage />} />
         <Route path="/post/:postId" element={<PostDetailPage />} />
         <Route path="/rounds/new" element={<LogRoundPage />} />
@@ -130,7 +167,7 @@ function Shell() {
             organizer, payments) — mounted from the feature manifest. */}
         {featureRoutes}
         {legalRoutes}
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
       <BottomNav />
     </div>
@@ -142,6 +179,7 @@ export default function App() {
     <ErrorBoundary>
       <AuthProvider>
         <BrowserRouter>
+          <ScrollToTop />
           <Shell />
         </BrowserRouter>
       </AuthProvider>

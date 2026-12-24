@@ -31,7 +31,7 @@ const monthYear = (ts: Ts | null | undefined) =>
 function sourceExplainer(user: User): string {
   const h = user.handicap;
   if (h.source === 'self') {
-    return `Self-declared — they entered this number themselves; nobody has checked it. Updated ${shortDate(h.updatedAt ?? user.createdAt)}.`;
+    return `Self-declared. They entered this number themselves; nobody has checked it. Updated ${shortDate(h.updatedAt ?? user.createdAt)}.`;
   }
   if (!h.verifiedAt) {
     return `${h.source === 'ghin' ? 'GHIN' : 'Linked record'} claimed, not yet checked by an organizer. Updated ${shortDate(h.updatedAt ?? user.createdAt)}.`;
@@ -64,10 +64,10 @@ function Reliability({ user, userId }: { user: User; userId: string }) {
   return (
     <div className="space-y-1 text-sm">
       {committed === 0 ? (
-        <p className="text-ink-faint">New to The Draw — no committed rounds yet.</p>
+        <p className="text-ink-faint">New to The Draw. No rounds played yet.</p>
       ) : (
         <p className="text-ink">
-          Played <Num>{played}</Num> of <Num>{committed}</Num> committed rounds
+          Played <Num>{played}</Num> of <Num>{committed}</Num> {committed === 1 ? 'round' : 'rounds'} signed up for
         </p>
       )}
       <p className="text-ink-soft">
@@ -75,6 +75,28 @@ function Reliability({ user, userId }: { user: User; userId: string }) {
         {late === 1 ? '' : 's'} <span className="text-ink-faint">· last 12 months</span>
       </p>
       <p className="text-xs text-ink-faint">Member since {monthYear(user.createdAt)}</p>
+    </div>
+  );
+}
+
+/** Totals from the people they've played, in words, and only ever good news. */
+function Trust({ userId }: { userId: string }) {
+  const [t, setT] = useState<{ handicapRight: string | null; playAgain: string | null } | null>(null);
+  useEffect(
+    () =>
+      onSnapshot(
+        doc(db, 'playerTrust', userId),
+        (s) => setT((s.data() as { handicapRight: string | null; playAgain: string | null } | undefined) ?? null),
+        () => setT(null),
+      ),
+    [userId],
+  );
+  if (!t || (!t.handicapRight && !t.playAgain)) return null;
+  const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+  return (
+    <div className="mt-3 space-y-1 text-sm text-ink">
+      {t.handicapRight && <p>{cap(t.handicapRight)} they've played say their handicap is about right.</p>}
+      {t.playAgain && <p>{cap(t.playAgain)} would play with them again.</p>}
     </div>
   );
 }
@@ -168,7 +190,7 @@ function HeadToHead({ userId, viewerId }: { userId: string; viewerId: string }) 
   if (!rows || record.n === 0) return null;
   return (
     <Card className="mt-4 p-3 text-sm">
-      <span className="font-display uppercase tracking-wide text-xs text-ink-faint">You vs them</span>
+      <span className="font-display text-sm text-ink-faint">You vs them</span>
       <span className="ml-2 text-ink">
         <Num>{record.w}</Num>–<Num>{record.l}</Num> in <Num>{record.n}</Num> match{record.n === 1 ? '' : 'es'}
       </span>
@@ -298,7 +320,7 @@ export function PlayerProfilePage() {
       <Card className="mt-6 p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="font-display uppercase tracking-wide text-xs text-ink-faint">Plays off</p>
+            <p className="font-display text-sm text-ink-faint">Plays off</p>
             <p className="mt-1 text-xl">
               <Num>{indexLine(user.handicap, user.tourIndex)}</Num>
             </p>
@@ -319,8 +341,8 @@ export function PlayerProfilePage() {
         <p className="mt-3 border-t border-rule pt-2 text-xs text-ink-soft">{sourceExplainer(user)}</p>
         {user.tourIndex != null && (
           <p className="mt-1 text-xs text-ink-soft">
-            Tour Index <Num>{formatIndex(user.tourIndex)}</Num> is set by an organizer from their play here —
-            it's the number used when they enter competitions.
+            Tour Index <Num>{formatIndex(user.tourIndex)}</Num> is set by an organizer from their play here.
+            It's the number used when they enter competitions.
           </p>
         )}
       </Card>
@@ -328,6 +350,7 @@ export function PlayerProfilePage() {
       <div className="mt-6">
         <SectionHeader>Reliability</SectionHeader>
         <Reliability user={user} userId={uid} />
+        <Trust userId={uid} />
       </div>
 
       <div className="mt-6">

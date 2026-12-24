@@ -15,13 +15,15 @@
  *     stop a few days out and tells last week's field it's open. An organizer
  *     sets the season up ONCE.
  *
- * Fee: configurable per series (default 10%) — never hardcoded. A muni league
+ * Fee: configurable per series (default 6%, see itemizeEntry) — never hardcoded. A muni league
  * lives on thin margins; the platform prices the work, not the tradition.
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, Timestamp, requireAuth, requireOrganizer, getUser } from './shared';
+import { db, Timestamp, requireAuth, requireOrganizer, requirePromoter, getUser } from './shared';
 import { DEFAULT_PAID_ELIGIBILITY, FREE_ELIGIBILITY } from './engine/eligibility';
 import { notify } from './lib/notify';
+import { isStake } from './engine/money';
+import { netAllowanceFor } from './lib/matchgen';
 
 const WEEK_MS = 7 * 86_400_000;
 /** Create next week's stop this far ahead of its first tee. */
@@ -45,8 +47,8 @@ export interface SeriesSchedule {
  * green. Organizers edit them per league; the defaults are Jack's:
  */
 export const DEFAULT_LEAGUE_RULES =
-  'Green fees are paid at the course each week — your entry covers the purse and platform only. ' +
-  'No gimmes — putt everything out. ' +
+  'Everyone pays for their own tee time, at the course, each week. What you pay here covers your stake and the fee only. ' +
+  'No gimmes. Putt everything out. ' +
   'Double par is the max on any hole: pick up and write it down. ' +
   'Play it as it lies; agree any local relief on the first tee. ' +
   'Scores are attested by your group.';
@@ -83,7 +85,11 @@ export const createTourSeries = onCall<{
     if (!s.placeIds?.length) {
       throw new HttpsError('invalid-argument', 'Pick at least one course for the rotation.');
     }
-    const feePct = s.adminFeePercent ?? 10;
+    if (s.entryFeeCents && !isStake(s.entryFeeCents)) {
+      throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200.');
+    }
+    if (!s.entryFeeCents) requirePromoter(user);
+    const feePct = s.adminFeePercent ?? 6;
     if (feePct < 0 || feePct > 30) {
       throw new HttpsError('invalid-argument', 'Admin fee must be 0–30%.');
     }
@@ -147,6 +153,8 @@ async function createStopInternal(
   const startsAt = s.firstStartAt + (weekNumber - 1) * WEEK_MS;
   const placeId = s.placeIds[(weekNumber - 1) % s.placeIds.length];
 
+  const format = (await db.doc('formats/grossFoursome').get()).data();
+
   const tRef = db.collection('tournaments').doc();
   await tRef.set({
     marketId,
@@ -155,7 +163,7 @@ async function createStopInternal(
     seriesId,
     weekNumber,
     name: `${series.name} · Week ${weekNumber}`,
-    description: `Tour stop — ${series.season}`,
+    description: `Tour stop: ${series.season}`,
     rules: series.rules ?? DEFAULT_LEAGUE_RULES,
     entryFeeCents: s.entryFeeCents,
     adminFeePercent: s.entryFeeCents > 0 ? s.adminFeePercent : 0,
@@ -169,6 +177,7 @@ async function createStopInternal(
           ]
         : [],
     divisionMode: 'both',
+    handicapAllowanceOverride: netAllowanceFor(format, 'both'),
     doubleDipRule: 'onePrizePerPlayer',
     prizeType: 'cashPurse',
     sponsoredPrizes: null,
@@ -249,7 +258,7 @@ export async function tourSweep(now: number) {
           await notify({
             userId: u,
             title: `${s.name}: Week ${nextWeek} is open`,
-            body: `${course?.name ?? 'This week’s course'} — enter now. Missed weeks are fine: your best ${s.schedule.countBest} weeks count.`,
+            body: `${course?.name ?? 'This week’s course'}. Enter now. Missed weeks are fine: your best ${s.schedule.countBest} weeks count.`,
             link: `/tournaments/${tid}`,
           });
         }
@@ -265,7 +274,7 @@ export const createTourStop = onCall<{
   startsAt: number; // epoch ms — first held tee time
   teeTimesHeld: number; // 3-4 consecutive
   entryFeeCents: number;
-  adminFeePercent?: number; // priced per series/stop — default 10, never 25
+  adminFeePercent?: number; // priced per series/stop — default 6
   maxEntries: number;
   flights: { min: number; max: number }[]; // e.g. [{min:0,max:9},{min:10,max:30}]
 }>(async (req) => {
@@ -283,6 +292,8 @@ export const createTourStop = onCall<{
   if (!Number.isInteger(d.entryFeeCents) || d.entryFeeCents < 0) {
     throw new HttpsError('invalid-argument', 'entryFeeCents must be a non-negative integer.');
   }
+  if (!d.entryFeeCents) requirePromoter(user);
+  else if (!isStake(d.entryFeeCents)) throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200.');
   if (d.entryFeeCents > 0) {
     const market = (await db.doc(`markets/${user.marketId}`).get()).data() as
       | { paidEventsEnabled: boolean }
@@ -299,7 +310,7 @@ export const createTourStop = onCall<{
     firstStartAt: d.startsAt - (d.weekNumber - 1) * WEEK_MS,
     weeks: d.weekNumber,
     entryFeeCents: d.entryFeeCents,
-    adminFeePercent: d.adminFeePercent ?? 10,
+    adminFeePercent: d.adminFeePercent ?? 6,
     maxEntries: d.maxEntries,
     teeTimesHeld: d.teeTimesHeld,
     placeIds: [d.placeId],

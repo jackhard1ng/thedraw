@@ -9,24 +9,26 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card, Field, Num, SectionHeader } from '@/components/ui';
 import { createTourSeries } from '@/lib/callable';
-import { dollarsToCents } from '@/lib/money';
-import { PlacesAutocomplete, type CoursePick } from '@/features/courses/PlacesAutocomplete';
+import { useAuth } from '@/context/AuthContext';
+import { StakePicker } from '@/features/tournaments/GameChoices';
+import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 
 export function CreateLeagueForm() {
   const nav = useNavigate();
   const [name, setName] = useState('');
   const [season, setSeason] = useState('');
   const [firstTee, setFirstTee] = useState(''); // datetime-local — fixes the weeknight
+  const isAdmin = useAuth().profile?.role === 'admin';
   const [weeks, setWeeks] = useState(12);
   const [countBest, setCountBest] = useState(9);
-  const [fee, setFee] = useState('');
-  const [feePct, setFeePct] = useState(10);
+  const [stake, setStake] = useState<number | null>(null);
+  const [feePct, setFeePct] = useState(6);
   const [maxEntries, setMaxEntries] = useState(32);
   const [courses, setCourses] = useState<CoursePick[]>([]);
   const [flightCut, setFlightCut] = useState(''); // optional index split, e.g. "12"
   const [rules, setRules] = useState(
-    'Green fees are paid at the course each week — your entry covers the purse and platform only. ' +
-      'No gimmes — putt everything out. ' +
+    'Everyone pays for their own tee time, at the course, each week. What you pay here covers your stake and the fee only. ' +
+      'No gimmes. Putt everything out. ' +
       'Double par is the max on any hole: pick up and write it down. ' +
       'Play it as it lies; agree any local relief on the first tee. ' +
       'Scores are attested by your group.',
@@ -35,7 +37,7 @@ export function CreateLeagueForm() {
   const [error, setError] = useState<string | null>(null);
 
   const valid =
-    name.trim().length >= 3 && season.trim().length >= 2 && !!firstTee && courses.length >= 1;
+    name.trim().length >= 3 && season.trim().length >= 2 && !!firstTee && courses.length >= 1 && stake !== null;
 
   async function submit() {
     if (!valid) return;
@@ -51,7 +53,7 @@ export function CreateLeagueForm() {
           firstStartAt: new Date(firstTee).getTime(),
           weeks,
           countBest: Math.min(countBest, weeks),
-          entryFeeCents: fee ? dollarsToCents(fee) : 0,
+          entryFeeCents: stake ?? 0,
           adminFeePercent: feePct,
           maxEntries,
           placeIds: courses.map((c) => c.placeId),
@@ -88,7 +90,7 @@ export function CreateLeagueForm() {
         </Field>
         <Field
           label="Week 1 first tee"
-          hint="This fixes the league night — every week repeats 7 days later."
+          hint="This fixes the league night. Every week repeats 7 days later."
         >
           <input
             type="datetime-local"
@@ -117,17 +119,10 @@ export function CreateLeagueForm() {
           </Field>
         </div>
 
-        <div className="grid grid-cols-3 gap-4">
-          <Field label="Weekly entry" hint="Blank = free.">
-            <input
-              className="field-input tnum"
-              inputMode="decimal"
-              placeholder="$10"
-              value={fee}
-              onChange={(e) => setFee(e.target.value)}
-            />
-          </Field>
-          <Field label="Admin fee %" hint="Price the work.">
+        <StakePicker label="Weekly stake per player" value={stake} onPick={setStake} allowFree={isAdmin} forOthers />
+
+        <div className="grid grid-cols-2 gap-4">
+          <Field label="Fee (%)" hint="6 is standard: adds $4 to a $20 stake.">
             <input
               type="number" min={0} max={30}
               className="field-input tnum"
@@ -147,9 +142,9 @@ export function CreateLeagueForm() {
 
         <Field
           label="Course rotation"
-          hint="Add courses in order — week 1 plays the first, week 2 the second, and it loops. One course = same place every week."
+          hint="Add courses in order. Week 1 plays the first, week 2 the second, and it loops. One course = same place every week."
         >
-          <PlacesAutocomplete onSelect={(c) => setCourses((cs) => [...cs, c])} />
+          <CourseSearch onSelect={(c) => setCourses((cs) => [...cs, c])} />
           {courses.length > 0 && (
             <div className="mt-2 space-y-1">
               {courses.map((c, i) => (
@@ -172,7 +167,7 @@ export function CreateLeagueForm() {
 
         <Field
           label="Flight split (optional)"
-          hint="An index cutoff, e.g. 15 — makes two flights (A/B: 15.0 & under, C/D: 15.1+) that compete separately each week. 8 or 24 split at the other tier lines."
+          hint="An index cutoff, e.g. 15. Makes two flights (A/B: 15.0 & under, C/D: 15.1+) that compete separately each week. 8 or 24 split at the other tier lines."
         >
           <input
             className="field-input tnum"
@@ -185,7 +180,7 @@ export function CreateLeagueForm() {
 
         <Field
           label="House rules"
-          hint="Shown on every week's page before anyone enters. Edit freely — rules go league to league; these defaults keep the arguments off the green."
+          hint="Shown on every week's page before anyone enters. Edit freely. Rules go league to league; these defaults keep the arguments off the green."
         >
           <textarea
             className="field-input min-h-28"
@@ -194,14 +189,14 @@ export function CreateLeagueForm() {
           />
         </Field>
 
-        {error && <p className="text-sm text-tournament">{error}</p>}
+        {error && <p className="text-sm text-error">{error}</p>}
         <Card className="p-3 text-xs text-ink-soft">
           Weekly purses pay gross and net each week; flight winners are named
           per week; season standings (best-{Math.min(countBest, weeks)}) live on
-          the Tour page with one persistent league chat across all {weeks} weeks.
+          the Leagues page with one persistent league chat across all {weeks} weeks.
         </Card>
         <Button variant="primary" className="w-full" disabled={!valid || busy} onClick={submit}>
-          {busy ? 'Creating season…' : 'Create the season — week 1 goes live now'}
+          {busy ? 'Creating season…' : 'Create the season. Week 1 goes live now'}
         </Button>
       </div>
     </div>

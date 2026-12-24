@@ -3,6 +3,7 @@
  * Golfers respond to texts, not emails, so SMS leads.
  */
 import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   RecaptchaVerifier,
   signInWithPhoneNumber,
@@ -24,15 +25,16 @@ function normalizeUsPhone(raw: string): string {
 /** Firebase auth errors in plain words, with a way forward — never dev-speak. */
 function friendlyAuthError(e: unknown): string {
   const code = (e as { code?: string }).code ?? '';
-  if (code.includes('invalid-phone-number')) return 'That phone number doesn\'t look right — use a 10-digit US number.';
-  if (code.includes('too-many-requests')) return 'Too many attempts from this device — wait a few minutes and try again, or continue with Google below.';
-  if (code.includes('operation-not-allowed')) return 'Phone sign-in isn\'t enabled on this deployment yet — continue with Google below.';
-  if (code.includes('popup-blocked') || code.includes('popup-closed')) return 'The Google window was blocked or closed — trying again will redirect instead.';
-  if (code.includes('network-request-failed')) return 'Network hiccup — check your connection and try again.';
+  if (code.includes('invalid-phone-number')) return 'That phone number doesn\'t look right. Use a 10-digit US number.';
+  if (code.includes('too-many-requests')) return 'Too many attempts from this device. Wait a few minutes and try again, or continue with Google below.';
+  if (code.includes('operation-not-allowed')) return 'Phone sign-in isn\'t enabled on this deployment yet. Continue with Google below.';
+  if (code.includes('popup-blocked') || code.includes('popup-closed')) return 'The Google window was blocked or closed. Trying again will redirect instead.';
+  if (code.includes('network-request-failed')) return 'Network hiccup. Check your connection and try again.';
   return 'Something went wrong sending the code. Try again, or continue with Google below.';
 }
 
 export function SignIn() {
+  const nav = useNavigate();
   const [phone, setPhone] = useState('');
   const [code, setCode] = useState('');
   const [stage, setStage] = useState<'phone' | 'code'>('phone');
@@ -75,7 +77,7 @@ export function SignIn() {
     if (!confirmation.current) {
       // The confirmation was lost (e.g. page state reset) — silent no-op is
       // the worst outcome; send them back to re-request a code.
-      setError('That code expired — request a new one.');
+      setError('That code expired. Request a new one.');
       setStage('phone');
       return;
     }
@@ -130,16 +132,16 @@ export function SignIn() {
       </svg>
 
       <div className="relative mb-8 text-center">
-        <Mark className="mx-auto mb-3 h-12 w-12 text-ink" />
+        <Mark className="mx-auto mb-3 h-12 w-12 text-tournament" />
         <h1 className="text-4xl">The Draw</h1>
         <p className="mt-2 text-sm text-ink-soft">
-          Find a game worth playing — competitive golf in Kansas City.
+          Sign up or sign in with your phone. Joining is free.
         </p>
       </div>
 
       {!firebaseConfigured && (
         <div className="mb-4 rounded-sm border border-stale/40 bg-stale/10 p-3 text-sm text-ink-soft">
-          Sign-in isn't available yet — this deployment is missing its Firebase
+          Sign-in isn't available yet. This deployment is missing its Firebase
           configuration. Add the <code>VITE_FIREBASE_*</code> keys to enable it.
         </div>
       )}
@@ -197,7 +199,7 @@ export function SignIn() {
 
       <div className="my-6 flex items-center gap-3">
         <Rule className="flex-1" />
-        <span className="text-xs uppercase tracking-widest text-ink-faint">or</span>
+        <span className="text-xs text-ink-faint">or</span>
         <Rule className="flex-1" />
       </div>
 
@@ -205,13 +207,25 @@ export function SignIn() {
         {busy ? '…' : 'Continue with Google'}
       </Button>
 
-      {error && <p className="mt-4 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-4 text-sm text-error">{error}</p>}
       <div id="recaptcha" />
 
       <p className="mt-8 text-center text-xs text-ink-faint">
         18+ only. By continuing you accept the Terms of Service and the liability
         waiver &amp; assumption of risk.
       </p>
+      <button
+        type="button"
+        className="btn-quiet mx-auto mt-4"
+        onClick={() => {
+          // Opened from a link, there is no earlier page of ours to go back to.
+          const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+          if (idx > 0) nav(-1);
+          else nav('/');
+        }}
+      >
+        Keep looking around
+      </button>
     </div>
   );
 }

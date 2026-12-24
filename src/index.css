@@ -19,17 +19,15 @@
     padding-bottom: env(safe-area-inset-bottom);
   }
 
-  /* All numerals monospace + tabular — non-negotiable (§8). Applied to any
-     element tagged .tnum; the mono font is already tabular-friendly. */
+  /* Numerals use the body font with tabular figures, so columns still line up. */
   .tnum {
-    @apply font-mono;
     font-variant-numeric: tabular-nums;
   }
 
   h1,
   h2,
   h3 {
-    @apply font-display uppercase tracking-wide text-ink;
+    @apply font-display font-semibold text-ink;
   }
 }
 
@@ -39,16 +37,15 @@
     @apply border-t border-rule;
   }
 
-  /* Primary action — thumb-reachable, championship blue, presses like a button. */
+  /* Primary action — thumb-reachable, deep green, presses like a button. */
   .btn {
     @apply inline-flex items-center justify-center gap-2 rounded-md
-      px-4 py-3 font-display uppercase tracking-wide text-sm
+      px-4 py-3 font-display text-base font-semibold
       transition-all duration-150 active:scale-[0.98]
       disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100;
   }
   .btn-primary {
-    @apply btn bg-tournament text-paper shadow-sm
-      hover:bg-tournament-soft hover:shadow-md;
+    @apply btn bg-tournament text-white hover:bg-tournament-soft;
   }
   .btn-ghost {
     @apply btn border border-rule-strong bg-transparent text-ink hover:bg-paper-sunken;
@@ -58,7 +55,7 @@
   }
 
   .field-label {
-    @apply block font-display uppercase tracking-wide text-xs text-ink-soft mb-1;
+    @apply block font-display text-sm font-medium text-ink-soft mb-1;
   }
   .field-input {
     @apply w-full rounded-md border border-rule-strong bg-paper-raised

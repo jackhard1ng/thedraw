@@ -1,5 +1,5 @@
 /**
- * Instant events — the 10% tier (addendum §2).
+ * Instant events: the standard fee (addendum §2).
  *
  * Members do not create money games; they INSTANTIATE PRE-APPROVED TEMPLATES.
  * The template is the organizer's act: it fixes the format, field size, fee
@@ -8,7 +8,7 @@
  * tournament with a published payout table and an itemized fee. No review.
  *
  * Hard constraints enforced here, in code:
- *   - entry fee inside template bounds — no arbitrary amounts
+ *   - the stake is one of the set amounts, inside the template's bounds
  *   - payout shape from the template's allowed list — never free-form
  *   - payout table written to the event and FROZEN at creation
  *   - creator MAY compete (the platform takes the fee, not the creator)
@@ -20,12 +20,15 @@
  * handling).
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, Timestamp, requireAuth, requireActive, addThreadMembers } from './shared';
+import { db, Timestamp, requireAuth, requireActive, requirePromoter, addThreadMembers } from './shared';
+import { isDaylightTeeTime } from './engine/scheduling';
+import { isStake, VERIFIED_STAKE_CENTS } from './engine/money';
 import { HIGH_STAKES_ELIGIBILITY, DEFAULT_PAID_ELIGIBILITY, FREE_ELIGIBILITY } from './engine/eligibility';
 
 /** Payout shape presets (addendum §3). Keys are the template's allowed list. */
 export const PAYOUT_SHAPES: Record<string, { place: number; sharePercent: number }[]> = {
   winnerTakeAll: [{ place: 1, sharePercent: 100 }],
+  skins: [], // split over the skins won, worked out at completion
   '70_30': [
     { place: 1, sharePercent: 70 },
     { place: 2, sharePercent: 30 },
@@ -48,7 +51,6 @@ interface TemplateDoc {
   entryFeeMaxCents: number;
   allowedPayoutShapes: string[];
   adminFeePercent: number;
-  requiresGhinAboveCents: number; // high-stakes gate threshold
   // Net-capable stroke templates split the purse gross + net, so a mixed
   // crew ($8–$22) competes fairly instead of the low index sweeping. Net uses
   // the chosen course's rating when supported, else a percentage of full index
@@ -65,14 +67,21 @@ export const createInstantEvent = onCall<{
   entryFeeCents: number;
   payoutShape: string;
   name?: string;
+  /**
+   * 'either' is for a one-on-one or 2v2 match: whoever joins settles it with
+   * you before the first tee. Everything else is on or off.
+   */
+  strokes?: 'full' | 'none' | 'either';
 }>(async (req) => {
   const uid = requireAuth(req.auth);
   const user = await requireActive(uid);
-  const { templateId, placeId, startsAt, entryFeeCents, payoutShape } = req.data;
+  const { templateId, placeId, startsAt, entryFeeCents, payoutShape, strokes = 'full' } = req.data;
 
   const tpl = (await db.doc(`eventTemplates/${templateId}`).get()).data() as TemplateDoc | undefined;
   if (!tpl || !tpl.active) throw new HttpsError('not-found', 'Template not available.');
   if (tpl.marketId !== user.marketId) throw new HttpsError('permission-denied', 'Template is for another market.');
+
+  if (entryFeeCents === 0) requirePromoter(user);
 
   // Market must have paid events enabled for a paid instant event.
   if (entryFeeCents > 0) {
@@ -90,7 +99,7 @@ export const createInstantEvent = onCall<{
   ) {
     throw new HttpsError(
       'invalid-argument',
-      `Entry fee must be between ${tpl.entryFeeMinCents} and ${tpl.entryFeeMaxCents} cents.`,
+      `Entry fee must be between $${tpl.entryFeeMinCents / 100} and $${tpl.entryFeeMaxCents / 100}.`,
     );
   }
 
@@ -103,10 +112,24 @@ export const createInstantEvent = onCall<{
   if (!startsAt || startsAt < Date.now() + 30 * 60 * 1000) {
     throw new HttpsError('invalid-argument', 'Pick a tee time at least 30 minutes out.');
   }
+  if (!isDaylightTeeTime(startsAt)) {
+    throw new HttpsError('invalid-argument', 'Pick a tee time between 5 AM and 8 PM.');
+  }
+  if (!placeId || !(await db.doc(`courses/${placeId}`).get()).exists) {
+    throw new HttpsError('invalid-argument', 'Pick the course, so players know where they’re going.');
+  }
 
   const format = (await db.doc(`formats/${tpl.formatId}`).get()).data() as
     | { scoring: string; handicapAllowance: { type?: string } | { percent?: number } | null; teamSize?: number }
     | undefined;
+  const teamSize = Math.max(1, format?.teamSize ?? 1);
+  if (entryFeeCents > 0 && !isStake(entryFeeCents, teamSize)) {
+    throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200 a player.');
+  }
+  const isMatch = format?.scoring === 'matchPlay' && tpl.fieldSize === 2;
+  if (!['full', 'none', 'either'].includes(strokes) || (strokes === 'either' && !isMatch)) {
+    throw new HttpsError('invalid-argument', 'Say whether the game is played with strokes.');
+  }
 
   // NET DIVISION for a mixed crew. A net-capable stroke template splits the
   // purse gross + net: gross crowns the best golf straight up, net gives the
@@ -119,7 +142,11 @@ export const createInstantEvent = onCall<{
   const netAllowance = tpl.netAllowancePercent ?? 0.9;
   const shape = PAYOUT_SHAPES[payoutShape];
   let payoutTable: { division: string; place: number; sharePercent: number }[];
-  if (tpl.netCapable && format?.scoring === 'strokePlay') {
+  if (tpl.netCapable && format?.scoring === 'skins' && strokes !== 'none') {
+    divisionMode = 'netOnly';
+    handicapAllowanceOverride = { percent: netAllowance, ratinglessOk: true };
+    payoutTable = [];
+  } else if (tpl.netCapable && format?.scoring === 'strokePlay' && strokes !== 'none') {
     // Split each place's share in half across gross and net (largest-remainder
     // keeps the table summing to 100).
     divisionMode = 'both';
@@ -135,19 +162,12 @@ export const createInstantEvent = onCall<{
     payoutTable = shape.map((r) => ({ division: 'gross', ...r }));
   }
 
-  // High-stakes gate above the template threshold — compared PER PLAYER, not
-  // per team entry: a $40-a-head scramble is a $40 event to each player, not
-  // an $80 one. Below it, an open GROSS format relaxes the index requirement —
-  // the index decides nothing there, so no handicap record is needed to play.
-  const scratchByDesign = (format?.handicapAllowance as { type?: string } | null)?.type === 'none';
-  const indexLoadBearing =
-    (tpl.indexRange ?? null) != null ||
-    (!scratchByDesign &&
-      (format?.scoring === 'matchPlay' || format?.handicapAllowance != null || divisionMode === 'both'));
-  const perPlayerFeeCents = Math.round(
-    entryFeeCents / Math.max(1, format?.teamSize ?? 1),
-  );
-  const highStakes = perPlayerFeeCents > tpl.requiresGhinAboveCents;
+  // The top stake is for verified handicaps, compared PER PLAYER, not per team
+  // entry: a $40 scramble team is a $20 game to each player.
+  const highStakes = entryFeeCents / teamSize >= VERIFIED_STAKE_CENTS;
+  if (highStakes && !(user.handicap.source === 'ghin' && user.handicap.verifiedAt)) {
+    throw new HttpsError('failed-precondition', 'The $200 stake is for players with a verified GHIN handicap.');
+  }
   // LOW-STAKES CREW RELAXATION: a sub-threshold instant event is a game among
   // people who know each other (bounded downside, self-policing field), so it
   // waives the 14-day apprenticeship AND self-declared indexes are fine — even
@@ -170,7 +190,6 @@ export const createInstantEvent = onCall<{
   }
   // Tier-banded templates ("C/D only") carry their band into eligibility.
   if (tpl.indexRange) eligibility.indexRange = tpl.indexRange;
-  void indexLoadBearing;
 
   // Registration closes shortly before the round so authorize/capture works the
   // same as any tournament (capture at close, void under minimum).
@@ -183,11 +202,12 @@ export const createInstantEvent = onCall<{
     createdBy: uid, // creator MAY compete — the platform takes the fee, not them
     createdFromTemplateId: templateId,
     name: req.data.name?.slice(0, 80) || tpl.name,
-    description: `Instant event · ${tpl.name}`,
+    description: '',
     entryFeeCents,
-    adminFeePercent: tpl.adminFeePercent, // the 10% tier
+    adminFeePercent: tpl.adminFeePercent, // frozen at creation
     payoutTable, // FROZEN at creation
     divisionMode,
+    strokes,
     handicapAllowanceOverride, // null for gross; percent+ratinglessOk for net
     doubleDipRule: 'onePrizePerPlayer',
     prizeType: 'cashPurse',
@@ -200,14 +220,14 @@ export const createInstantEvent = onCall<{
     registrationOpens: Timestamp.now(),
     registrationCloses: Timestamp.fromMillis(Math.max(closes, Date.now() + 15 * 60_000)),
     startsAt: Timestamp.fromMillis(startsAt),
-    placeId: placeId ?? null,
+    placeId,
     eligibility,
     structure: 'singleRound',
     roundDeadlineDays: 1,
     // Baseline ground rules on every money game — the rest is first-tee talk.
     rules:
-      'Green fees are paid at the course — your entry is purse and platform only. ' +
-      'No gimmes outside match play — putt everything out. ' +
+      'Everyone pays for their own tee time, at the course. What you pay here covers your stake and the fee only. ' +
+      'No gimmes outside match play. Putt everything out. ' +
       'Agree any local relief (lift-clean-place, lateral drops) on the first tee, never after.',
     status: 'open', // live immediately — no review, no waiting
     entryIds: [],

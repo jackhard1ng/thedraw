@@ -2,11 +2,25 @@
  * Match-play result validation. The players are the committee (§4); the server
  * only checks the result is well-formed and internally consistent.
  */
-const MARGIN_RE = /^(\d{1,2}&\d{1,2}|\d{1,2}\s?up|1\s?up|19th|sudden death|won)$/i;
-
-export function isValidMargin(margin: string): boolean {
-  return typeof margin === 'string' && margin.trim().length > 0 && (MARGIN_RE.test(margin.trim()) || margin.trim().length <= 12);
+export function parseMargin(margin: unknown, totalHoles = 18): string | null {
+  const m = String(margin ?? '').trim().toLowerCase();
+  const closed = m.match(/^(\d{1,2}) ?& ?(\d{1,2})$/);
+  if (closed) {
+    const lead = Number(closed[1]);
+    const left = Number(closed[2]);
+    // It ends the moment the lead passes the holes left, so the gap is 1 or 2.
+    const real = left >= 1 && (lead === left + 1 || lead === left + 2) && lead + left <= totalHoles;
+    return real ? `${lead}&${left}` : null;
+  }
+  const last = m.match(/^([12]) ?up$/);
+  if (last) return `${last[1]} up`;
+  const extra = m.match(/^1 ?up ?\((\d{1,2})\)$/);
+  if (extra && Number(extra[1]) > totalHoles && Number(extra[1]) <= totalHoles + 9) return `1 up (${extra[1]})`;
+  return null;
 }
+
+/** A total someone could really have shot: between 2.5 and 12 strokes a hole. */
+export const plausibleScore = (total: number, holes: number) => total >= holes * 2.5 && total <= holes * 12;
 
 export function loserOf(entryIds: [string, string], winnerEntryId: string): string | null {
   if (winnerEntryId === entryIds[0]) return entryIds[1];
@@ -45,6 +59,13 @@ export function strokeAllocation(
   return alloc;
 }
 
+/** One hole: both scores, or `winnerEntryId` when the hole was conceded. */
+export interface HoleEntry {
+  hole: number;
+  scores: Record<string, number>;
+  winnerEntryId?: string | null;
+}
+
 export interface MatchState {
   up: number; // from entryIds[0]'s perspective (+ = A leads)
   thru: number;
@@ -60,7 +81,7 @@ export interface MatchState {
  * to the higher handicap. `totalHoles` is 9 or 18.
  */
 export function netMatchState(
-  holeScores: { hole: number; scores: Record<string, number> }[],
+  holeScores: HoleEntry[],
   entryIds: [string, string],
   chByEntry: Record<string, number>,
   holeHandicapOrder: number[] | null,
@@ -72,7 +93,9 @@ export function netMatchState(
   const chDiff = Math.round((Math.abs((chByEntry[a] ?? 0) - (chByEntry[b] ?? 0)) * totalHoles) / 18);
   const receiver = (chByEntry[a] ?? 0) > (chByEntry[b] ?? 0) ? a : b;
   const alloc = strokeAllocation(chDiff, holeHandicapOrder, totalHoles);
-  const holeWinner = (h: { hole: number; scores: Record<string, number> }): 'a' | 'b' | 'halved' | null => {
+  const holeWinner = (h: HoleEntry): 'a' | 'b' | 'halved' | null => {
+    if (h.winnerEntryId === a) return 'a';
+    if (h.winnerEntryId === b) return 'b';
     const ga = h.scores[a];
     const gb = h.scores[b];
     if (ga == null || gb == null) return null;

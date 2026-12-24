@@ -112,6 +112,13 @@ export async function requireOrganizer(uid: string, marketId: string): Promise<U
   return u;
 }
 
+/** Free events are promotions The Draw runs itself. Everyone else's events have a stake. */
+export function requirePromoter(user: UserDoc) {
+  if (user.role !== 'admin') {
+    throw new HttpsError('permission-denied', 'Free events are promotions run by The Draw. Set a stake to create this one.');
+  }
+}
+
 /**
  * Derived stats (§4 — attendance, event count, etc. are NEVER stored). Computed
  * on demand from reputationEvents, competitive entries, and attested rounds.
@@ -150,6 +157,8 @@ export async function writeLedger(row: {
   matchId: string | null;
   stripeRef: string;
   note: string;
+  /** Times a transfer was turned down for uncleared funds; see settlePendingPayouts. */
+  settleAttempt?: number;
 }, id?: string) {
   if (!Number.isInteger(row.amountCents)) {
     throw new HttpsError('internal', 'Ledger amounts must be integer cents.');

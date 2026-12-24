@@ -38,7 +38,7 @@ function SheetInner({
         : stripe.confirmSetup({ elements, redirect: 'if_required' });
     const { error: err } = await confirm;
     if (err) {
-      setError(err.message ?? 'Payment failed — try another card.');
+      setError(err.message ?? 'Payment failed. Try another card.');
       setBusy(false);
       return;
     }
@@ -62,7 +62,7 @@ function SheetInner({
           Cancel
         </Button>
       </div>
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </div>
   );
 }
@@ -90,7 +90,7 @@ export function PaymentSheet({
     return (
       <p className="text-sm text-ink-soft">
         Card payments aren't available yet on this deployment. Nothing was
-        charged and your spot is not held — check back soon.
+        charged and your spot is not held. Check back soon.
       </p>
     );
   }
@@ -101,8 +101,8 @@ export function PaymentSheet({
         clientSecret,
         appearance: {
           variables: {
-            colorPrimary: '#0A46C2',
-            colorText: '#0E1A2B',
+            colorPrimary: '#0F4D33',
+            colorText: '#17201B',
             fontFamily: 'Inter, system-ui, sans-serif',
             borderRadius: '4px',
           },

@@ -23,7 +23,7 @@ const KC = {
   paidEventsEnabled: false, // launches free-only (§4)
   enabledFormats: ['singlesMatch', 'twoManScramble', 'grossFoursome'],
   organizerIds: [], // populated when the first organizer is appointed
-  adminFeePercent: 25,
+  adminFeePercent: 6,
   // Phase 5 franchise economics: the market organizer (Jack in KC; a local
   // golf influencer elsewhere) earns this % of every admin fee in the market.
   marketOrganizerId: null, // set to the organizer's uid when appointed
@@ -120,8 +120,36 @@ FORMATS.push(
     eligibleForMoney: true,
   },
   {
+    // Win a hole outright, win a skin. The pot is split over the skins won.
+    // Strokes on or off is the event's choice, not the format's.
+    id: 'skins',
+    name: 'Skins',
+    teamSize: 1,
+    scoring: 'skins',
+    handicapAllowance: null,
+    advancement: 'singleRound',
+    holes: 18,
+    groupSize: 4,
+    flightBy: 'individualIndex',
+    requiresWitness: true,
+    eligibleForMoney: true,
+  },
+  {
+    // Two against two, hole by hole. Each team plays a scramble.
+    id: 'twoVTwoMatch',
+    name: '2v2 Scramble Match',
+    teamSize: 2,
+    scoring: 'matchPlay',
+    handicapAllowance: { type: 'scramble2', low: 0.35, high: 0.15 },
+    advancement: 'bracket',
+    holes: 18,
+    flightBy: 'combinedIndex',
+    requiresWitness: true,
+    eligibleForMoney: true,
+  },
+  {
     id: 'headsUpNine',
-    name: '9-Hole Heads-Up (net)',
+    name: '9-Hole Match',
     teamSize: 1,
     scoring: 'matchPlay',
     // null (NOT {type:'none'}) means FULL handicap difference for match play —
@@ -139,7 +167,7 @@ FORMATS.push(
 for (const f of FORMATS) await db.doc(`formats/${f.id}`).set(f, { merge: true });
 console.log(`Seeded ${FORMATS.length} formats`);
 
-// Instant-event templates (addendum §2) — the 10% tier. Members instantiate
+// Instant-event templates (addendum §2) — the standard fee. Members instantiate
 // these; the template is the organizer's act.
 const TEMPLATES = [
   {
@@ -150,24 +178,22 @@ const TEMPLATES = [
     // if nobody takes it, every hold is released and nobody is charged.
     id: 'headsUp',
     marketId: 'kc',
-    name: 'Heads-Up Match',
+    name: '1v1 Match, 9 Holes',
     formatId: 'headsUpNine',
     fieldSize: 2,
     fieldSizeMin: 2,
-    entryFeeMinCents: 1000,
+    entryFeeMinCents: 2000,
     entryFeeMaxCents: 20000,
     allowedPayoutShapes: ['winnerTakeAll'],
-    adminFeePercent: 10,
-    requiresGhinAboveCents: 10000, // $100+/player → stricter eligibility
+    adminFeePercent: 6,
     active: true,
   },
   {
-    // Day-one on-ramp: FREE, 9 holes, runs at 4+. A brand-new market has
-    // something enterable the moment the second player signs up — and a free
-    // event is the apprenticeship path toward money-event eligibility.
+    // Off: player games are paid only. Free events are promotions an admin
+    // runs. Kept here so re-seeding switches it off where it already exists.
     id: 'freeNine',
     marketId: 'kc',
-    name: 'Open Nine — Free',
+    name: 'Open Nine (free)',
     formatId: 'twilightNine',
     fieldSize: 8,
     fieldSizeMin: 4,
@@ -175,8 +201,7 @@ const TEMPLATES = [
     entryFeeMaxCents: 0,
     allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 0,
-    requiresGhinAboveCents: 999999,
-    active: true,
+    active: false,
   },
   {
     // Tier-banded: C/D players only (index 15.1+, matching the C/D tiers). The
@@ -184,16 +209,15 @@ const TEMPLATES = [
     // the club champion.
     id: 'cdNine',
     marketId: 'kc',
-    name: 'C/D Nine (15.1+ only)',
+    name: 'Nine for 15.1 and Up',
     formatId: 'twilightNine',
     indexRange: [15.1, 54],
     fieldSize: 8,
     fieldSizeMin: 4,
-    entryFeeMinCents: 1000,
+    entryFeeMinCents: 2000,
     entryFeeMaxCents: 5000,
     allowedPayoutShapes: ['70_30', 'winnerTakeAll'],
-    adminFeePercent: 10,
-    requiresGhinAboveCents: 7500,
+    adminFeePercent: 6,
     active: true,
   },
   {
@@ -208,8 +232,7 @@ const TEMPLATES = [
     entryFeeMinCents: 2000,
     entryFeeMaxCents: 10000,
     allowedPayoutShapes: ['60_30_10', '70_30', 'winnerTakeAll'],
-    adminFeePercent: 10,
-    requiresGhinAboveCents: 7500,
+    adminFeePercent: 6,
     // Gross + net divisions so a mixed 8–22 crew all have a chance. Net uses
     // the course rating when supported, else full-index net.
     netCapable: true,
@@ -225,8 +248,7 @@ const TEMPLATES = [
     entryFeeMinCents: 2000,
     entryFeeMaxCents: 20000,
     allowedPayoutShapes: ['winnerTakeAll', '70_30', '60_30_10'],
-    adminFeePercent: 10,
-    requiresGhinAboveCents: 7500,
+    adminFeePercent: 6,
     netCapable: true,
     netAllowancePercent: 0.9,
     active: true,
@@ -234,27 +256,54 @@ const TEMPLATES = [
   {
     id: 'headToHead',
     marketId: 'kc',
-    name: 'Head-to-Head Match',
+    name: '1v1 Match, 18 Holes',
     formatId: 'singlesMatch',
     fieldSize: 2,
     entryFeeMinCents: 2000,
-    entryFeeMaxCents: 10000,
+    entryFeeMaxCents: 20000,
     allowedPayoutShapes: ['winnerTakeAll'],
-    adminFeePercent: 10,
-    requiresGhinAboveCents: 7500,
+    adminFeePercent: 6,
     active: true,
+  },
+  {
+    // One group, 18 holes. Runs with three if nobody takes the last spot.
+    id: 'skins',
+    marketId: 'kc',
+    name: 'Skins Game',
+    formatId: 'skins',
+    fieldSize: 4,
+    fieldSizeMin: 3,
+    entryFeeMinCents: 2000,
+    entryFeeMaxCents: 20000,
+    allowedPayoutShapes: ['skins'],
+    adminFeePercent: 6,
+    netCapable: true,
+    netAllowancePercent: 0.9,
+    active: true,
+  },
+  {
+    // Off, same reason as freeNine.
+    id: 'freeTwoVTwo',
+    marketId: 'kc',
+    name: '2v2 Match (free)',
+    formatId: 'twoVTwoMatch',
+    fieldSize: 2, // two team entries
+    entryFeeMinCents: 0,
+    entryFeeMaxCents: 0,
+    allowedPayoutShapes: ['winnerTakeAll'],
+    adminFeePercent: 0,
+    active: false,
   },
   {
     id: 'twoVTwoScramble',
     marketId: 'kc',
-    name: '2v2 Scramble',
-    formatId: 'twoManScramble',
+    name: '2v2 Scramble Match',
+    formatId: 'twoVTwoMatch',
     fieldSize: 2, // two team entries
-    entryFeeMinCents: 4000,
-    entryFeeMaxCents: 20000,
+    entryFeeMinCents: 4000, // per team, so $20 to $200 a player
+    entryFeeMaxCents: 40000,
     allowedPayoutShapes: ['winnerTakeAll'],
-    adminFeePercent: 10,
-    requiresGhinAboveCents: 7500,
+    adminFeePercent: 6,
     active: true,
   },
   {
@@ -263,15 +312,14 @@ const TEMPLATES = [
     // pair has a genuine chance against the 4/7 pair.
     id: 'scrambleSix',
     marketId: 'kc',
-    name: 'Scramble Sunday (up to 6 teams)',
+    name: 'Scramble Sunday',
     formatId: 'twoManScramble',
     fieldSize: 6, // team entries
     fieldSizeMin: 3,
     entryFeeMinCents: 4000,
     entryFeeMaxCents: 16000,
     allowedPayoutShapes: ['70_30', '60_30_10'],
-    adminFeePercent: 10,
-    requiresGhinAboveCents: 7500,
+    adminFeePercent: 6,
     active: true,
   },
 ];
@@ -281,11 +329,10 @@ TEMPLATES.push({
   name: 'Twilight Nine',
   formatId: 'twilightNine',
   fieldSize: 4,
-  entryFeeMinCents: 1000,
+  entryFeeMinCents: 2000,
   entryFeeMaxCents: 10000,
   allowedPayoutShapes: ['winnerTakeAll', '70_30'],
-  adminFeePercent: 10,
-  requiresGhinAboveCents: 7500,
+  adminFeePercent: 6,
   active: true,
 });
 

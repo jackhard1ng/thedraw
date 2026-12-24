@@ -75,7 +75,7 @@ function VerificationQueue({ marketId }: { marketId: string }) {
                   ? `GHIN ${r.ghinNumber}`
                   : r.sourceUrl
                     ? r.sourceUrl
-                    : 'No record attached — self-declared'}
+                    : 'No record attached, self-declared'}
               </p>
             </div>
             <Button
@@ -102,7 +102,7 @@ function VerificationQueue({ marketId }: { marketId: string }) {
           </Card>
         ))}
       </div>
-      {err && <p className="mt-2 text-sm text-tournament">{err}</p>}
+      {err && <p className="mt-2 text-sm text-error">{err}</p>}
     </div>
   );
 }
@@ -185,7 +185,7 @@ function DisputeCard({
           setErr(null);
           try {
             await voidUnplayedMatch({ matchId });
-            setDone('Match voided — stakes refunded.');
+            setDone('Match voided, stakes refunded.');
           } catch (e) {
             setErr((e as Error).message);
           } finally {
@@ -196,7 +196,7 @@ function DisputeCard({
         Void &amp; refund (never played)
       </Button>
       <ActionResult msg={done} />
-      {err && <p className="mt-2 text-sm text-tournament">{err}</p>}
+      {err && <p className="mt-2 text-sm text-error">{err}</p>}
     </Card>
   );
 }
@@ -317,7 +317,7 @@ export function VerifyHandicapPanel() {
       <div className="mt-8">
         <SectionHeader>Adjust Tour Index</SectionHeader>
         <p className="mb-2 text-xs text-ink-faint">
-          A committee number shown alongside — never blended with — the claimed index.
+          A committee number shown alongside, never blended with, the claimed index.
         </p>
         <div className="space-y-3">
           <Field label="User ID">

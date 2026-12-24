@@ -13,6 +13,8 @@
 import { Num, Spinner } from '@/components/ui';
 import type { LbRow } from '@/lib/leaderboard';
 import { formatIndex } from '@/lib/handicap';
+import { useFormat, useTournament } from '@/features/tournaments/useTournaments';
+import { SkinsBoard } from './SkinsBoard';
 import { useLeaderboard, type BuiltInput } from './useLeaderboard';
 
 export function LbTable({
@@ -29,7 +31,7 @@ export function LbTable({
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-ink text-left font-display uppercase tracking-wide text-xs text-ink-soft">
+          <tr className="border-b border-ink text-left font-display text-sm text-ink-soft">
             <th className="py-1 pr-2">Pos</th>
             <th className="py-1 pr-2">Player</th>
             <th className="py-1 pr-2 text-right">Hcp</th>
@@ -96,6 +98,9 @@ export function LbTable({
 
 export function Leaderboard({ tournamentId }: { tournamentId: string }) {
   const { ready, gross, net, showNet, roundCount, inputs } = useLeaderboard(tournamentId);
+  const { tournament } = useTournament(tournamentId);
+  const format = useFormat(tournament?.formatId);
+  if (tournament && format?.scoring === 'skins') return <SkinsBoard tournament={tournament} holes={format.holes ?? 18} />;
   if (!ready) return <Spinner />;
 
   const anyLive = Array.from(inputs.values()).some((i) => i.live);
@@ -103,25 +108,24 @@ export function Leaderboard({ tournamentId }: { tournamentId: string }) {
   return (
     <div className="space-y-8">
       {anyLive && (
-        <p className="font-display uppercase tracking-wide text-xs text-tournament">
-          ● Live — scores update as groups play
+        <p className="font-display text-sm text-tournament">
+          Live. Scores update as groups play
         </p>
       )}
       <div>
-        <h2 className="mb-2 border-b border-ink pb-1 text-lg">Gross</h2>
+        <h2 className="mb-2 border-b border-ink pb-1 text-lg">{showNet ? 'Lowest score' : 'Scores'}</h2>
         <LbTable rows={gross} inputs={inputs} roundCount={roundCount} />
       </div>
       <p className="text-xs text-ink-faint">
-        The small figure under each round is your differential — strokes above or
-        below your index that round. An asterisk marks a score still awaiting a
-        partner's confirmation.
+        The small number under a round compares it to the player's handicap: +2 is two strokes worse than usual. An
+        asterisk means the score isn't confirmed yet.
       </p>
       {showNet && (
         <div>
-          <h2 className="mb-2 border-b border-ink pb-1 text-lg">Net</h2>
+          <h2 className="mb-2 border-b border-ink pb-1 text-lg">After strokes</h2>
           {net.length === 0 ? (
             <p className="text-sm text-ink-faint">
-              No net scores yet — needs course handicaps from a supported course.
+              No scores after strokes yet.
             </p>
           ) : (
             <LbTable rows={net} inputs={inputs} roundCount={roundCount} />

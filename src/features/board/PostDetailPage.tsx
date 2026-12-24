@@ -7,11 +7,19 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { collection, doc, getDoc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { rememberPage } from '@/lib/returnTo';
+import { TeeCost } from '@/features/payments/TeeCost';
+import { RatePlayers } from '@/features/moderation/RatePlayers';
+import { useUsers } from '@/features/tournaments/useTournaments';
 import { useAuth } from '@/context/AuthContext';
-import { usePost } from './useRoundPosts';
+import { TEE_TIME_NOTE } from '@/lib/teeTime';
+import { teedOff, usePost } from './useRoundPosts';
 import { attestRound, confirmTeeTime, joinRound, leaveRound, rerunPost } from '@/lib/callable';
+import { useCourseName } from '@/features/courses/useCourseName';
+import { HostRoundTools } from './HostRoundTools';
+import { FORMAT_LABEL, prefLabel, VIBE_LABEL } from './RoundPostCard';
 import type { Round } from '@/types/models';
-import { PlacesAutocomplete, type CoursePick } from '@/features/courses/PlacesAutocomplete';
+import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 import { PushNudge } from '@/features/notifications/PushNudge';
 import { ChatThread } from '@/features/chat/ChatThread';
 import { ReportBlockMenu } from '@/features/moderation/ReportBlockMenu';
@@ -63,12 +71,11 @@ function GroupScores({
 
   return (
     <Card className="p-4">
-      <p className="mb-1 font-display uppercase tracking-wide text-sm text-ink">
+      <p className="mb-1 font-display text-sm text-ink">
         Group scores
       </p>
       <p className="mb-3 text-xs text-ink-faint">
-        Attested rounds count toward money-event eligibility — vouch for the
-        scores you watched happen.
+        Confirm the scores you saw. Confirmed rounds help a player qualify for bigger events.
       </p>
       {rounds.length === 0 && (
         <p className="text-sm text-ink-faint">No scores logged yet.</p>
@@ -84,7 +91,7 @@ function GroupScores({
               <span className="ml-2 text-ink-faint">({r.holes} holes)</span>
             </span>
             {r.source === 'attested' ? (
-              <Badge tone="fresh">Attested</Badge>
+              <Badge tone="fresh">Confirmed</Badge>
             ) : inGroup && r.userId !== uid ? (
               <Button
                 variant="ghost"
@@ -98,10 +105,10 @@ function GroupScores({
                   }
                 }}
               >
-                Attest
+                Confirm
               </Button>
             ) : (
-              <Badge tone="expired">Unattested</Badge>
+              <Badge tone="expired">Not confirmed</Badge>
             )}
           </div>
         ))}
@@ -116,7 +123,7 @@ function GroupScores({
           </Button>
         </Link>
       )}
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </Card>
   );
 }
@@ -166,7 +173,7 @@ function ConfirmTeeTime({ postId, hasCourse }: { postId: string; hasCourse: bool
   return (
     <div className="mt-4 rounded-sm border border-rule bg-paper-sunken p-3">
       <p className="mb-2 text-sm text-ink">
-        Lock it in — everyone in the group gets a text.
+        Lock it in. Everyone in the group gets a text.
       </p>
       <input
         type="datetime-local"
@@ -176,7 +183,7 @@ function ConfirmTeeTime({ postId, hasCourse }: { postId: string; hasCourse: bool
       />
       {!hasCourse && (
         <div className="mt-2">
-          <PlacesAutocomplete onSelect={setCourse} />
+          <CourseSearch onSelect={setCourse} />
           {course && <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>}
         </div>
       )}
@@ -188,7 +195,7 @@ function ConfirmTeeTime({ postId, hasCourse }: { postId: string; hasCourse: bool
           Cancel
         </Button>
       </div>
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </div>
   );
 }
@@ -223,11 +230,24 @@ function Roster({ userIds, meId }: { userIds: string[]; meId: string | undefined
   );
 }
 
+function RateGroup({ postId, uid, userIds }: { postId: string; uid: string; userIds: string[] }) {
+  const users = useUsers(userIds);
+  return (
+    <RatePlayers
+      scope="post"
+      id={postId}
+      uid={uid}
+      others={userIds.filter((u) => u !== uid).map((u) => ({ id: u, name: users[u]?.displayName ?? 'this player' }))}
+    />
+  );
+}
+
 export function PostDetailPage() {
   const { postId } = useParams();
   const { fbUser } = useAuth();
   const nav = useNavigate();
   const { post, loading } = usePost(postId);
+  const courseName = useCourseName(post?.course.placeId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -247,6 +267,9 @@ export function PostDetailPage() {
   const isOwner = post.createdBy === uid;
   const isJoined = !!uid && post.joinedUserIds.includes(uid);
   const full = post.slotsFilled >= post.slotsTotal;
+  const active = post.status === 'open' || post.status === 'full';
+  const closed = !active || teedOff(post);
+  const guests = post.slotsFilled - post.joinedUserIds.length - 1;
 
   async function toggleJoin() {
     if (!postId) return;
@@ -266,8 +289,8 @@ export function PostDetailPage() {
     post.timing.mode === 'fixed'
       ? formatTeeTime(post.timing.fixedTime)
       : post.timing.mode === 'window'
-        ? `From ${formatTeeTime(post.timing.windowStart)}`
-        : `Flexible · ${post.timing.flexibleDays?.join(', ') ?? ''}`;
+        ? `Any time after ${formatTeeTime(post.timing.windowStart)}`
+        : `Flexible: ${(post.timing.flexibleDays ?? []).map((d) => d[0].toUpperCase() + d.slice(1)).join(', ')}`;
 
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
@@ -279,6 +302,7 @@ export function PostDetailPage() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl">{post.title || timing}</h1>
+            {courseName && <p className="mt-1 font-medium text-ink">{courseName}</p>}
             {post.title && <p className="mt-1 text-ink-soft">{timing}</p>}
             {post.creatorName && (
               <p className="mt-1 text-sm text-ink-soft">
@@ -295,7 +319,7 @@ export function PostDetailPage() {
               </p>
             )}
           </div>
-          {!isOwner && (
+          {uid && !isOwner && (
             <ReportBlockMenu
               targetType="post"
               targetId={post.id}
@@ -310,9 +334,9 @@ export function PostDetailPage() {
           ) : (
             <Badge tone="neutral">Needs booking</Badge>
           )}
-          {post.vibe !== 'open' && <Badge>{post.vibe}</Badge>}
-          {post.stakes === 'money' && <Badge tone="neutral">Stakes welcome</Badge>}
-          {post.format !== 'open' && <Badge>{post.format}</Badge>}
+          {post.vibe !== 'open' && <Badge>{VIBE_LABEL[post.vibe]}</Badge>}
+          {post.handicapPref === 'similar' && post.creatorIndex != null && <Badge>{prefLabel(post.creatorIndex)}</Badge>}
+          {post.format !== 'open' && <Badge>{FORMAT_LABEL[post.format]}</Badge>}
           {post.hosting?.isMemberHosted && <Badge tone="neutral">Member-hosted</Badge>}
         </div>
 
@@ -320,16 +344,7 @@ export function PostDetailPage() {
           <p className="mt-4 whitespace-pre-wrap text-ink-soft">{post.description}</p>
         )}
 
-        {post.stakes === 'money' && (
-          <p className="mt-4 rounded-sm border border-rule bg-paper-sunken p-3 text-xs text-ink-soft">
-            This game has player-arranged stakes — settled between players, The
-            Draw touches none of it. Want it guaranteed?{' '}
-            <Link to="/tournaments/new-game" className="text-tournament underline underline-offset-2">
-              Make it an official match
-            </Link>{' '}
-            — each stake is held on the player's card, charged once the match is set, and the winner is paid automatically.
-          </p>
-        )}
+        <p className="mt-4 text-sm text-ink">{TEE_TIME_NOTE}</p>
 
         <Rule className="my-4" />
 
@@ -343,9 +358,18 @@ export function PostDetailPage() {
           {isOwner ? (
             <Badge tone="neutral">Your post</Badge>
           ) : !uid ? (
-            <Button variant="primary" onClick={() => nav('/')}>
-              Sign in to join
+            <Button
+              variant="primary"
+              disabled={full || closed}
+              onClick={() => {
+                rememberPage();
+                nav('/join');
+              }}
+            >
+              {closed ? 'Closed' : full ? 'Full' : 'Join this round'}
             </Button>
+          ) : closed ? (
+            <Badge tone="neutral">{post.status === 'cancelled' ? 'Canceled' : post.status === 'completed' ? 'Played' : 'Teed off'}</Badge>
           ) : (
             <Button
               variant={isJoined ? 'ghost' : 'primary'}
@@ -356,27 +380,49 @@ export function PostDetailPage() {
             </Button>
           )}
         </div>
-        {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+        {error && <p className="mt-2 text-sm text-error">{error}</p>}
 
         {isOwner &&
           post.booking === 'needsBooking' &&
           (post.status === 'open' || post.status === 'full') && (
             <ConfirmTeeTime postId={post.id} hasCourse={!!post.course.placeId} />
           )}
+        {isOwner && !closed && <HostRoundTools post={post} />}
       </Card>
 
       {/* Who's in — so a shy or cautious player can VET the group before
           committing (and reach each person's profile / report menu). */}
-      {post.joinedUserIds.length > 0 && (
+      {post.slotsFilled > 1 && (
         <div className="mt-4">
-          <p className="mb-1 font-display uppercase tracking-wide text-xs text-ink-soft">
+          <p className="mb-1 font-display text-sm text-ink-soft">
             In this group
           </p>
-          <Roster userIds={[post.createdBy, ...post.joinedUserIds]} meId={uid} />
+          {uid ? (
+            <>
+              <Roster userIds={[post.createdBy, ...post.joinedUserIds]} meId={uid} />
+              {guests > 0 && (
+                <p className="mt-1 text-sm text-ink-soft">
+                  Plus {guests} {guests === 1 ? 'friend' : 'friends'} of {post.creatorName ?? 'the host'}
+                </p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-ink-soft">
+              {post.slotsFilled} players so far. Sign up to see who they are.
+            </p>
+          )}
         </div>
       )}
 
-      {post.status === 'completed' && (
+      {uid && (isJoined || isOwner) && post.slotsFilled > 1 && post.status !== 'cancelled' && (
+        <TeeCost scope="post" id={post.id} uid={uid} />
+      )}
+
+      {uid && (isJoined || isOwner) && post.status === 'completed' && (
+        <RateGroup postId={post.id} uid={uid} userIds={[post.createdBy, ...post.joinedUserIds]} />
+      )}
+
+      {uid && post.status === 'completed' && (
         <div className="mt-6 space-y-4">
           {/* THE retention tap: one good round becomes next week's round with
               the same group pre-invited. */}
@@ -399,7 +445,7 @@ export function PostDetailPage() {
       {(isJoined || isOwner) && post.status !== 'cancelled' && (
         <div className="mt-6">
           <h2 className="mb-2 text-lg">
-            {post.status === 'completed' ? 'Group chat' : 'Coordinate'}
+            Group chat
           </h2>
           <Card className="p-4">
             <ChatThread threadId={post.id} />
@@ -419,7 +465,7 @@ function RunItBack({ postId }: { postId: string }) {
     <Card className="border-tournament/30 p-4">
       <p className="text-sm text-ink">Good group?</p>
       <p className="mt-1 text-xs text-ink-faint">
-        One tap posts the same round for next week — everyone here is invited
+        One tap posts the same round for next week. Everyone here is invited
         automatically and gets a text.
       </p>
       <Button
@@ -440,7 +486,7 @@ function RunItBack({ postId }: { postId: string }) {
       >
         {busy ? '…' : 'Run it back next week'}
       </Button>
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </Card>
   );
 }

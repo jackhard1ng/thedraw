@@ -6,7 +6,7 @@
  * (payouts_enabled on the real account), never just "an onboarding link was
  * created once". A half-finished onboarding shows as unfinished, with the way
  * back in one tap. Any prize that was waiting pays out automatically within
- * the hour once onboarding completes.
+ * a few business days once it's finished.
  */
 import { useEffect, useState } from 'react';
 import { Button, Card, SectionHeader, Spinner } from '@/components/ui';
@@ -46,7 +46,7 @@ export function PayoutSetup() {
       <Card className="p-5">
         <p className="text-ink-soft">
           Winnings go straight to <span className="text-ink">your own</span>{' '}
-          payout account through Stripe — we never keep a balance of your money.
+          payout account through Stripe. We never keep a balance of your money.
           The only fee is the small platform fee shown before you enter; nothing
           comes out of a payout after that.
         </p>
@@ -57,15 +57,14 @@ export function PayoutSetup() {
           </div>
         ) : onboarded ? (
           <div className="mt-4 rounded-sm border border-pine/40 bg-pine/10 p-3 text-sm text-pine">
-            Payouts are active. Winnings land in your bank automatically —
-            anything that was waiting pays out within the hour.
+            Payouts are active. Winnings land in your bank automatically.
+            Anything that was waiting is sent once the card payments behind it clear, usually about 2 business days.
           </div>
         ) : (
           <>
             {started && (
               <p className="mt-4 text-sm text-tournament">
-                Onboarding was started but not finished — Stripe can't pay you
-                yet. Pick up where you left off:
+                You started this but didn't finish, so Stripe can't pay you yet.
               </p>
             )}
             <Button variant="primary" className="mt-4 w-full" disabled={busy} onClick={start}>
@@ -73,7 +72,7 @@ export function PayoutSetup() {
             </Button>
           </>
         )}
-        {error && <p className="mt-3 text-sm text-tournament">{error}</p>}
+        {error && <p className="mt-3 text-sm text-error">{error}</p>}
       </Card>
     </div>
   );

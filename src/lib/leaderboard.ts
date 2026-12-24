@@ -49,7 +49,7 @@ export function grossLeaderboard(input: LbInput[]): LbRow[] {
       index: p.index,
       roundsToPar: p.rounds.map((s, i) => (s == null ? null : toParStr(s - p.pars[i]))),
       totalToPar,
-      totalLabel: totalToPar == null ? '—' : toParStr(totalToPar),
+      totalLabel: totalToPar == null ? '-' : toParStr(totalToPar),
       net,
       position: '',
     } satisfies LbRow;
@@ -66,7 +66,7 @@ export function grossLeaderboard(input: LbInput[]): LbRow[] {
   let lastPos = 0;
   rows.forEach((r, i) => {
     if (r.totalToPar == null) {
-      r.position = '—';
+      r.position = '-';
       return;
     }
     if (r.totalToPar === lastVal) {

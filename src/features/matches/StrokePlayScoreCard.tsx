@@ -13,31 +13,34 @@ import { useAuth } from '@/context/AuthContext';
 import { Button, Card, Num, Rule } from '@/components/ui';
 import { relativeDays } from '@/lib/format';
 import { submitRoundScore, confirmRoundScore, disputeRoundScore } from '@/lib/callable';
-import { useTournamentEntries, useTournamentScorecards } from '@/features/tournaments/useTournaments';
+import { useScoreGroups, useTournamentEntries, useTournamentScorecards } from '@/features/tournaments/useTournaments';
 
 const CARD_STATUS_LABEL: Record<string, string> = {
   awaitingResult: 'Waiting on your score',
-  awaitingConfirmation: 'Submitted — awaiting a partner’s confirmation',
+  awaitingConfirmation: 'Waiting for someone in your group to confirm it',
   complete: 'Official',
-  disputed: 'Disputed — on hold until an organizer rules',
+  disputed: 'Disputed. An organizer is deciding',
   dnf: 'Did not finish',
 };
 
 export function StrokePlayScoreCard({
   tournamentId,
-  round = 1,
+  rounds,
+  isSkins,
 }: {
   tournamentId: string;
-  round?: number;
+  rounds: number;
+  isSkins: boolean;
 }) {
   const { fbUser } = useAuth();
   const uid = fbUser?.uid;
   const cards = useTournamentScorecards(tournamentId);
   const entries = useTournamentEntries(tournamentId);
 
-  const [rnd, setRnd] = useState(round);
+  const groups = useScoreGroups(tournamentId);
+
+  const [rnd, setRnd] = useState(1);
   const [gross, setGross] = useState('');
-  const [photo, setPhoto] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -78,7 +81,7 @@ export function StrokePlayScoreCard({
   async function submit() {
     const g = Number(gross);
     if (!Number.isInteger(g) || g <= 0) {
-      setError('Enter your gross strokes as a whole number.');
+      setError('Enter your total as a whole number.');
       return;
     }
     setBusy(true);
@@ -88,10 +91,8 @@ export function StrokePlayScoreCard({
         tournamentId,
         round: rnd,
         gross: g,
-        ...(photo.trim() ? { scorecardPhotoUrl: photo.trim() } : {}),
       });
       setGross('');
-      setPhoto('');
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -99,84 +100,85 @@ export function StrokePlayScoreCard({
     }
   }
 
-  const submittable = myCard != null && myCard.status === 'awaitingResult';
+  // While the group's scorekeeper is entering holes, that's the one place scores go in.
+  const groupLive = (groups ?? []).some((g) => g.status === 'live' && g.round === rnd && myEntryId && g.entryIds.includes(myEntryId));
+  const submittable = myCard != null && myCard.status === 'awaitingResult' && !groupLive && !isSkins;
 
   return (
     <div className="space-y-6">
       <Card className="p-4">
         <div className="flex items-center justify-between">
-          <p className="font-display uppercase tracking-wide text-ink">Your card</p>
-          <div className="flex items-center gap-2 text-sm">
+          <p className="font-display text-ink">Your card</p>
+          {rounds > 1 && <div className="flex items-center gap-2 text-sm">
             <span className="text-ink-faint">Round</span>
             <input
               type="number"
               min={1}
               className="field-input tnum w-16 px-2 py-1"
+              max={rounds}
               value={rnd}
-              onChange={(e) => setRnd(Math.max(1, Number(e.target.value)))}
+              onChange={(e) => setRnd(Math.min(rounds, Math.max(1, Number(e.target.value))))}
             />
-          </div>
+          </div>}
         </div>
 
         <Rule className="my-3" />
 
         {myCard == null ? (
           <p className="text-sm text-ink-faint">No scorecard for this round.</p>
+        ) : myCard.status === 'awaitingResult' && !submittable ? (
+          <p className="text-sm text-ink-soft">
+            {groupLive
+              ? "Your group's scorekeeper is entering scores above. You confirm yours when they finish."
+              : 'Your scores haven’t been entered yet.'}
+          </p>
         ) : submittable ? (
           <div className="space-y-3">
             {myCard.courseHandicap != null && (
               <p className="text-xs text-ink-soft">
-                Your playing handicap for this round is{' '}
-                <Num>{myCard.courseHandicap}</Num> (frozen at the draw) — submit
-                gross; net is computed for you.
+                You get <Num>{myCard.courseHandicap}</Num> strokes. Enter your actual score and we take them off.
               </p>
             )}
             <input
               type="number"
               className="field-input tnum"
-              placeholder="Gross strokes, e.g. 84"
+              placeholder="Total strokes, like 84"
+              aria-label="Your total"
               value={gross}
               onChange={(e) => setGross(e.target.value)}
             />
-            <input
-              className="field-input"
-              placeholder="Scorecard photo URL (optional)"
-              value={photo}
-              onChange={(e) => setPhoto(e.target.value)}
-            />
             <Button variant="primary" className="w-full" disabled={busy} onClick={submit}>
-              {busy ? 'Submitting…' : `Submit round ${rnd} score`}
+              {busy ? 'Submitting…' : 'Submit my score'}
             </Button>
           </div>
         ) : (
           <div className="space-y-1 text-sm">
             <div className="flex justify-between">
-              <span className="text-ink-soft">Gross</span>
+              <span className="text-ink-soft">Score</span>
               <Num className="text-lg text-ink">{myCard.gross}</Num>
             </div>
-            {myCard.net != null && (
+            {myCard.net != null && !isSkins && (
               <div className="flex justify-between">
-                <span className="text-ink-soft">Net</span>
+                <span className="text-ink-soft">After strokes</span>
                 <Num className="text-ink">{myCard.net}</Num>
               </div>
             )}
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-4">
               <span className="text-ink-soft">Status</span>
-              <span className="text-ink">{CARD_STATUS_LABEL[myCard.status] ?? myCard.status}</span>
+              <span className="text-right text-ink">{CARD_STATUS_LABEL[myCard.status] ?? myCard.status}</span>
             </div>
           </div>
         )}
-        {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+        {error && <p className="mt-2 text-sm text-error">{error}</p>}
       </Card>
 
       {toConfirm.length > 0 && (
         <div>
-          <p className="mb-2 font-display uppercase tracking-wide text-xs text-ink-soft">
+          <p className="mb-2 font-display text-sm text-ink-soft">
             Confirm a card
           </p>
           <p className="mb-2 text-xs text-ink-faint">
-            You're vouching that the score is right — you watched it happen, or
-            it's your own card as your scorekeeper posted it.
+            Say yes only if you saw the round, or if it's your own card and the scorekeeper got it right.
           </p>
           <div className="space-y-2">
             {toConfirm.map((c) => (
@@ -186,6 +188,7 @@ export function StrokePlayScoreCard({
                 playerName={nameForEntry(c.entryId)}
                 gross={c.gross}
                 round={c.round}
+                rounds={rounds}
                 deadline={c.confirmDeadline?.toMillis() ?? null}
               />
             ))}
@@ -201,12 +204,14 @@ function ConfirmRow({
   playerName,
   gross,
   round,
+  rounds,
   deadline,
 }: {
   scorecardId: string;
   playerName: string;
   gross: number;
   round: number;
+  rounds: number;
   deadline: number | null;
 }) {
   const [busy, setBusy] = useState(false);
@@ -218,14 +223,15 @@ function ConfirmRow({
       <div className="flex items-center justify-between">
         <div className="text-sm">
           <span className="text-ink">
-            {playerName} — R<Num>{round}</Num> · gross <Num>{gross}</Num>
+            {playerName}, <Num>{gross}</Num>
+            {rounds > 1 && ` (round ${round})`}
           </span>
           {deadline && (
             <span className="ml-2 text-xs text-ink-faint">
-              auto-confirms {relativeDays(new Date(deadline))}
+              final {relativeDays(new Date(deadline))}
             </span>
           )}
-          {error && <p className="text-xs text-tournament">{error}</p>}
+          {error && <p className="text-xs text-error">{error}</p>}
         </div>
         <div className="flex items-center gap-2">
           <button
@@ -256,12 +262,11 @@ function ConfirmRow({
       {disputing && (
         <div className="mt-3 space-y-2 border-t border-rule pt-3">
           <p className="text-xs text-ink-faint">
-            Only flag a card you believe is wrong — it holds the event (and any
-            payout) until an organizer rules. Say what's off.
+            Say what's wrong. The event and any prize money wait until an organizer decides.
           </p>
           <input
             className="field-input text-sm"
-            placeholder="e.g. I had him at 6 on the 9th, not 5"
+            placeholder="I had them at 6 on the 9th, not 5"
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />
@@ -283,7 +288,7 @@ function ConfirmRow({
               }
             }}
           >
-            {busy ? 'Filing…' : 'Flag this card for review'}
+            {busy ? 'Sending…' : 'Send dispute'}
           </Button>
         </div>
       )}

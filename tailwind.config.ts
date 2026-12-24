@@ -1,47 +1,50 @@
 import type { Config } from 'tailwindcss';
 
-// Design system — spec §8, reskinned per addendum feedback: March-Madness-style
-// championship blue. The reference is still the printed draw sheet, but now the
-// bracket poster: cool white sheet, navy ink, a single championship blue for
-// advancement/wins/live state, and an orange ball-dot as the energy accent.
+// Design system — spec §8, reskinned per addendum feedback: bracket-poster style,
+// in deep green. The reference is still the printed draw sheet, but now the
+// bracket poster: white sheet, near-black ink, a single deep green for
+// advancement and wins, and flag yellow for anything live.
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        // Base: cool bracket-sheet white
+        // Base: plain white, with a warm neutral for insets
         paper: {
-          DEFAULT: '#F4F6FA',
-          raised: '#FBFCFE',
-          sunken: '#E9EDF4',
+          DEFAULT: '#FFFFFF',
+          raised: '#FFFFFF',
+          sunken: '#F1F2EE',
         },
-        // Ink: navy-black, high contrast
+        // Ink: near-black, high contrast
         ink: {
-          DEFAULT: '#0E1A2B',
-          soft: '#3A4A61',
-          faint: '#69788F',
+          DEFAULT: '#17201B',
+          soft: '#404944',
+          faint: '#646B66',
         },
-        // Rule lines: cool gray-blue — bracket rails, table dividers
+        // Rule lines: neutral gray for bracket rails and table dividers
         rule: {
-          DEFAULT: '#CBD5E3',
-          strong: '#AFBDD1',
+          DEFAULT: '#DCDED8',
+          strong: '#B4B8AF',
         },
-        // Accent: championship blue for advancement, wins, and live state
+        // Accent: deep green for advancement, wins, and live state
         tournament: {
-          DEFAULT: '#0A46C2',
-          soft: '#2E66DE',
+          DEFAULT: '#0F4D33',
+          soft: '#1B6B49',
         },
-        // Retired accent (was the orange ball); the mark's ball is white now.
-        ball: '#FFFFFF',
-        // Support: slate steel, secondary only (replaces pine)
+        // Flag yellow: things happening now (live events, unread alerts). Always
+        // paired with ink text; never used for body copy.
+        flag: '#FFCF33',
+        // Something went wrong, or a tap that can't be undone. Never decoration.
+        error: '#B3261E',
+        // Support: muted green, secondary only
         pine: {
-          DEFAULT: '#33567A',
-          soft: '#4F729A',
+          DEFAULT: '#2F5D48',
+          soft: '#4C7A64',
         },
         // Semantic: verification freshness badges
         fresh: '#1F7A4D', // green   — under 30 days
         stale: '#B8860B', // amber   — 30-90 days
-        expired: '#69788F', // gray  — beyond 90 / self-declared
+        expired: '#646B66', // gray  — beyond 90 / self-declared
       },
       fontFamily: {
         // Headers: condensed sans, uppercase — bracket poster energy

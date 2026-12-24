@@ -2,7 +2,7 @@
  * UI primitives — the printed-sheet vocabulary from spec §8.
  * Typographic rather than decorative: rules, aligned columns, tabular figures.
  */
-import type { ReactNode, ButtonHTMLAttributes } from 'react';
+import { useId, useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
 
 export function Button({
   variant = 'primary',
@@ -36,7 +36,7 @@ export function Rule({ className = '' }: { className?: string }) {
   return <hr className={`sheet-rule ${className}`} />;
 }
 
-export type BadgeTone = 'fresh' | 'stale' | 'expired' | 'tournament' | 'neutral';
+export type BadgeTone = 'fresh' | 'stale' | 'expired' | 'tournament' | 'live' | 'neutral';
 
 /** Verification and status badges. Shown as a fact, never a star rating (§4). */
 export function Badge({
@@ -51,11 +51,12 @@ export function Badge({
     stale: 'bg-stale/10 text-stale border-stale/40',
     expired: 'bg-ink-faint/10 text-ink-faint border-ink-faint/30',
     tournament: 'bg-tournament/10 text-tournament border-tournament/30',
+    live: 'bg-flag text-ink border-flag',
     neutral: 'bg-paper-sunken text-ink-soft border-rule',
   };
   return (
     <span
-      className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-xs font-display uppercase tracking-wide ${map[tone]}`}
+      className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-sm font-display font-medium ${map[tone]}`}
     >
       {children}
     </span>
@@ -75,9 +76,9 @@ export function Card({
   return (
     <div
       onClick={onClick}
-      className={`rise-in rounded-md border border-rule bg-paper-raised shadow-sm transition-all duration-150 ${
+      className={`rounded-md border border-rule bg-paper-raised transition-colors duration-150 ${
         onClick
-          ? 'cursor-pointer hover:-translate-y-0.5 hover:border-rule-strong hover:shadow-md'
+          ? 'cursor-pointer hover:border-rule-strong'
           : ''
       } ${className}`}
     >
@@ -89,18 +90,65 @@ export function Card({
 export function Field({
   label,
   hint,
+  group = false,
   children,
 }: {
   label: string;
   hint?: string;
+  /** Set when the field holds buttons: a label would press the first one when tapped. */
+  group?: boolean;
   children: ReactNode;
 }) {
+  const id = useId();
+  if (group) {
+    return (
+      <div role="group" aria-labelledby={id}>
+        <span id={id} className="field-label">
+          {label}
+        </span>
+        {children}
+        {hint && <span className="mt-1 block text-xs text-ink-faint">{hint}</span>}
+      </div>
+    );
+  }
   return (
     <label className="block">
       <span className="field-label">{label}</span>
       {children}
       {hint && <span className="mt-1 block text-xs text-ink-faint">{hint}</span>}
     </label>
+  );
+}
+
+/** Pick one of a few, side by side. */
+export function Choice<T extends string | number>({
+  options,
+  value,
+  onPick,
+  className = '',
+}: {
+  options: readonly { value: T; label: ReactNode; disabled?: boolean }[];
+  value: T | null;
+  onPick: (v: T) => void;
+  className?: string;
+}) {
+  return (
+    <div className={`flex gap-2 ${className}`}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          disabled={o.disabled}
+          onClick={() => onPick(o.value)}
+          className={`btn min-w-0 flex-1 px-2 ${
+            value === o.value ? 'bg-tournament text-paper' : 'border border-rule-strong text-ink'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -113,7 +161,7 @@ export function SectionHeader({
 }) {
   return (
     <div className="flex items-baseline justify-between border-b border-ink pb-1 mb-3">
-      <h2 className="text-lg">{children}</h2>
+      <h2 className="text-xl">{children}</h2>
       {right}
     </div>
   );
@@ -141,16 +189,20 @@ export function Live() {
   return <span className="live-dot mr-1.5 align-middle" aria-hidden="true" />;
 }
 
-/** Contextual glossary term — tap for a one-sentence definition, no manual (§5). */
+/** Contextual glossary term: tap for a one-sentence definition, no manual (§5). */
 export function Term({ word, def }: { word: string; def: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <button
-      type="button"
-      title={def}
-      onClick={() => alert(def)}
-      className="underline decoration-dotted decoration-tournament underline-offset-2"
-    >
-      {word}
-    </button>
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="underline decoration-dotted decoration-tournament underline-offset-2"
+      >
+        {word}
+      </button>
+      {open && <span className="text-ink-soft"> ({def})</span>}
+    </>
   );
 }

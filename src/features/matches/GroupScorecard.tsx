@@ -17,7 +17,7 @@ import {
 } from '@/features/tournaments/useTournaments';
 import { claimScorekeeper, saveStrokeHole, finalizeGroup, postGroupTotals } from '@/lib/callable';
 
-export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
+export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string; isSkins: boolean }) {
   const { fbUser } = useAuth();
   const uid = fbUser?.uid;
   const groups = useScoreGroups(tournamentId);
@@ -34,9 +34,10 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
     [groups, myEntryId],
   );
 
-  const [hole, setHole] = useState(1);
+  const [picked, setHole] = useState<number | null>(null);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [paper, setPaper] = useState(false);
+  const [finishing, setFinishing] = useState(false);
   const [totals, setTotals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +53,31 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
   };
   const grossOf = (entryId: string) => holesOf(entryId).filter((s) => s > 0).reduce((a, b) => a + b, 0);
   const thruOf = (entryId: string) => holesOf(entryId).filter((s) => s > 0).length;
+
+  // Open on the first hole nobody has a score for yet.
+  const firstEmpty = Array.from({ length: group.holeCount }, (_, i) => i + 1).find((n) =>
+    group.entryIds.every((eid) => !((holesOf(eid)[n - 1] ?? 0) > 0)),
+  );
+  const hole = picked ?? firstEmpty ?? group.holeCount;
+
+  const missingOf = (entryId: string) => {
+    const h = holesOf(entryId);
+    return Array.from({ length: group.holeCount }, (_, i) => i + 1).filter((n) => !((h[n - 1] ?? 0) > 0));
+  };
+  // Skins don't need a full card: a hole you picked up on just can't be won.
+  const unfinished = isSkins ? [] : group.entryIds.filter((eid) => missingOf(eid).length > 0);
+
+  async function finish() {
+    setBusy(true);
+    setError(null);
+    try {
+      await finalizeGroup({ groupId: group!.id, pickedUp: unfinished });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function saveHole() {
     setBusy(true);
@@ -80,9 +106,9 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
   if (group.status === 'closed') {
     return (
       <Card className="p-4">
-        <p className="font-display uppercase tracking-wide text-xs text-ink-faint">Your group</p>
+        <p className="font-display text-sm text-ink-faint">Your group</p>
         <p className="mt-1 text-sm text-ink-soft">
-          Cards are posted — confirm yours below. Final scores:
+          Cards are posted. Confirm yours below. Final scores:
         </p>
         <div className="mt-2 divide-y divide-rule text-sm">
           {group.entryIds.map((eid) => (
@@ -99,8 +125,8 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
   return (
     <Card className="p-4">
       <div className="flex items-center justify-between">
-        <p className="font-display uppercase tracking-wide text-xs text-tournament">
-          ● Live · your group
+        <p className="font-display text-sm text-tournament">
+          Your group, live
         </p>
         {!isKeeper && (
           <button
@@ -135,25 +161,25 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
 
       {isKeeper ? (
         <div className="mt-4 border-t border-rule pt-3">
-          <div className="mb-3 flex gap-2 text-xs">
+          {!isSkins && <div className="mb-3 flex gap-2 text-xs">
             <button
-              className={`flex-1 rounded-sm border px-2 py-1 font-display uppercase tracking-wide ${!paper ? 'border-ink bg-ink text-paper' : 'border-rule-strong text-ink-soft'}`}
+              className={`flex-1 rounded-sm border px-2 py-1 font-display ${!paper ? 'border-ink bg-ink text-paper' : 'border-rule-strong text-ink-soft'}`}
               onClick={() => setPaper(false)}
             >
               Hole by hole
             </button>
             <button
-              className={`flex-1 rounded-sm border px-2 py-1 font-display uppercase tracking-wide ${paper ? 'border-ink bg-ink text-paper' : 'border-rule-strong text-ink-soft'}`}
+              className={`flex-1 rounded-sm border px-2 py-1 font-display ${paper ? 'border-ink bg-ink text-paper' : 'border-rule-strong text-ink-soft'}`}
               onClick={() => setPaper(true)}
             >
-              Paper (totals)
+              Totals only
             </button>
-          </div>
+          </div>}
 
-          {!paper ? (
+          {!paper || isSkins ? (
             <>
               <div className="mb-2 flex items-center justify-between">
-                <span className="font-display uppercase tracking-wide text-xs text-ink-soft">
+                <span className="font-display text-sm text-ink-soft">
                   Enter hole
                 </span>
                 <div className="flex items-center gap-2 text-sm">
@@ -194,7 +220,7 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
                   );
                 })}
               </div>
-              {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+              {error && <p className="mt-2 text-sm text-error">{error}</p>}
               <div className="mt-3 flex gap-2">
                 <Button variant="primary" className="flex-1" disabled={busy} onClick={saveHole}>
                   {busy ? 'Saving…' : `Save hole ${hole}`}
@@ -202,28 +228,42 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
                 <Button
                   variant="ghost"
                   disabled={busy}
-                  onClick={async () => {
-                    if (!confirm('Post everyone’s card? Players then confirm their own.')) return;
-                    setBusy(true);
-                    setError(null);
-                    try {
-                      await finalizeGroup({ groupId: group.id });
-                    } catch (e) {
-                      setError((e as Error).message);
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
+                  aria-expanded={finishing}
+                  onClick={() => setFinishing(!finishing)}
                 >
                   Finish
                 </Button>
               </div>
+              {finishing && (
+                <div className="mt-3 rounded-sm border border-rule-strong p-3 text-sm">
+                  {unfinished.length > 0 ? (
+                    <>
+                      <p className="text-ink">These cards have holes missing:</p>
+                      <ul className="mt-1 list-disc pl-5 text-ink-soft">
+                        {unfinished.map((eid) => (
+                          <li key={eid}>
+                            {nameOf(eid)}, {missingOf(eid).length === 1 ? 'hole' : 'holes'} {missingOf(eid).join(', ')}
+                          </li>
+                        ))}
+                      </ul>
+                      <p className="mt-2 text-ink-soft">
+                        Go back and fill them in, or finish anyway. A card with holes missing counts as picked up and
+                        can't win a prize.
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-ink-soft">Everyone gets 24 hours to confirm their own card. You can't change scores after this.</p>
+                  )}
+                  <Button variant="primary" className="mt-3 w-full" disabled={busy} onClick={finish}>
+                    {unfinished.length > 0 ? 'Finish, they picked up' : 'Post the cards'}
+                  </Button>
+                </div>
+              )}
             </>
           ) : (
             <>
               <p className="mb-2 text-xs text-ink-faint">
-                Played on paper? Enter each player’s final total — they confirm it
-                the same way.
+                Kept a paper card? Enter each player’s total. They confirm it the same way.
               </p>
               <div className="space-y-2">
                 {group.entryIds.map((eid) => (
@@ -241,7 +281,7 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
                   </div>
                 ))}
               </div>
-              {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+              {error && <p className="mt-2 text-sm text-error">{error}</p>}
               <Button
                 variant="primary"
                 className="mt-3 w-full"

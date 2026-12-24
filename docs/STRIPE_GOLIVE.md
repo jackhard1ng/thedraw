@@ -13,8 +13,8 @@ The Draw is built so that **the platform never keeps a balance of players' money
   moment an instant game fills (a heads-up match locks when the opponent joins).
 - If the game doesn't fill or is canceled, the hold is **released** — nobody is
   charged.
-- The winner is paid the pot **minus the platform fee** (itemized before entry;
-  $10 per-event minimum on small fields), by direct **transfer** to their own
+- The platform fee is added **on top of the stake** (shown before entry, whole
+  dollars per player), and the winner is paid the whole pot by direct **transfer** to their own
   Stripe Connect (Express) account.
 - Green fees are never touched — players pay the course directly.
 - Free founder-funded launch events take no player payment at all.
@@ -108,9 +108,9 @@ games.
 
 Confirm on a real close that the split matches the ledger:
 
-- [ ] Admin fee respects the floor/cap ($10 min event fee, $20/entry cap).
-- [ ] Purse split (largest-remainder) sums exactly to the captured pool minus
-      admin fee — no missing or phantom cent.
+- [ ] Admin fee respects the floor/cap (whole dollars, $3 to $20 a player, see itemizeEntry).
+- [ ] Purse split (largest-remainder) sums exactly to the stakes (captured
+      total minus the fees), no missing or phantom cent.
 - [ ] Ties split evenly; team winnings pay each teammate individually.
 - [ ] A winner who never finished Connect onboarding: the payout row goes
       `pending`, and `settlePendingPayouts` on the next `tick` retries it once

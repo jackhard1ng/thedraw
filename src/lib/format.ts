@@ -11,7 +11,7 @@ export function toDate(ts: Ts | Date | null | undefined): Date | null {
   return ts instanceof Date ? ts : ts.toDate();
 }
 
-/** "Sat Aug 22 · 8:10 AM" in the given market timezone. */
+/** "Sat, Aug 22 at 8:10 AM" in the given market timezone. */
 export function formatTeeTime(ts: Ts | Date | null, timeZone = 'America/Chicago'): string {
   const d = toDate(ts);
   if (!d) return 'TBD';
@@ -26,7 +26,23 @@ export function formatTeeTime(ts: Ts | Date | null, timeZone = 'America/Chicago'
     minute: '2-digit',
     timeZone,
   }).format(d);
-  return `${date} · ${time}`;
+  return `${date} at ${time}`;
+}
+
+/** Just the day, for a round where the time of day means nothing. */
+export function formatDay(at: { toMillis(): number }): string {
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'America/Chicago',
+  }).format(at.toMillis());
+}
+
+/** A datetime-local input's value for this moment, in the phone's own time zone. */
+export function toLocalInput(ms: number): string {
+  const d = new Date(ms);
+  return new Date(ms - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
 /** Relative "in 3 days" / "2 days ago" for deadlines and post ages. */

@@ -1,7 +1,7 @@
 /**
  * The inbox — where every notification can be caught up on, whatever happened
  * to SMS or push. Tapping a row marks it read and follows its link; unread rows
- * carry the blue spine.
+ * carry the green spine.
  */
 import { useNavigate } from 'react-router-dom';
 import { doc, updateDoc, writeBatch } from 'firebase/firestore';
@@ -47,7 +47,7 @@ export function InboxPage() {
 
       {items.length === 0 ? (
         <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">
-          <p className="font-display uppercase tracking-wide text-ink-soft">
+          <p className="font-display text-ink-soft">
             Nothing yet
           </p>
           <p className="mt-1 text-sm text-ink-faint">

@@ -71,8 +71,8 @@ export function checkEligibility(
   if (rules.requiresVerifiedIndex && user.handicap.source === 'self') {
     reasons.push('A verified handicap index is required.');
   }
-  if (rules.requiresGhinVerified && user.handicap.source !== 'ghin') {
-    reasons.push('This event requires a GHIN-verified index.');
+  if (rules.requiresGhinVerified && (user.handicap.source !== 'ghin' || !user.handicap.verifiedAtMs)) {
+    reasons.push('This stake is for players with a verified GHIN handicap.');
   }
   // Freshness only matters where the index matters — an open gross event
   // doesn't care how stale (or absent) a handicap record is. And only a
@@ -96,7 +96,7 @@ export function checkEligibility(
   const meetsAttested = rules.minAttestedRounds != null && stats.attestedRounds >= rules.minAttestedRounds;
   const meetsGhin = user.handicap.source === 'ghin' && user.handicap.verifiedAtMs != null;
   if (!meetsEvents && !meetsAttested && !meetsGhin) {
-    reasons.push(`Need ${rules.minEventsCompleted ?? 0} completed events or ${rules.minAttestedRounds ?? 0} attested rounds first — or verify a GHIN index for instant access.`);
+    reasons.push(`Need ${rules.minEventsCompleted ?? 0} completed events or ${rules.minAttestedRounds ?? 0} attested rounds first, or verify a GHIN index for instant access.`);
   }
   if (rules.minAttendanceRate != null && stats.attendanceRate < rules.minAttendanceRate) {
     reasons.push(`Attendance below ${Math.round(rules.minAttendanceRate * 100)}%.`);
@@ -124,14 +124,12 @@ export const DEFAULT_PAID_ELIGIBILITY: EligibilityRules = {
   indexRange: null,
 };
 
-/** Stricter gate for high-stakes events (addendum §5) — GHIN only, probed hard. */
+/** The top stake: any player with a verified GHIN handicap who shows up when they say they will. */
 export const HIGH_STAKES_ELIGIBILITY: EligibilityRules = {
   ...DEFAULT_PAID_ELIGIBILITY,
   requiresGhinVerified: true,
-  maxHandicapVerificationAgeDays: 30,
-  minEventsCompleted: 10,
-  minAttendanceRate: 0.95,
-  minAccountAgeDays: 90,
+  minEventsCompleted: 0,
+  minAccountAgeDays: 0,
 };
 
 export const FREE_ELIGIBILITY: EligibilityRules = {

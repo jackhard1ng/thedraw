@@ -146,6 +146,9 @@ export async function refundIntent(paymentIntentId: string, idempotencyKey?: str
   );
 }
 
+/** The entry payments haven't cleared yet, so there is nothing to send from. Nothing moved. */
+export const isInsufficientFunds = (err: unknown) => (err as { code?: string } | null)?.code === 'balance_insufficient';
+
 /** Transfer winnings straight to the winner's own connected account. */
 export async function payout(args: {
   amountCents: number;

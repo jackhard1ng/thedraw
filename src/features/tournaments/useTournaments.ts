@@ -14,6 +14,7 @@ import {
   doc,
   documentId,
   getDocs,
+  limit,
   onSnapshot,
   query,
   where,
@@ -71,6 +72,21 @@ export function useTournaments(
       () => setRows([]),
     );
   }, [marketId, statusKey]);
+  return rows;
+}
+
+/** Tournaments open for entry in any city, for the map. */
+export function useTournamentsAnywhere(): TournamentWithId[] {
+  const [rows, setRows] = useState<TournamentWithId[]>([]);
+  useEffect(
+    () =>
+      onSnapshot(
+        query(collection(db, 'tournaments'), where('status', '==', 'open'), limit(300)),
+        (snap) => setRows(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Tournament) }))),
+        () => setRows([]),
+      ),
+    [],
+  );
   return rows;
 }
 
@@ -312,6 +328,6 @@ export function entryDisplay(
   if (entry.displayNames?.length) {
     return { name: entry.displayNames.join(' / '), index: entry.combinedIndex };
   }
-  const names = entry.userIds.map((uid) => users[uid]?.displayName ?? '—');
+  const names = entry.userIds.map((uid) => users[uid]?.displayName ?? '-');
   return { name: names.join(' / '), index: entry.combinedIndex };
 }

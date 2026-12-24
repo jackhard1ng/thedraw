@@ -11,7 +11,7 @@ import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { Badge, Card, Num, Spinner } from '@/components/ui';
 import type { BadgeTone } from '@/components/ui';
-import { formatCents } from '@/lib/money';
+import { formatCents, itemizeEntry } from '@/lib/money';
 import { formatTeeTime, relativeDays } from '@/lib/format';
 import type { Tournament, TournamentStatus } from '@/types/models';
 import {
@@ -20,6 +20,8 @@ import {
   useUserEntries,
   type TournamentWithId,
 } from './useTournaments';
+import { STROKES_LABEL } from './GameChoices';
+import { purseTotal } from './HostedEvent';
 
 type Tab = 'open' | 'live' | 'past';
 
@@ -32,7 +34,7 @@ const TAB_STATUSES: Record<Tab, TournamentStatus[]> = {
 const STATUS_LABEL: Record<TournamentStatus, string> = {
   draft: 'Draft',
   open: 'Open',
-  filled: 'Filled',
+  filled: 'Full',
   closing: 'Locking',
   inProgress: 'Live',
   completing: 'Settling',
@@ -41,7 +43,7 @@ const STATUS_LABEL: Record<TournamentStatus, string> = {
 };
 
 function statusTone(s: TournamentStatus): BadgeTone {
-  if (s === 'inProgress') return 'tournament';
+  if (s === 'inProgress') return 'live';
   if (s === 'open') return 'fresh';
   return 'neutral';
 }
@@ -49,23 +51,27 @@ function statusTone(s: TournamentStatus): BadgeTone {
 function TournamentCard({
   t,
   formatName,
+  teamSize,
 }: {
   t: TournamentWithId;
   formatName: string;
+  teamSize: number;
 }) {
   const field = t.entryIds?.length ?? 0;
   const free = t.entryFeeCents === 0;
+  const isFull = t.status === 'filled' || (t.status === 'open' && field >= t.maxEntries);
+  const price = itemizeEntry(t.entryFeeCents, t.adminFeePercent, { teamSize, maxEntries: t.maxEntries }).chargeCents;
   return (
     <Card className="p-4">
       <Link to={`/tournaments/${t.id}`} className="block">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="truncate font-display uppercase tracking-wide text-ink">
+            <p className="truncate font-display text-ink">
               {t.name}
             </p>
             <p className="text-sm text-ink-soft">{formatName}</p>
           </div>
-          <Badge tone={statusTone(t.status)}>{STATUS_LABEL[t.status]}</Badge>
+          <Badge tone={isFull ? 'neutral' : statusTone(t.status)}>{isFull ? 'Full' : STATUS_LABEL[t.status]}</Badge>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-soft">
@@ -73,25 +79,33 @@ function TournamentCard({
             {free ? (
               <span className="text-pine">Free</span>
             ) : (
-              <Num className="text-ink">{formatCents(t.entryFeeCents)}</Num>
+              <Num className="text-ink">{formatCents(price)}</Num>
             )}{' '}
-            entry
+            to enter
           </span>
           <span>
-            <Num>{field}</Num>/<Num>{t.maxEntries}</Num> entered
+            <Num>{field}</Num>/<Num>{t.maxEntries}</Num> {teamSize > 1 ? 'teams' : 'players'}
           </span>
+          {t.strokes && <span>{STROKES_LABEL[t.strokes]}</span>}
+          {purseTotal(t) > 0 && (
+            <span className="font-medium text-ink">
+              <Num>{formatCents(purseTotal(t))}</Num> in prizes
+            </span>
+          )}
           {t.startsAt && <span>Tees off {formatTeeTime(t.startsAt)}</span>}
         </div>
 
         <div className="mt-3 flex items-center justify-between border-t border-rule pt-2 text-xs text-ink-faint">
           <span>
             {t.status === 'open'
-              ? `Registration closes ${relativeDays(t.registrationCloses)}`
+              ? isFull
+                ? 'No spots left'
+                : `Entries close ${relativeDays(t.registrationCloses)}`
               : `${STATUS_LABEL[t.status]}`}
           </span>
           {t.status === 'open' && (
-            <span className="font-display uppercase tracking-wide text-tournament">
-              View →
+            <span className="font-display text-tournament">
+              View
             </span>
           )}
         </div>
@@ -101,7 +115,7 @@ function TournamentCard({
 }
 
 /** The games you're in that aren't settled yet — the first thing you look for. */
-function YourGames({ uid, formatName }: { uid: string; formatName: (id: string) => string }) {
+function YourGames({ uid, formats }: { uid: string; formats: ReturnType<typeof useFormats> }) {
   const entries = useUserEntries(uid);
   const ids = useMemo(
     () =>
@@ -137,10 +151,10 @@ function YourGames({ uid, formatName }: { uid: string; formatName: (id: string) 
   if (rows.length === 0) return null;
   return (
     <div className="mb-6">
-      <p className="mb-2 font-display uppercase tracking-wide text-xs text-ink-soft">Your games</p>
+      <p className="mb-2 font-display text-sm text-ink-soft">Your games</p>
       <div className="space-y-3">
         {rows.map((t) => (
-          <TournamentCard key={t.id} t={t} formatName={formatName(t.formatId)} />
+          <TournamentCard key={t.id} t={t} formatName={formats[t.formatId]?.name ?? t.formatId} teamSize={formats[t.formatId]?.teamSize ?? 1} />
         ))}
       </div>
     </div>
@@ -168,21 +182,21 @@ export function TournamentListPage() {
         <div className="flex items-baseline gap-4">
           <Link
             to="/tour"
-            className="font-display uppercase tracking-wide text-xs text-ink-soft underline underline-offset-2 hover:text-ink"
+            className="font-display text-sm text-ink-soft underline underline-offset-2 hover:text-ink"
           >
-            The Tour
+            Leagues
           </Link>
-          {/* Instant events (addendum §2) — self-serve template instantiation */}
+          {/* Start a game (addendum §2) */}
           <Link
             to="/tournaments/new-game"
-            className="font-display uppercase tracking-wide text-xs text-tournament underline underline-offset-2"
+            className="font-display text-sm text-tournament underline underline-offset-2"
           >
             + Start a game
           </Link>
         </div>
       </div>
 
-      {fbUser && <YourGames uid={fbUser.uid} formatName={(id) => formats[id]?.name ?? id} />}
+      {fbUser && <YourGames uid={fbUser.uid} formats={formats} />}
 
       <div className="mb-4 flex gap-2">
         {(['open', 'live', 'past'] as Tab[]).map((tb) => (
@@ -190,7 +204,7 @@ export function TournamentListPage() {
             key={tb}
             type="button"
             onClick={() => setTab(tb)}
-            className={`flex-1 rounded-sm border px-3 py-2 text-xs font-display uppercase tracking-wide transition-colors ${
+            className={`flex-1 rounded-sm border px-3 py-2 text-sm font-display transition-colors ${
               tab === tb
                 ? 'border-ink bg-ink text-paper'
                 : 'border-rule-strong text-ink-soft hover:border-ink'
@@ -205,21 +219,20 @@ export function TournamentListPage() {
         <Spinner />
       ) : sorted.length === 0 ? (
         <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">
-          <p className="font-display uppercase tracking-wide text-ink-soft">
+          <p className="font-display text-ink-soft">
             No {tab === 'open' ? 'open' : tab === 'live' ? 'live' : 'past'} events
           </p>
           {tab === 'open' && (
             <>
               <p className="mx-auto mt-2 max-w-xs text-sm text-ink-faint">
-                Challenge someone to a heads-up match for a few bucks, or spin up
-                a small tournament. Your stake is only held — never charged unless
-                the game runs.
+                Start a one-on-one match or a small tournament. Your card is only
+                charged if the game is on.
               </p>
               <Link
                 to="/tournaments/new-game"
-                className="mt-4 inline-block rounded-sm bg-ink px-4 py-2 font-display uppercase tracking-wide text-xs text-paper"
+                className="mt-4 inline-block rounded-sm bg-ink px-4 py-2 font-display text-sm text-paper"
               >
-                Start a game →
+                Start a game
               </Link>
             </>
           )}
@@ -231,6 +244,7 @@ export function TournamentListPage() {
               key={t.id}
               t={t}
               formatName={formats[t.formatId]?.name ?? t.formatId}
+              teamSize={formats[t.formatId]?.teamSize ?? 1}
             />
           ))}
         </div>
