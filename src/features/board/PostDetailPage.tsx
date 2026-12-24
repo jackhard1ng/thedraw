@@ -26,7 +26,10 @@ import { ageNow } from '@/lib/age';
 import { daysText, partsText } from '@/lib/roundWhen';
 import { formatCents } from '@/lib/money';
 import { RoundPlan } from './RoundPlan';
+import { InviteGolfers } from '@/features/golfers/InviteGolfers';
+import { useMyInvites } from '@/features/golfers/invites';
 import { friendsIn } from './spots';
+import { PlayerLink } from '@/components/PlayerLink';
 import { PushNudge } from '@/features/notifications/PushNudge';
 import { ChatThread } from '@/features/chat/ChatThread';
 import { ReportBlockMenu } from '@/features/moderation/ReportBlockMenu';
@@ -205,6 +208,7 @@ export function PostDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [bringing, setBringing] = useState<number | null>(null);
   const users = useUsers(post && fbUser ? [post.createdBy, ...post.joinedUserIds] : []);
+  const invite = useMyInvites(fbUser?.uid).find((i) => i.postId === postId);
   const request = useMyRequest('post', postId, fbUser?.uid, !!post?.hosting?.hostMustApprove);
 
   if (loading) return <Spinner />;
@@ -229,6 +233,7 @@ export function PostDetailPage() {
   const outOfRange =
     post.handicapPref === 'similar' &&
     post.creatorIndex != null &&
+    invite?.by !== post.createdBy &&
     profile?.handicap != null &&
     Math.abs(profile.handicap.index - post.creatorIndex) > 8;
   const open = post.slotsTotal - post.slotsFilled;
@@ -263,6 +268,12 @@ export function PostDetailPage() {
       <button onClick={() => nav('/')} className="btn-quiet mb-4 px-0">
         ← Board
       </button>
+
+      {invite && !isJoined && !closed && !full && (
+        <p className="mb-4 bg-ink p-4 font-display text-lg font-bold text-white">
+          <PlayerLink uid={invite.by} name={invite.byName} /> invited you to this round.
+        </p>
+      )}
 
       <Card className="p-5">
         <div className="flex items-start justify-between gap-3">
@@ -400,6 +411,8 @@ export function PostDetailPage() {
         )}
       </section>
 
+      {uid && (isJoined || isOwner) && !closed && !full && <InviteGolfers post={post} uid={uid} />}
+
       {uid && (isJoined || isOwner) && post.status === 'completed' && (
         <RateGroup postId={post.id} uid={uid} userIds={[post.createdBy, ...post.joinedUserIds]} />
       )}
@@ -430,6 +443,7 @@ export function PostDetailPage() {
           <Card className="p-4">
             <ChatThread
               threadId={post.id}
+              teeAt={post.joinedUserIds.length ? (post.timing.fixedTime?.toMillis() ?? null) : undefined}
               empty={
                 post.joinedUserIds.length === 0
                   ? 'This opens up when someone joins.'

@@ -5,7 +5,7 @@
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getAuth } from 'firebase-admin/auth';
-import { db, FieldValue, Timestamp, requireAuth, requireActive, getUser, addThreadMembers, removeThreadMembers } from './shared';
+import { db, FieldValue, Timestamp, requireAuth, requireActive, getUser, addThreadMembers, removeThreadMembers, postUpdate } from './shared';
 import { assertAccepted, assertOpenCourse, type Hosting } from './hosting';
 import { notify } from './lib/notify';
 import { MAX_INDEX_SPREAD } from './draw';
@@ -78,9 +78,12 @@ export async function addToRound(uid: string, postId: string, byHost: boolean, b
     }
     if (p.joinedUserIds.includes(uid)) return null;
     if (teedOff(p)) throw new HttpsError('failed-precondition', 'This round has already teed off.');
+    // Someone the host asked in themselves doesn't have to match the range.
+    const invite = (await tx.get(db.doc(`roundInvites/${postId}_${uid}`))).data() as { by: string } | undefined;
     if (
       p.handicapPref === 'similar' &&
       p.creatorIndex != null &&
+      invite?.by !== p.createdBy &&
       Math.abs(me.handicap.index - p.creatorIndex) > MAX_INDEX_SPREAD
     ) {
       throw new HttpsError(
@@ -103,11 +106,13 @@ export async function addToRound(uid: string, postId: string, byHost: boolean, b
     return { ...p, slotsFilled };
   });
   await addThreadMembers(postId, [uid]); // chat rules check this membership
+  const withFriends = bringing ? ` with ${bringing === 1 ? 'a friend' : 'two friends'}` : '';
+  if (joined) await postUpdate(postId, uid, me.displayName, `${me.displayName} joined${withFriends}.`);
   if (joined && !byHost) {
     const left = joined.slotsTotal - joined.slotsFilled;
     await notify({
       userId: joined.createdBy,
-      title: `${me.displayName} joined ${nameOf(joined)}${bringing ? ` with ${bringing === 1 ? 'a friend' : 'two friends'}` : ''}`,
+      title: `${me.displayName} joined ${nameOf(joined)}${withFriends}`,
       body: left === 0 ? `Your group is full.${joined.timing.fixedTime ? '' : ' Work out the course and time together.'}` : `${left} ${left === 1 ? 'spot' : 'spots'} still open.`,
       link: `/post/${postId}`,
     });
@@ -138,6 +143,7 @@ export const leaveRound = onCall<{ postId: string }>(async (req) => {
   await removeThreadMembers(postId, [uid]);
   if (left && left.status !== 'cancelled') {
     const me = await getUser(uid);
+    await postUpdate(postId, uid, me.displayName, `${me.displayName} left.`);
     await notify({
       userId: left.createdBy,
       title: `${me.displayName} left ${nameOf(left)}`,
@@ -166,6 +172,7 @@ export const cancelRound = onCall<{ postId: string }>(async (req) => {
   const uid = requireAuth(req.auth);
   const { ref, p } = await hostedPost(uid, req.data.postId);
   await ref.update({ status: 'cancelled' });
+  await postUpdate(req.data.postId, uid, p.creatorName ?? 'The host', `${p.creatorName ?? 'The host'} cancelled the round.`);
   for (const u of p.joinedUserIds) {
     await notify({
       userId: u,
@@ -232,6 +239,7 @@ export const editRound = onCall<{
     return { before: p, changes: said };
   });
   if (changes.length) {
+    await postUpdate(d.postId, uid, before.creatorName ?? 'The host', changes.join(' '));
     for (const u of before.joinedUserIds) {
       await notify({
         userId: u,
@@ -336,6 +344,7 @@ export const deleteAccount = onCall<Record<string, never>>(async (req) => {
 
   const posts = await db.collection('roundPosts').where('createdBy', '==', uid).get();
   const rounds = await db.collection('rounds').where('userId', '==', uid).get();
+  const roundInvites = await Promise.all(['by', 'to'].map((k) => db.collection('roundInvites').where(k, '==', uid).get()));
   const blocks = await db.collection('blocks').where('blockerId', '==', uid).get();
   const ledgerFrom = await db.collection('ledger').where('fromUserId', '==', uid).get();
   const ledgerTo = await db.collection('ledger').where('toUserId', '==', uid).get();
@@ -369,6 +378,7 @@ export const deleteAccount = onCall<Record<string, never>>(async (req) => {
   batch.delete(db.doc(`playerTrust/${uid}`));
   batch.delete(db.doc(`handicapFlags/${uid}`));
   batch.delete(db.doc(`photos/${uid}`));
+  for (const s of roundInvites) for (const d of s.docs) batch.delete(d.ref);
   batch.delete(db.doc(`users/${uid}/private/data`)); // PII goes with the account
   batch.delete(db.doc(`users/${uid}/private/rough`));
   batch.delete(db.doc(`users/${uid}`));

@@ -6,7 +6,7 @@
  * loss settles it on the spot.
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, FieldValue, Timestamp, requireAuth, requireActive, writeReputation, mostPlayed } from './shared';
+import { db, FieldValue, Timestamp, requireAuth, requireActive, writeReputation, mostPlayed, postUpdate, getUser } from './shared';
 import { parseMargin, plausibleScore, loserOf } from './engine/scoring';
 import { EXTENSION_DAYS, RESULT_CONFIRM_HOURS, MIN_DATES, OVERLAP_MS } from './engine/scheduling';
 import { advanceWinner } from './lib/matchgen';
@@ -159,6 +159,12 @@ export async function lockMatchTime(
   });
 }
 
+/** "Dee Park booked the tee time." in the match's chat. */
+async function matchUpdate(matchId: string, uid: string, did: string) {
+  const { displayName } = await getUser(uid);
+  await postUpdate(matchId, uid, displayName, `${displayName} ${did}.`);
+}
+
 export const setAgreedTime = onCall<{ matchId: string; agreedTime: number; placeId?: string | null }>(async (req) => {
   const uid = requireAuth(req.auth);
   await requireActive(uid);
@@ -184,6 +190,7 @@ export const setAgreedTime = onCall<{ matchId: string; agreedTime: number; place
     throw new HttpsError('failed-precondition', 'Your opponent hasn’t said they can play then. Pick a time they offered.');
   }
   await lockMatchTime(req.data.matchId, at, { placeId: req.data.placeId, bookedBy: uid });
+  await matchUpdate(req.data.matchId, uid, `picked ${teeText(at)}`);
   const oe = (await db.doc(`entries/${other}`).get()).data() as { userIds: string[] } | undefined;
   for (const u of oe?.userIds ?? []) {
     await notify({
@@ -213,6 +220,7 @@ export const setMatchCourse = onCall<{ matchId: string; placeId: string }>(async
   if (!course) throw new HttpsError('not-found', 'Course not found.');
   if (match.scheduling.placeId === req.data.placeId) return { ok: true };
   await ref.update({ 'scheduling.placeId': req.data.placeId, teeBooked: null });
+  await matchUpdate(req.data.matchId, uid, `set the course to ${course.name}`);
   const other = match.entryIds.find((x) => x && x !== actor);
   const oe = other ? ((await db.doc(`entries/${other}`).get()).data() as { userIds: string[] } | undefined) : undefined;
   for (const u of oe?.userIds ?? []) {
@@ -241,6 +249,7 @@ export const markTeeBooked = onCall<{ matchId: string; booked: boolean }>(async 
   if (match.status !== 'scheduled') throw new HttpsError('failed-precondition', 'Only a scheduled match can be marked booked.');
   await ref.update({ teeBooked: req.data.booked ? { by: uid, at: Timestamp.now() } : null });
   if (req.data.booked) {
+    await matchUpdate(req.data.matchId, uid, 'booked the tee time');
     const other = match.entryIds.find((e) => e && e !== actor);
     if (other) {
       const oe = (await db.doc(`entries/${other}`).get()).data() as { captainId: string } | undefined;

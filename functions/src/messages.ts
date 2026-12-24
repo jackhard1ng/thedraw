@@ -20,7 +20,7 @@ interface DirectThread {
 }
 
 /** Do these two already share a round, match, event or league? */
-async function sharesAGame(a: string, b: string): Promise<boolean> {
+export async function sharesAGame(a: string, b: string): Promise<boolean> {
   const mine = await db.collection('threads').where('memberIds', 'array-contains', a).get();
   return mine.docs.some((d) => {
     const t = d.data() as { memberIds: string[]; kind?: string };

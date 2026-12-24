@@ -3,9 +3,7 @@ import { useState } from 'react';
 import { CourseSearch, type CoursePick } from './CourseSearch';
 import { shortCourse } from './useCourseName';
 
-const MOST = 5;
-
-export function CourseListPicker({ value, onChange }: { value: CoursePick[]; onChange: (next: CoursePick[]) => void }) {
+export function CourseListPicker({ value, onChange, most = 5, anyClub = false }: { value: CoursePick[]; onChange: (next: CoursePick[]) => void; most?: number; /** Private clubs are fine too. */ anyClub?: boolean }) {
   const [round, setRound] = useState(0); // a new search box after each pick
   const [note, setNote] = useState<string | null>(null);
   return (
@@ -26,13 +24,13 @@ export function CourseListPicker({ value, onChange }: { value: CoursePick[]; onC
           ))}
         </ul>
       )}
-      {value.length < MOST && (
+      {value.length < most && (
         <CourseSearch
           key={round}
           placeholder={value.length ? 'Add another course' : 'Search for a course'}
           onSelect={(c) => {
             setNote(null);
-            if (c.isPrivate) setNote(`${c.name} is a private club. If you're a member, book the tee time first, then pick "Yes, it's booked".`);
+            if (c.isPrivate && !anyClub) setNote(`${c.name} is a private club. If you're a member, book the tee time first, then pick "Yes, it's booked".`);
             else if (!value.some((x) => x.placeId === c.placeId)) onChange([...value, c]);
             setRound((r) => r + 1);
           }}

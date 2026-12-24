@@ -504,7 +504,7 @@ export function MatchPage() {
         <div className="mt-6">
           <SectionHeader>Match chat</SectionHeader>
           <Card className="p-4">
-            <ChatThread threadId={match.id} />
+            <ChatThread threadId={match.id} teeAt={match.scheduling.agreedTime?.toMillis() ?? null} />
           </Card>
         </div>
       )}

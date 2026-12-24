@@ -152,6 +152,29 @@ export function Choice<T extends string | number>({
   );
 }
 
+/** Buttons where any number can be on. */
+export function Several({ options, value, onChange }: { options: { id: string; label: string; hint?: string }[]; value: string[]; onChange: (next: string[]) => void }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      {options.map((o) => {
+        const on = value.includes(o.id);
+        return (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(on ? value.filter((x) => x !== o.id) : [...value, o.id])}
+            className={`min-h-12 border-2 border-ink px-3 text-left font-bold leading-tight ${on ? 'bg-ink text-white' : 'bg-white text-ink'}`}
+          >
+            {o.label}
+            {o.hint && <span className="block text-xs font-medium">{o.hint}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 export function SectionHeader({
   children,
   right,

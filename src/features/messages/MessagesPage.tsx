@@ -8,7 +8,11 @@ import { Avatar } from '@/features/photos/Avatar';
 import { ageNow } from '@/lib/age';
 import { ChatThread } from '@/features/chat/ChatThread';
 import { ReportBlockMenu } from '@/features/moderation/ReportBlockMenu';
-import { useUsers } from '@/features/tournaments/useTournaments';
+import { MatchChatPlan, RoundChatPlan } from '@/features/chat/ChatPlan';
+import { usePost } from '@/features/board/useRoundPosts';
+import { Invitations } from '@/features/golfers/Invitations';
+import { useMatch, useUsers } from '@/features/tournaments/useTournaments';
+import { ChatTabs } from './ChatTabs';
 import { relativeDays } from '@/lib/format';
 import { formatIndex } from '@/lib/handicap';
 import { directThreadId, useThreads, type ThreadRow } from './useThreads';
@@ -25,7 +29,7 @@ function Row({ t, uid }: { t: ThreadRow; uid: string }) {
         <span className="block break-words font-display text-lg font-bold leading-tight">{t.label}</span>
         <span className={`mt-1 block truncate text-sm ${t.unread ? 'text-paper' : 'text-ink-soft'}`}>
           {t.about && <span className="block truncate font-semibold">About {t.about.title}</span>}
-          {t.last ? `${t.last.by === uid ? 'You' : t.last.name}: ${t.last.text}` : 'No messages yet'}
+          {t.last ? (t.last.kind ? t.last.text : `${t.last.by === uid ? 'You' : t.last.name}: ${t.last.text}`) : 'No messages yet'}
         </span>
       </span>
       <span className="shrink-0 text-right text-sm">
@@ -42,7 +46,8 @@ export function MessagesPage() {
   if (!threads || !uid) return <Spinner />;
   return (
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-6">
-      <h1 className="mb-5 text-3xl">Messages</h1>
+      <ChatTabs on="chats" />
+      <Invitations />
       {threads.length === 0 ? (
         <div className="border-[3px] border-dashed border-ink p-8 text-center">
           <p className="font-display text-xl font-bold">No messages yet</p>
@@ -65,10 +70,33 @@ export function MessagesPage() {
 }
 
 const Back = () => (
-  <Link to="/messages" className="btn-quiet mb-3 px-0">
-    ← Messages
+  <Link to="/messages" className="btn-quiet mb-1 self-start px-0">
+    ← Chats
   </Link>
 );
+
+/** The chat fills what's left of the screen between the header and the bottom bar. */
+const FULL = 'mx-auto flex h-[calc(100dvh-8.5rem)] min-h-[32rem] max-w-sheet flex-col px-4 pb-3 pt-4';
+
+function RoundChat({ t }: { t: ThreadRow }) {
+  const { post } = usePost(t.id);
+  return (
+    <>
+      {post && <RoundChatPlan post={post} />}
+      <ChatThread threadId={t.id} tall teeAt={post?.timing.fixedTime?.toMillis() ?? null} />
+    </>
+  );
+}
+
+function MatchChat({ t }: { t: ThreadRow }) {
+  const { match } = useMatch(t.id);
+  return (
+    <>
+      {match && <MatchChatPlan match={match} people={t.memberIds} />}
+      <ChatThread threadId={t.id} tall teeAt={match?.scheduling.agreedTime?.toMillis() ?? null} />
+    </>
+  );
+}
 
 /** A round, match, event or league chat. */
 export function GroupChatPage() {
@@ -77,19 +105,19 @@ export function GroupChatPage() {
   if (!threads || !threadId) return <Spinner />;
   const t = threads.find((x) => x.id === threadId);
   return (
-    <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
+    <div className={FULL}>
       <Back />
       {!t ? (
         <p className="text-ink-soft">You're not in this chat. Join the round or event and it opens for you.</p>
       ) : (
         <>
-          <h1 className="text-2xl">{t.label}</h1>
-          {t.link && (
+          <h1 className="mb-3 text-2xl">{t.label}</h1>
+          {(t.kind === 'event' || t.kind === 'league' || !t.kind) && t.link && (
             <Link to={t.link} className="inline-flex min-h-11 items-center text-sm font-bold underline underline-offset-4">
               Open the {(t.kind && KIND[t.kind]?.toLowerCase()) ?? 'page'}
             </Link>
           )}
-          <ChatThread threadId={t.id} tall />
+          {t.kind === 'round' ? <RoundChat t={t} /> : t.kind === 'match' ? <MatchChat t={t} /> : <ChatThread threadId={t.id} tall />}
         </>
       )}
     </div>
@@ -118,7 +146,7 @@ export function DirectChatPage() {
   const age = ageNow(them?.shownAge);
   const waiting = !!t && t.startedBy === uid && !t.answered;
   return (
-    <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
+    <div className={FULL}>
       <Back />
       <div className="flex items-start justify-between gap-3">
         <Avatar uid={otherId} name={name} fallback={them?.photoUrl} className="h-14 w-14 text-xl" />

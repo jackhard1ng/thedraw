@@ -13,12 +13,13 @@ import { DAYS, PARTS } from '@/lib/roundWhen';
 import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import { WHY_MATCH_PLAY } from '@/lib/games';
 import { usePaidOpen } from '@/lib/usePaidOpen';
-import { Button, Choice, Field } from '@/components/ui';
+import { Button, Choice, Field, Several } from '@/components/ui';
 import { CourseSearch, pickOf, type CoursePick } from '@/features/courses/CourseSearch';
 import { CourseListPicker } from '@/features/courses/CourseListPicker';
 import { feeCents, HostClubFields, NO_TERMS, termsOk, type HostTerms } from '@/features/hosting/HostClub';
+import { useUsers } from '@/features/tournaments/useTournaments';
 import { StakePicker } from '@/features/tournaments/GameChoices';
-import { ensureCourse } from '@/lib/callable';
+import { ensureCourse, inviteToRound } from '@/lib/callable';
 import { loadCourses } from '@/lib/courseDirectory';
 import type { HandicapPref, RoundFormat, Vibe } from '@/types/models';
 
@@ -29,29 +30,6 @@ const GAMES: { id: RoundFormat; label: string; pairs?: boolean }[] = [
   { id: 'skins', label: 'Skins' },
   { id: 'justGolf', label: 'Just golf' },
 ];
-
-/** Tap any number of these. */
-function Several({ options, value, onChange }: { options: { id: string; label: string; hint?: string }[]; value: string[]; onChange: (next: string[]) => void }) {
-  return (
-    <div className="flex flex-wrap gap-2">
-      {options.map((o) => {
-        const on = value.includes(o.id);
-        return (
-          <button
-            key={o.id}
-            type="button"
-            aria-pressed={on}
-            onClick={() => onChange(on ? value.filter((x) => x !== o.id) : [...value, o.id])}
-            className={`min-h-12 border-2 border-ink px-3 text-left font-bold leading-tight ${on ? 'bg-ink text-white' : 'bg-white text-ink'}`}
-          >
-            {o.label}
-            {o.hint && <span className="block text-xs font-medium">{o.hint}</span>}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
 
 export function CreatePostPage() {
   const { fbUser, profile } = useAuth();
@@ -82,7 +60,10 @@ export function CreatePostPage() {
   const [error, setError] = useState<string | null>(null);
 
   // "Post a round" from a course arrives with the course already picked.
-  const wanted = useSearchParams()[0].get('course');
+  const [params] = useSearchParams();
+  const wanted = params.get('course');
+  const inviting = params.get('invite');
+  const invited = useUsers(inviting ? [inviting] : [])[inviting ?? ''];
   useEffect(() => {
     if (!wanted) return;
     loadCourses().then(
@@ -164,6 +145,8 @@ export function CreatePostPage() {
         status: 'open',
         createdAt: serverTimestamp(),
       });
+      // Came here to invite someone: if that fails, they can still do it from the round's page.
+      if (inviting) await inviteToRound({ postId: ref.id, userIds: [inviting] }).catch(() => undefined);
       nav(`/post/${ref.id}`);
     } catch (e) {
       setError((e as Error).message);
@@ -175,6 +158,7 @@ export function CreatePostPage() {
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-6">
       <h1 className="text-3xl">Post a round</h1>
       <p className="mt-2 text-ink-soft">Say what you want to play. You don't need a tee time yet.</p>
+      {invited && <p className="mt-4 bg-ink p-4 font-semibold text-white">We'll invite {invited.displayName} as soon as you post it.</p>}
 
       <div className="mt-6 space-y-7">
         <Field label="What do you want to play?" group>

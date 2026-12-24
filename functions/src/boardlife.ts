@@ -386,13 +386,14 @@ export const onRoundPosted = onDocumentCreated('roundPosts/{postId}', async (eve
     .where('targetId', '==', post.createdBy)
     .limit(200)
     .get();
+  const poster = (await db.doc(`users/${post.createdBy}`).get()).data() as { displayName?: string } | undefined;
   for (const f of followers.docs) {
     const followerId = (f.data() as { followerId: string }).followerId;
     if ((post.joinedUserIds ?? []).includes(followerId)) continue; // already in it
     await notify({
       userId: followerId,
-      title: 'Someone you follow posted a round',
-      body: `${post.title ?? 'A new round'} just went on the board. You follow the poster.`,
+      title: `${poster?.displayName ?? 'Someone you follow'} posted a round`,
+      body: `${post.title ?? 'A new round'} just went on the board. You follow them, so you're hearing first.`,
       link: `/post/${event.params.postId}`,
     });
   }

@@ -196,7 +196,7 @@ export function Onboarding() {
         {scores ? (
           <div>
             <p className="mb-2 text-sm text-ink-soft">
-              Put in what you shot in your last five 18-hole rounds. This gives you an estimate, not an official handicap.
+              Put in what you shot in your last five 18-hole rounds. We work out an estimate and put it in the box above. It isn't an official handicap, so it never counts for strokes in a paid game.
             </p>
             <RoughHandicap
               onChange={(i, rounds) => {
@@ -223,7 +223,7 @@ export function Onboarding() {
             className="-mt-2 block text-sm text-tournament underline underline-offset-2"
             onClick={() => setScores(true)}
           >
-            I don't have a handicap
+            No handicap? Work one out from your last five scores
           </button>
         ) : (
           <div>

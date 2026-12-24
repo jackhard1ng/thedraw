@@ -57,7 +57,7 @@ export const onChatMessage = onDocumentCreated(
   'threads/{threadId}/messages/{messageId}',
   async (event) => {
     const msg = event.data?.data() as
-      | { authorId: string; authorName: string; text: string }
+      | { authorId: string; authorName: string; text: string; kind?: 'update' }
       | undefined;
     if (!msg) return;
     const threadId = event.params.threadId;
@@ -71,10 +71,12 @@ export const onChatMessage = onDocumentCreated(
       const thread = (await tx.get(threadRef)).data() as { kind?: string; last?: { at: Timestamp } } | undefined;
       // Two sent together can arrive here in either order.
       if (thread && !(thread.last && thread.last.at.toMillis() > at.toMillis())) {
-        tx.update(threadRef, { ...(label ?? {}), last: { by: msg.authorId, name: msg.authorName, text: msg.text.slice(0, 120), at } });
+        tx.update(threadRef, { ...(label ?? {}), last: { by: msg.authorId, name: msg.authorName, text: msg.text.slice(0, 120), at, ...(msg.kind ? { kind: msg.kind } : {}) } });
       }
       return thread?.kind === 'direct';
     });
+
+    if (msg.kind === 'update') return; // whoever posted it has already told everyone
 
     const participants = [...new Set(await threadParticipants(threadId))].filter(
       (u) => u !== msg.authorId,
@@ -83,9 +85,12 @@ export const onChatMessage = onDocumentCreated(
 
     const matchSnap = await db.doc(`matches/${threadId}`).get();
     const isMatch = matchSnap.exists;
+    const round = (await db.doc(`roundPosts/${threadId}`).get()).data() as
+      | { timing: { fixedTime: Timestamp | null } }
+      | undefined;
     const link = isDirect
       ? `/messages/to/${msg.authorId}`
-      : (await db.doc(`roundPosts/${threadId}`).get()).exists
+      : round
       ? `/post/${threadId}`
       : isMatch
         ? `/matches/${threadId}`
@@ -93,15 +98,13 @@ export const onChatMessage = onDocumentCreated(
           ? '/tour'
           : `/tournaments/${threadId}`;
 
-    // GAME-DAY OVERRIDE: within 12h of a match's agreed tee time, every
+    // GAME-DAY OVERRIDE: within 12h of a match's or round's tee time, every
     // message notifies. "I'm on the tee, where are you?" must never be eaten
     // by a politeness throttle.
-    let gameDay = false;
-    if (isMatch) {
-      const agreed = (matchSnap.data() as { scheduling?: { agreedTime?: Timestamp | null } })
-        ?.scheduling?.agreedTime;
-      if (agreed) gameDay = Math.abs(agreed.toMillis() - Date.now()) < 12 * 3_600_000;
-    }
+    const teeTime = isMatch
+      ? (matchSnap.data() as { scheduling?: { agreedTime?: Timestamp | null } }).scheduling?.agreedTime
+      : round?.timing.fixedTime;
+    const gameDay = !!teeTime && Math.abs(teeTime.toMillis() - Date.now()) < 12 * 3_600_000;
 
     const hourAgo = Timestamp.fromMillis(Date.now() - 3_600_000);
     for (const userId of participants) {
@@ -126,7 +129,7 @@ export const onChatMessage = onDocumentCreated(
         // Match coordination is time-sensitive and the web can't push — a
         // match-thread message rides SMS (hourly-throttled, except game day)
         // so scheduling conversations reach people without the site open (§5).
-        deadlineCritical: isMatch,
+        deadlineCritical: isMatch || gameDay,
         link,
         kind: 'chat',
         threadId,

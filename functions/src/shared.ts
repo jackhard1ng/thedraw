@@ -94,6 +94,20 @@ export async function addThreadMembers(threadId: string, uids: string[]) {
   }
 }
 
+/**
+ * A line in the chat for something that happened: who joined, the time that was
+ * agreed. The news itself goes out as a notification, so this one is quiet.
+ */
+export async function postUpdate(threadId: string, by: string, byName: string, text: string) {
+  await db.collection(`threads/${threadId}/messages`).add({
+    authorId: by,
+    authorName: byName,
+    text,
+    kind: 'update',
+    createdAt: Timestamp.now(),
+  });
+}
+
 /** What a group chat is about, so a player's list of messages can name it. */
 export async function threadLabel(
   threadId: string,

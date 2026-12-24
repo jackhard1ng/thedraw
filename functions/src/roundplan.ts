@@ -6,7 +6,7 @@
  * roundPlans/{postId} holds the suggestions. Only the group can read it.
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, Timestamp, requireAuth, requireActive, threadLabel } from './shared';
+import { db, Timestamp, requireAuth, requireActive, threadLabel, postUpdate } from './shared';
 import { assertOpenCourse, type Hosting } from './hosting';
 import { notify } from './lib/notify';
 import { teeText } from './lib/when';
@@ -78,6 +78,7 @@ export const suggestTeeTime = onCall<{ postId: string; placeId: string; teeTime:
     const id = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     tx.set(planRef(postId), { suggestions: [...suggestions, { id, by: uid, placeId, at: Timestamp.fromMillis(teeTime), okBy: [uid] }] });
   });
+  await postUpdate(postId, uid, me.displayName, `${me.displayName} suggested ${name}, ${teeText(teeTime)}.`);
   await tell(
     groupOf(post).filter((u) => u !== uid),
     postId,
@@ -133,11 +134,14 @@ export const answerTeeTime = onCall<{ postId: string; suggestionId: string; answ
     });
     if (settled) {
       await relabel(postId);
+      const course = await courseName(settled.s.placeId);
+      const when = teeText(settled.s.at.toMillis());
+      await postUpdate(postId, uid, me.displayName, answer === 'settle' ? `${me.displayName} went with ${course}, ${when}.` : `Everyone agreed on ${course}, ${when}.`);
       await tell(
         settled.group.filter((u) => u !== uid),
         postId,
         answer === 'settle' ? `${me.displayName} picked the tee time` : 'You all agreed on a tee time',
-        `${await courseName(settled.s.placeId)}, ${teeText(settled.s.at.toMillis())}. One of you needs to book it with the course.`,
+        `${course}, ${when}. One of you needs to book it with the course.`,
       );
     }
     return { settled: !!settled };
@@ -156,6 +160,7 @@ export const markRoundBooked = onCall<{ postId: string }>(async (req) => {
     tx.update(postRef(postId), { booking: 'booked', bookedBy: uid });
     return p;
   });
+  await postUpdate(postId, uid, me.displayName, `${me.displayName} booked the tee time.`);
   await tell(
     groupOf(post).filter((u) => u !== uid),
     postId,

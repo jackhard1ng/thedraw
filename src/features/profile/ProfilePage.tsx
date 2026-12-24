@@ -12,7 +12,7 @@
  * events and self-reported rounds only.
  */
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   collection,
   doc,
@@ -37,6 +37,7 @@ import { ageNow } from '@/lib/age';
 import { Avatar } from '@/features/photos/Avatar';
 import { PhotoPicker } from '@/features/photos/PhotoPicker';
 import { removePhoto, savePhoto, usePhoto } from '@/features/photos/photos';
+import { EditHowYouPlay, hasAbout, HowTheyPlay } from './HowYouPlay';
 import { HandicapRecord } from './HandicapRecord';
 import { WinningsCard } from '@/features/payments/WinningsPage';
 import type { ReputationEvent, Round, User } from '@/types/models';
@@ -541,6 +542,37 @@ function MessagePrefs({ userId, from }: { userId: string; from: 'anyone' | 'play
   );
 }
 
+function PlayCard({ userId, user }: { userId: string; user: User }) {
+  const [params, setParams] = useSearchParams();
+  const editing = params.get('edit') === 'play';
+  const edit = (on: boolean) => setParams(on ? { edit: 'play' } : {}, { replace: true });
+  return (
+    <section className="mt-6">
+      <SectionHeader
+        right={
+          !editing && hasAbout(user.about) && (
+            <button className="min-h-11 text-sm font-bold underline underline-offset-4" onClick={() => edit(true)}>
+              Change
+            </button>
+          )
+        }
+      >
+        How you play
+      </SectionHeader>
+      {editing ? (
+        <EditHowYouPlay userId={userId} about={user.about ?? {}} onDone={() => edit(false)} />
+      ) : hasAbout(user.about) ? (
+        <HowTheyPlay about={user.about} />
+      ) : (
+        <>
+          <p className="mb-3">Your home course, the days you're free, walking or riding. It helps someone decide to join you.</p>
+          <Button onClick={() => edit(true)}>Tell people how you play</Button>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function ProfilePage() {
   const { profile, fbUser, signOutNow } = useAuth();
   if (!profile || !fbUser) return <Spinner />;
@@ -581,6 +613,13 @@ export function ProfilePage() {
       </div>
 
       <PhotoAndAge userId={fbUser.uid} user={profile} />
+
+      <PlayCard userId={fbUser.uid} user={profile} />
+
+      <Link to="/golfers" className="mt-6 flex min-h-12 items-center justify-between border-y-[3px] border-ink py-2 font-bold">
+        Golfers you know
+        <span className="font-medium underline underline-offset-4">See them</span>
+      </Link>
 
       <WinningsCard />
 

@@ -9,6 +9,8 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { useBlockedIds } from '@/features/moderation/useBlocks';
 import { Button, Spinner } from '@/components/ui';
+import { Invitations } from '@/features/golfers/Invitations';
+import { ProfileNudge } from '@/features/profile/HowYouPlay';
 import { RoundPostCard } from './RoundPostCard';
 import { MatchMap } from './MatchMap';
 import { cityFor } from '@/lib/markets';
@@ -99,6 +101,8 @@ export function BoardPage() {
         </Link>
       </div>
 
+      {view === 'list' && fbUser && <Invitations />}
+      {view === 'list' && profile && <ProfileNudge user={profile} />}
       {view === 'list' && <FeaturedEvent />}
 
       {/* Your own upcoming rounds — a drawn group is created FULL, and the

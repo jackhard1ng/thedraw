@@ -39,6 +39,18 @@ service cloud.firestore {
         || (d.shownAge.years is int && d.shownAge.years >= 18 && d.shownAge.years <= 110 && d.shownAge.at is timestamp);
     }
 
+    // How someone plays, in their own words: every part is optional.
+    function aboutOk(d) {
+      return d.get('about', null) == null
+        || (d.about.keys().hasOnly(['line', 'courses', 'days', 'parts', 'gets', 'plays'])
+          && d.about.get('line', '') is string && d.about.get('line', '').size() <= 160
+          && d.about.get('courses', []) is list && d.about.get('courses', []).size() <= 3
+          && d.about.get('days', []) is list && d.about.get('days', []).size() <= 7
+          && d.about.get('parts', []) is list && d.about.get('parts', []).size() <= 4
+          && d.about.get('gets', 'either') in ['walk', 'ride', 'either']
+          && d.about.get('plays', 'either') in ['fun', 'money', 'either']);
+    }
+
     // ---- markets: read-only to clients; written by admin via Cloud Functions ----
     match /markets/{marketId} {
       allow read: if isSignedIn();
@@ -85,9 +97,11 @@ service cloud.firestore {
         && request.resource.data.handicap.get('rough', null) == null
         // The committee Tour Index is an organizer's call, never self-set.
         && request.resource.data.get('tourIndex', null) == null
-        && shownAgeOk(request.resource.data);
+        && shownAgeOk(request.resource.data)
+        && aboutOk(request.resource.data);
       allow update: if isSelf(userId)
         && shownAgeOk(request.resource.data)
+        && aboutOk(request.resource.data)
         && request.resource.data.role == resource.data.role
         && request.resource.data.status == resource.data.status
         && request.resource.data.canCreatePaidEvents == resource.data.canCreatePaidEvents
@@ -201,7 +215,10 @@ service cloud.firestore {
         && isThreadMember(threadId)
         // One player writing to another goes through sendDirectMessage.
         && !threadId.matches('dm_.*')
+        // 'kind' marks a line the app wrote, like who joined.
+        && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'text', 'createdAt'])
         && request.resource.data.authorId == request.auth.uid
+        && request.resource.data.authorName == actor().displayName
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 2000;
       allow update, delete: if false; // append-only
@@ -301,6 +318,11 @@ service cloud.firestore {
       allow list, write: if false;
     }
 
+    match /roundInvites/{id} {
+      allow read: if isSignedIn() && (resource.data.to == request.auth.uid || resource.data.by == request.auth.uid);
+      allow delete: if isSignedIn() && request.auth.uid == resource.data.to; // "not this time"
+      allow create, update: if false;
+    }
     match /follows/{id} {
       allow read: if isSignedIn();
       allow write: if false;

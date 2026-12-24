@@ -2205,6 +2205,33 @@ async function main() {
     check('and each winner gets the full prize', won.every((w) => w.amountCents === 10000), won.map((w) => w.amountCents));
   }
 
+  // ================= Asking golfers you know into a round =================
+  {
+    console.log('\nInvitations and chat updates');
+    const said = async (p) => { try { await p; return ''; } catch (x) { return x.message; } };
+    for (const [u, i] of [['iv1', 9], ['iv2', 25], ['iv3', 10], ['iv4', 11], ['iv5', 12]]) await makeUser(u, `Inviter ${u.slice(-1)}`, i);
+    const ref = db.doc('roundPosts/inv1');
+    await ref.set({ marketId: 'kc', createdBy: 'iv1', creatorName: 'Inviter 1', creatorIndex: 9, title: null, description: null, status: 'open', format: 'justGolf', timing: { mode: 'fixed', fixedTime: Timestamp.fromMillis(ownDay()), windowStart: null, windowEnd: null, flexibleDays: null }, course: { mode: 'specific', placeId: 'swopeTest' }, booking: 'booked', slotsTotal: 3, slotsFilled: 1, joinedUserIds: [], hosting: null, vibe: 'open', handicapPref: 'similar', createdAt: Timestamp.now() });
+    const invite = async (from, ...userIds) => (await call(fns.inviteToRound, from, { postId: 'inv1', userIds })).invited;
+    check('a stranger cannot be invited', (await invite('iv1', 'iv3')) === 0);
+    check('someone outside the round cannot invite', /Join the round first/.test(await said(invite('iv4', 'iv3'))));
+    await db.doc('follows/iv2_iv1').set({ followerId: 'iv2', targetId: 'iv1', createdAt: Timestamp.now() });
+    await db.doc('follows/iv5_iv1').set({ followerId: 'iv5', targetId: 'iv1', createdAt: Timestamp.now() });
+    await db.doc('blocks/iv5_iv1').set({ blockerId: 'iv5', blockedId: 'iv1' });
+    check('out of the handicap range without an invitation', /within 8/.test(await said(call(fns.joinRound, 'iv2', { postId: 'inv1' }))));
+    check('a follower can be invited, someone who blocked you cannot', (await invite('iv1', 'iv2', 'iv5')) === 1);
+    check('only once', (await invite('iv1', 'iv2')) === 0);
+    const told = (await db.collection('notifications').where('userId', '==', 'iv2').get()).docs.map((d) => d.data());
+    check('they hear who asked and where', told.some((n) => n.title === 'Inviter 1 invited you to a round' && n.link === '/post/inv1'), told);
+    await call(fns.joinRound, 'iv2', { postId: 'inv1' });
+    check("the host's invitation gets past the handicap range", (await ref.get()).data().joinedUserIds.includes('iv2'));
+    await call(fns.leaveRound, 'iv2', { postId: 'inv1' });
+    const lines = (await db.collection('threads/inv1/messages').orderBy('createdAt').get()).docs.map((d) => d.data());
+    check('the chat says who was invited, joined and left', lines.map((l) => l.text).join('|') === 'Inviter 1 invited Inviter 2.|Inviter 2 joined.|Inviter 2 left.' && lines.every((l) => l.kind === 'update'), lines);
+    const planLines = (await db.collection('threads/plan1/messages').orderBy('createdAt').get()).docs.map((d) => d.data().text);
+    check('and when a time is suggested, agreed and booked', /suggested/.test(planLines.join()) && planLines.some((t) => t.startsWith('Everyone agreed on')) && planLines.at(-1).endsWith('booked the tee time.'), planLines);
+  }
+
   console.log(`\n========== ${pass} passed, ${fail} failed ==========`);
   process.exit(fail ? 1 : 0);
 }

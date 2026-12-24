@@ -90,6 +90,26 @@ export interface User {
   messagesFrom?: 'anyone' | 'played';
   /** Their age when they chose to show it, and when that was. Absent = not shown. */
   shownAge?: { years: number; at: Ts } | null;
+  about?: AboutGolfer | null;
+}
+
+/** How someone plays, for the people deciding whether to join them. Every part is optional. */
+export interface AboutGolfer {
+  line?: string;
+  courses?: string[]; // place ids, up to 3
+  days?: string[];
+  parts?: string[];
+  gets?: 'walk' | 'ride' | 'either';
+  plays?: 'fun' | 'money' | 'either';
+}
+
+/** roundInvites/{postId}_{to}: someone they know asked them into a round. */
+export interface RoundInvite {
+  postId: string;
+  to: string;
+  by: string;
+  byName: string;
+  at: Ts;
 }
 
 // ---------------------------------------------------------------------------
@@ -722,7 +742,7 @@ export interface Thread {
   kind?: 'direct' | 'round' | 'match' | 'event' | 'league';
   title?: string;
   link?: string;
-  last?: { by: string; name: string; text: string; at: Ts };
+  last?: { by: string; name: string; text: string; at: Ts; kind?: 'update' };
   /** Direct only: both names, who wrote first, and whether the other has answered. */
   names?: Record<string, string>;
   startedBy?: string;
@@ -743,5 +763,7 @@ export interface ChatMessage {
   authorId: string;
   authorName: string; // denormalized for cheap rendering
   text: string;
+  /** A line the app wrote when something happened, like who joined. */
+  kind?: 'update';
   createdAt: Ts;
 }

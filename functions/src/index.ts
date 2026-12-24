@@ -81,6 +81,7 @@ export {
 export { confirmAttendance, joinWaitlist, markNoShow } from './attendance';
 export { reportNoShow } from './noshow';
 export { hostPrizes, markHostPrizePaid } from './hostprizes';
+export { inviteToRound } from './roundinvites';
 export { followUser, unfollowUser, requestEvent, searchPlayers, onUserNamed } from './social';
 
 export { updateMyIndex, setHandicapSource, saveRoughHandicap } from './profile';

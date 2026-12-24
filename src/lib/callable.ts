@@ -250,6 +250,9 @@ export const sendDirectMessage = httpsCallable<
   { ok: boolean }
 >(functions, 'sendDirectMessage');
 
+// ---- Ask golfers you know into a round
+export const inviteToRound = httpsCallable<{ postId: string; userIds: string[] }, { invited: number }>(functions, 'inviteToRound');
+
 // ---- Run it back: clone a completed round for next week, group pre-invited -
 export const rerunPost = httpsCallable<{ postId: string }, { postId: string }>(
   functions,

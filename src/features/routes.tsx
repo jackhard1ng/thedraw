@@ -29,6 +29,7 @@ import { RequestEventForm } from '@/features/organizer/RequestEventForm';
 import { PayoutSetup } from '@/features/payments/PayoutSetup';
 import { WinningsPage } from '@/features/payments/WinningsPage';
 import { SavedCard } from '@/features/payments/SavedCard';
+import { GolfersPage } from '@/features/golfers/GolfersPage';
 import { DirectChatPage, GroupChatPage, MessagesPage } from '@/features/messages/MessagesPage';
 import { HowItWorksPage } from '@/features/help/HowItWorksPage';
 import { RoughHandicapPage } from '@/features/handicap/RoughHandicapPage';
@@ -52,6 +53,7 @@ export const featureRoutes = [
   <Route key="organizer-verify" path="/organizer/verify" element={<VerifyHandicapPanel />} />,
   <Route key="organizer-requests" path="/organizer/requests" element={<ReviewRequests />} />,
   <Route key="request-event" path="/request-event" element={<RequestEventForm />} />,
+  <Route key="golfers" path="/golfers" element={<GolfersPage />} />,
   <Route key="messages" path="/messages" element={<MessagesPage />} />,
   <Route key="message-player" path="/messages/to/:uid" element={<DirectChatPage />} />,
   <Route key="message-group" path="/messages/:threadId" element={<GroupChatPage />} />,

@@ -21,6 +21,10 @@ import { ageNow } from '@/lib/age';
 import { Avatar } from '@/features/photos/Avatar';
 import { removePhoto, usePhoto } from '@/features/photos/photos';
 import { useThreads } from '@/features/messages/useThreads';
+import { InviteThem } from '@/features/golfers/InviteThem';
+import { useGolfers } from '@/features/golfers/useGolfers';
+import { useTogether } from '@/features/golfers/GolferRow';
+import { hasAbout, HowTheyPlay } from './HowYouPlay';
 import { RoundPostCard } from '@/features/board/RoundPostCard';
 import { teedOff, type PostWithId } from '@/features/board/useRoundPosts';
 import { flightLabel, formatIndex, freshness, indexLine, sourceBadge } from '@/lib/handicap';
@@ -281,9 +285,11 @@ function OpenRounds({ userId }: { userId: string }) {
   return (
     <div className="mt-6">
       <SectionHeader>Looking for players</SectionHeader>
-      {rounds.map((p) => (
-        <RoundPostCard key={p.id} post={p} />
-      ))}
+      <div className="[&>article:first-child]:border-t-0">
+        {rounds.map((p) => (
+          <RoundPostCard key={p.id} post={p} />
+        ))}
+      </div>
     </div>
   );
 }
@@ -294,6 +300,8 @@ export function PlayerProfilePage() {
   const { fbUser, profile } = useAuth();
   const threads = useThreads(fbUser?.uid);
   const photo = usePhoto(uid);
+  const golfer = useGolfers(fbUser?.uid)?.find((g) => g.uid === uid);
+  const together = useTogether(golfer);
   const [user, setUser] = useState<User | null | undefined>(undefined);
 
   useEffect(() => {
@@ -351,6 +359,16 @@ export function PlayerProfilePage() {
           )}
           <FollowButton targetId={uid} />
           <ReportBlockMenu targetType="user" targetId={uid} subjectUserId={uid} subjectName={user.displayName} />
+        </div>
+      )}
+
+      {together && <p className="mt-4 font-semibold">{together}.</p>}
+      {viewerId && viewerId !== uid && golfer && <InviteThem golfer={golfer} name={user.displayName} viewerId={viewerId} />}
+
+      {hasAbout(user.about) && (
+        <div className="mt-6">
+          <SectionHeader>How they play</SectionHeader>
+          <HowTheyPlay about={user.about} />
         </div>
       )}
 
