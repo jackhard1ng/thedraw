@@ -8,6 +8,7 @@
  *
  * Or against a real project with GOOGLE_APPLICATION_CREDENTIALS set.
  */
+import { readFileSync } from 'node:fs';
 import { initializeApp, applicationDefault } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
@@ -131,6 +132,65 @@ FORMATS.push(
     holes: 18,
     groupSize: 4,
     flightBy: 'individualIndex',
+    requiresWitness: true,
+    eligibleForMoney: true,
+  },
+  {
+    // Three bets in one match: front nine, back nine and the full 18.
+    id: 'nassau',
+    name: 'Nassau',
+    teamSize: 1,
+    scoring: 'nassau',
+    handicapAllowance: null,
+    advancement: 'singleRound',
+    holes: 18,
+    groupSize: 2,
+    players: 2,
+    flightBy: 'individualIndex',
+    requiresWitness: true,
+    eligibleForMoney: true,
+  },
+  {
+    // Three players, six points a hole: 4, 2 and 0.
+    id: 'splitSixes',
+    name: 'Split Sixes',
+    teamSize: 1,
+    scoring: 'sixes',
+    handicapAllowance: null,
+    advancement: 'singleRound',
+    holes: 18,
+    groupSize: 3,
+    players: 3,
+    flightBy: 'individualIndex',
+    requiresWitness: true,
+    eligibleForMoney: true,
+  },
+  {
+    // Lowest total after dropping your three worst holes.
+    id: 'throwOutThree',
+    name: 'Throw Out Three',
+    teamSize: 1,
+    scoring: 'dropThree',
+    handicapAllowance: null,
+    advancement: 'singleRound',
+    holes: 18,
+    groupSize: 4,
+    flightBy: 'individualIndex',
+    requiresWitness: true,
+    eligibleForMoney: true,
+  },
+  {
+    // Everyone plays their own ball and the better score of the two counts. No
+    // strokes: a team score can't say whose stroke it used.
+    id: 'twoVTwoBestBall',
+    name: '2v2 Best Ball Match',
+    teamSize: 2,
+    scoring: 'matchPlay',
+    bestBall: true,
+    handicapAllowance: { type: 'none' },
+    advancement: 'bracket',
+    holes: 18,
+    flightBy: 'combinedIndex',
     requiresWitness: true,
     eligibleForMoney: true,
   },
@@ -266,19 +326,49 @@ const TEMPLATES = [
     active: true,
   },
   {
-    // One group, 18 holes. Runs with three if nobody takes the last spot.
+    // 18 holes, for one group or up to four. One group runs with three, and a
+    // bigger game with more than half. Can carry side pots (engine/holegames.ts).
     id: 'skins',
     marketId: 'kc',
     name: 'Skins Game',
     formatId: 'skins',
     fieldSize: 4,
     fieldSizeMin: 3,
+    sizes: [4, 8, 12, 16],
     entryFeeMinCents: 2000,
     entryFeeMaxCents: 20000,
     allowedPayoutShapes: ['skins'],
     adminFeePercent: 6,
     netCapable: true,
     netAllowancePercent: 0.9,
+    active: true,
+  },
+  ...[
+    { id: 'nassau', name: 'Nassau', fieldSize: 2 },
+    { id: 'splitSixes', name: 'Split Sixes', fieldSize: 3 },
+    { id: 'throwOutThree', name: 'Throw Out Three', fieldSize: 4, fieldSizeMin: 3, sizes: [4, 8, 12, 16] },
+  ].map((g) => ({
+    ...g,
+    marketId: 'kc',
+    formatId: g.id,
+    entryFeeMinCents: 2000,
+    entryFeeMaxCents: 20000,
+    allowedPayoutShapes: ['game'],
+    adminFeePercent: 6,
+    netCapable: true,
+    netAllowancePercent: 0.9,
+    active: true,
+  })),
+  {
+    id: 'twoVTwoBestBall',
+    marketId: 'kc',
+    name: '2v2 Best Ball Match',
+    formatId: 'twoVTwoBestBall',
+    fieldSize: 2, // two team entries
+    entryFeeMinCents: 4000, // per team, so $20 to $200 a player
+    entryFeeMaxCents: 40000,
+    allowedPayoutShapes: ['winnerTakeAll'],
+    adminFeePercent: 6,
     active: true,
   },
   {
@@ -338,5 +428,37 @@ TEMPLATES.push({
 
 for (const t of TEMPLATES) await db.doc(`eventTemplates/${t.id}`).set(t, { merge: true });
 console.log(`Seeded ${TEMPLATES.length} instant-event templates`);
+
+// Every Kansas City area course in the list, so the server knows which are
+// private before anyone picks one. A course already on file keeps what an
+// organizer entered, and only learns that it's private.
+const COURSES = JSON.parse(readFileSync(new URL('../public/courses-us.json', import.meta.url), 'utf8')).filter((r) => r[6]);
+for (const [placeId, name, city, state, lat, lng, accessType] of COURSES) {
+  const ref = db.doc(`courses/${placeId}`);
+  const have = (await ref.get()).data();
+  if (have) {
+    if (accessType === 'private' && have.accessType === 'public') await ref.update({ accessType });
+    continue;
+  }
+  await ref.set({
+    placeId,
+    marketId: KC.id,
+    name,
+    address: `${city}, ${state}`,
+    location: { lat, lng },
+    tier: 'listed',
+    accessType,
+    guestPolicy: null,
+    bookingPlatform: null,
+    bookingUrl: null,
+    bookingWindowDays: null,
+    bookingOpensAtLocal: null,
+    holeHandicapOrder: null,
+    holePars: null,
+    teeSets: null,
+    roundCount: 0,
+  });
+}
+console.log(`Seeded ${COURSES.length} courses`);
 
 process.exit(0);

@@ -1508,7 +1508,7 @@ async function main() {
   // What the phone may write directly, checked against firestore.rules.
   const jwt = (uid) => `${Buffer.from('{"alg":"none","typ":"JWT"}').toString('base64url')}.${Buffer.from(JSON.stringify({ sub: uid, user_id: uid, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600, aud: 'the-draw-test', iss: 'https://securetoken.google.com/the-draw-test', firebase: { sign_in_provider: 'custom' } })).toString('base64url')}.`;
   const base = `http://${process.env.FIRESTORE_EMULATOR_HOST}/v1/projects/the-draw-test/databases/(default)/documents`;
-  const val = (v) => v === null ? { nullValue: null } : Number.isInteger(v) ? { integerValue: String(v) } : v instanceof Date ? { timestampValue: v.toISOString() }
+  const val = (v) => v === null ? { nullValue: null } : typeof v === 'boolean' ? { booleanValue: v } : Number.isInteger(v) ? { integerValue: String(v) } : v instanceof Date ? { timestampValue: v.toISOString() }
     : typeof v === 'string' ? { stringValue: v } : Array.isArray(v) ? { arrayValue: { values: v.map(val) } } : { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, val(x)])) } };
   const asUser = async (uid, method, doc, data) => (await fetch(`${base}/${doc}`, {
     method, headers: { Authorization: `Bearer ${jwt(uid)}`, 'Content-Type': 'application/json' },
@@ -1519,9 +1519,14 @@ async function main() {
   check('rules: a score of 5 cannot', (await asUser('bd1', 'PATCH', 'rounds/r_5', round({ totalScore: 5 }))) === 403);
   check('rules: nor a round next week', (await asUser('bd1', 'PATCH', 'rounds/r_f', round({ playedAt: new Date(Date.now() + 7 * D) }))) === 403);
   check('rules: a player cannot mark their own round vouched for', (await asUser('bd1', 'PATCH', 'rounds/r_ok', round({ source: 'attested' }))) === 403);
-  const rp = (at) => ({ createdBy: 'bd1', slotsTotal: 4, slotsFilled: 1, joinedUserIds: [], status: 'open', timing: { mode: 'fixed', fixedTime: at } });
+  const rp = (at, over) => ({ createdBy: 'bd1', slotsTotal: 4, slotsFilled: 1, joinedUserIds: [], status: 'open', course: { mode: 'open', placeId: null }, hosting: null, timing: { mode: 'fixed', fixedTime: at }, ...over });
   check('rules: a future round can be posted, a past one cannot',
     (await asUser('bd1', 'PATCH', 'roundPosts/rp_ok', rp(new Date(tee(3))))) === 200 && (await asUser('bd1', 'PATCH', 'roundPosts/rp_no', rp(new Date(Date.now() - D)))) === 403);
+  await db.doc('courses/clubRules').set({ placeId: 'clubRules', name: 'Club Rules', accessType: 'private' });
+  const atClubRules = { course: { mode: 'specific', placeId: 'clubRules' } };
+  const soon = new Date(Date.now() + 3 * D);
+  check('rules: a round at a private club needs its member hosting and picking', (await asUser('bd1', 'PATCH', 'roundPosts/rp_c1', rp(soon, atClubRules))) === 403
+    && (await asUser('bd1', 'PATCH', 'roundPosts/rp_c2', rp(soon, { ...atClubRules, hosting: { isMemberHosted: true, hostMustApprove: true, guestFeeCents: null } }))) === 200);
   check('rules: scorecard photos are for the two sides only',
     (await asUser('ab2', 'GET', `scorecardPhotos/${b1.mid}`)) === 200 && (await asUser('bd1', 'GET', `scorecardPhotos/${b1.mid}`)) === 403);
 
@@ -1787,6 +1792,166 @@ async function main() {
     check('a 5 cannot start a game for 15.1 and up', /15\.1 and up/.test(tooGood), tooGood);
     const bandT = (await db.doc(`tournaments/${(await call(fns.createInstantEvent, 'ai5', { ...band, startsAt: ownDay() })).tournamentId}`).get()).data();
     check('a game that gives no strokes says so', bandT.strokes === 'none' && bandT.eligibility.requiresGhinVerified, bandT.strokes);
+  }
+
+  // ================= FLOW AJ: more games, side pots and private clubs ========
+  {
+    console.log('\nFLOW AJ: bigger skins games, side pots, new games and private clubs');
+    const deny = (p) => p.then(() => '', (e) => e.message);
+    const { settleHoleGame, payPots } = require(path + '/lib/engine/holegames.js');
+    const flat = (n = 4) => Array(18).fill(n);
+    const card = (entryId, holes, courseHandicap = null) => ({ entryId, holes, courseHandicap });
+    const pays = (pool, s) => Object.fromEntries(payPots(pool, s.pots));
+    const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+
+    // Nassau: a wins the front by one, b the back by two, so b also wins the 18.
+    const na = flat(), nb = flat(); na[0] = 3; nb[9] = 3; nb[10] = 3;
+    const n1 = pays(4000, settleHoleGame('nassau', [card('a', na), card('b', nb)], null, 18));
+    check('Nassau pays three bets', sum(n1) === 4000 && n1.b > n1.a && n1.a >= 1300 && n1.a <= 1400, n1);
+    const n2 = pays(4000, settleHoleGame('nassau', [card('a', flat()), card('b', flat())], null, 18));
+    check('a Nassau tied three ways gives both their money back', n2.a === 2000 && n2.b === 2000, n2);
+    // Split Sixes: outright 4-2-0, tied first 3-3-0, tied second 4-1-1, all tied 2-2-2.
+    const six = (a, b, c) => { const s = settleHoleGame('sixes', [card('a', [a]), card('b', [b]), card('c', [c])], null, 1).score; return ['a', 'b', 'c'].map((x) => s.get(x)).join(); };
+    check('Split Sixes shares six points on every kind of hole', [six(3, 4, 5), six(3, 3, 5), six(3, 4, 4), six(4, 4, 4), six(3, 4, 0)].join('|') === '4,2,0|3,3,0|4,1,1|2,2,2|4,2,0',
+      [six(3, 4, 5), six(3, 3, 5), six(3, 4, 4), six(4, 4, 4), six(3, 4, 0)]);
+    // Throw Out Three: a's three 9s don't count, c has four holes missing.
+    const da = flat(); da[2] = da[7] = da[12] = 9; const dc = flat(3); dc[0] = dc[1] = dc[2] = dc[3] = 0;
+    const d1 = settleHoleGame('dropThree', [card('a', da), card('b', flat(5)), card('c', dc)], null, 18);
+    check('Throw Out Three drops the three worst, and four missing is out', d1.score.get('a') === 60 && !d1.score.has('c') && d1.ladder[0].join() === 'a', [...d1.score]);
+    // Side pots: skins 50%, low round 25%, closest 25%. An unwon one goes to the others.
+    const sa = flat(); sa[0] = 3; const sb = flat(); sb[1] = 0;
+    const both = { lowRound: true, closestHole: 7 };
+    const p1 = pays(16000, settleHoleGame('skins', [card('a', sa), card('b', sb), card('c', flat())], null, 18, both, 'c'));
+    check('side pots pay on top of skins', p1.a === 12000 && p1.c === 4000 && !p1.b, p1);
+    const p2 = pays(16000, settleHoleGame('skins', [card('a', flat()), card('b', flat())], null, 18, { lowRound: false, closestHole: 7 }, 'b'));
+    check('no skins won: the side pot winner gets it all', p2.b === 16000 && sum(p2) === 16000, p2);
+    check('nothing won at all pays nothing', payPots(6000, settleHoleGame('skins', [card('a', flat()), card('b', flat())], null, 18, { lowRound: false, closestHole: 7 }, null).pots).size === 0);
+    let off = 0;
+    for (let i = 0; i < 400; i++) {
+      const n = 2 + (i % 15), pool = n * [2000, 5000, 10000, 20000][i % 4];
+      const cards = Array.from({ length: n }, (_, k) => card(`e${k}`, Array.from({ length: 18 }, () => 3 + Math.floor(Math.random() * 4)), (k * 5) % 30));
+      for (const g of ['skins', 'nassau', 'sixes', 'dropThree']) {
+        const s = settleHoleGame(g, g === 'nassau' ? cards.slice(0, 2) : g === 'sixes' ? cards.slice(0, 3) : cards, null, 18, g === 'skins' ? both : null, 'e1');
+        if (sum(pays(pool, s)) !== pool) off++;
+      }
+    }
+    check('1,600 random games each pay out exactly what went in', off === 0, off);
+
+    // The real thing, start to finish.
+    const fmt = (id, scoring, over) => db.doc(`formats/${id}`).set({
+      id, name: id, teamSize: 1, scoring, handicapAllowance: null, advancement: 'singleRound', holes: 18, groupSize: 4, flightBy: 'individualIndex', requiresWitness: true, eligibleForMoney: true, ...over,
+    });
+    const tplt = (id, over) => db.doc(`eventTemplates/${id}`).set({
+      marketId: 'kc', name: id, formatId: id, entryFeeMinCents: 0, entryFeeMaxCents: 20000, allowedPayoutShapes: ['game'], adminFeePercent: 6, netCapable: true, netAllowancePercent: 0.9, active: true, ...over,
+    });
+    await fmt('nassau', 'nassau', { groupSize: 2, players: 2 }); await tplt('nassau', { fieldSize: 2 });
+    await fmt('splitSixes', 'sixes', { groupSize: 3, players: 3 }); await tplt('splitSixes', { fieldSize: 3 });
+    await tplt('bigSkins', { formatId: 'skins', fieldSize: 4, fieldSizeMin: 3, sizes: [4, 8, 12, 16], allowedPayoutShapes: ['skins'] });
+    const crew = Array.from({ length: 9 }, (_, i) => `aj${i + 1}`);
+    for (const [i, u] of crew.entries()) await makeUser(u, `Player ${i + 1}`, i);
+    const start = (over) => ({ placeId: 'swopeTest', startsAt: ownDay(), entryFeeCents: 0, strokes: 'none', ...over });
+    const skinsAsk = { templateId: 'bigSkins', payoutShape: 'skins' };
+    check('a size that is not on the list is refused', /how many can play/.test(await deny(freeGame('aj1', start({ ...skinsAsk, players: 10 })))));
+    check('side pots are only for skins', /Side pots/.test(await deny(freeGame('aj1', start({ templateId: 'nassau', payoutShape: 'game', sidePots: { lowRound: true, closestHole: null } })))));
+    check('closest to the pin needs a real hole', /Pick the hole/.test(await deny(freeGame('aj1', start({ ...skinsAsk, sidePots: { lowRound: false, closestHole: 19 } })))));
+
+    /** Enter everyone, close it and mark the $20 stakes paid by hand, since Stripe is off. */
+    const lock = async (id, who) => {
+      const e = {};
+      for (const u of who) e[u] = (await call(fns.enterTournament, u, { tournamentId: id })).entryId;
+      await call(fns.closeRegistration, 'org1', { tournamentId: id });
+      await db.doc(`tournaments/${id}`).update({ startsAt: HOUR_AGO(), entryFeeCents: 2000 });
+      for (const x of Object.values(e)) await db.doc(`entries/${x}`).update({ paymentStatus: 'captured', paymentIntentId: 'pi' });
+      const groups = (await db.collection('scoreGroups').where('tournamentId', '==', id).get()).docs.map((d) => ({ id: d.id, ...d.data() }));
+      return { e, groups, userOf: (entry) => Object.keys(e).find((u) => e[u] === entry) };
+    };
+    const score = async (g, low) => {
+      for (let h = 1; h <= 18; h++) await call(fns.saveStrokeHole, g.scorekeeperUid, { groupId: g.id, hole: h, scores: Object.fromEntries(g.entryIds.map((x) => [x, low(x, h)])) });
+    };
+    const confirmAll = async (id, game) => {
+      for (const g of game.groups) for (const x of g.entryIds) {
+        const u = game.userOf(x);
+        await call(fns.confirmRoundScore, u === g.scorekeeperUid ? game.userOf(g.entryIds.find((y) => y !== x)) : u, { scorecardId: `${id}_${x}_1` });
+      }
+      const rows = (await db.collection('ledger').where('tournamentId', '==', id).get()).docs.map((d) => d.data()).filter((r) => r.type === 'payout');
+      const won = {}; rows.forEach((r) => { won[r.toUserId] = (won[r.toUserId] ?? 0) + r.amountCents; });
+      return { won, rows, status: (await db.doc(`tournaments/${id}`).get()).data().status };
+    };
+
+    // Eight can play, five turn up: groups of three and two, one pot.
+    const big = (await freeGame('aj1', start({ ...skinsAsk, players: 8, sidePots: both }))).tournamentId;
+    const bigDoc = (await db.doc(`tournaments/${big}`).get()).data();
+    check('an eight-player skins game runs with five', bigDoc.maxEntries === 8 && bigDoc.minEntries === 5, [bigDoc.maxEntries, bigDoc.minEntries]);
+    const five = crew.slice(0, 5);
+    const bg = await lock(big, five);
+    check('five players go out as three and two', bg.groups.map((g) => g.entryIds.length).sort().join() === '2,3', bg.groups.map((g) => g.entryIds.length));
+    // aj1 birdies 1. aj5, in the other group, birdies 2 and 3 but doubles the last three.
+    const low = (x, h) => (x === bg.e.aj1 && h === 1 ? 3 : x === bg.e.aj5 && (h === 2 || h === 3) ? 3 : x === bg.e.aj5 && h >= 16 ? 6 : 4);
+    const [g0, g1] = bg.groups;
+    await score(g0, low);
+    check('only a scorekeeper sets closest to the pin', /scorekeeper/.test(await deny(call(fns.setClosest, five.find((u) => !bg.groups.some((g) => g.scorekeeperUid === u)), { tournamentId: big, entryId: bg.e.aj2 }))));
+    await call(fns.finalizeGroup, g0.scorekeeperUid, { groupId: g0.id });
+    await score(g1, low);
+    check('the last group has to say who was closest', /closest to the pin on hole 7/.test(await deny(call(fns.finalizeGroup, g1.scorekeeperUid, { groupId: g1.id }))));
+    check('and it has to be someone playing', /someone in this game/.test(await deny(call(fns.setClosest, g1.scorekeeperUid, { tournamentId: big, entryId: 'nobody' }))));
+    await call(fns.setClosest, g1.scorekeeperUid, { tournamentId: big, entryId: bg.e.aj2 });
+    await call(fns.finalizeGroup, g1.scorekeeperUid, { groupId: g1.id });
+    check('nobody can change it once the cards are in', !!(await deny(call(fns.setClosest, g1.scorekeeperUid, { tournamentId: big, entryId: bg.e.aj3 }))));
+    const bd = await confirmAll(big, bg);
+    // $100: $50 over three skins, $25 low round to aj1 (71), $25 closest to aj2.
+    check('one pot across both groups: skins, low round and closest', bd.status === 'complete' && bd.won.aj2 === 2500 && bd.won.aj1 + bd.won.aj5 === 7500 && bd.won.aj5 >= 3300 && bd.won.aj5 <= 3400, bd.won);
+    check('winning two pots is one payout, not two', bd.rows.length === 3 && sum(bd.won) === 10000, bd.rows.length);
+    const rec = async (id, u) => (await db.doc(`playerResults/${id}_${u}`).get()).data();
+    check('the record says what they won', (await rec(big, 'aj1')).label === '1 skin, low round' && (await rec(big, 'aj2')).outcome === 'won', (await rec(big, 'aj1')).label);
+
+    const nas = (await freeGame('aj1', start({ templateId: 'nassau', payoutShape: 'game' }))).tournamentId;
+    const ng = await lock(nas, ['aj1', 'aj2']);
+    await score(ng.groups[0], (x, h) => (x === ng.e.aj1 && h === 1 ? 3 : 4));
+    await call(fns.finalizeGroup, ng.groups[0].scorekeeperUid, { groupId: ng.groups[0].id });
+    const nd = await confirmAll(nas, ng);
+    check('Nassau: front and total won, back nine pushed', nd.status === 'complete' && sum(nd.won) === 4000 && nd.won.aj2 >= 600 && nd.won.aj2 <= 700 && (await rec(nas, 'aj1')).label === 'Nassau, won 2 of 3 bets', nd.won);
+
+    const sx = (await freeGame('aj1', start({ templateId: 'splitSixes', payoutShape: 'game', strokes: 'full' }))).tournamentId;
+    const sg = await lock(sx, ['aj1', 'aj2', 'aj9']);
+    await score(sg.groups[0], () => 4);
+    await call(fns.finalizeGroup, sg.groups[0].scorekeeperUid, { groupId: sg.groups[0].id });
+    const sd = await confirmAll(sx, sg);
+    check('Split Sixes with strokes: the higher handicap wins when everyone makes 4', sd.status === 'complete' && sd.won.aj9 === 6000 && /^1st of 3, /.test((await rec(sx, 'aj9')).label), [sd.won, (await rec(sx, 'aj9')).label]);
+
+    // Private clubs.
+    await db.doc('courses/clubTest').set({ placeId: 'clubTest', marketId: 'kc', name: 'Club Test', address: '', location: null, tier: 'listed', accessType: 'private', holeHandicapOrder: null, holePars: null, teeSets: null, roundCount: 0 });
+    const atClub = (over) => start({ ...skinsAsk, placeId: 'clubTest', ...over });
+    const member = { isMember: true, guestFeeCents: 8500 };
+    check('a game at a private club needs a member', /member has to host/.test(await deny(freeGame('aj1', atClub({})))));
+    check('and stays to one group', /one group/.test(await deny(freeGame('aj1', atClub({ players: 8, hosting: member })))));
+    const club = (await freeGame('aj1', atClub({ hosting: member }))).tournamentId;
+    check('the host gets in without asking', !!(await call(fns.enterTournament, 'aj1', { tournamentId: club })).entryId);
+    check('a guest has to ask first', /Ask to join/.test(await deny(call(fns.enterTournament, 'aj2', { tournamentId: club }))));
+    await call(fns.askToJoin, 'aj2', { scope: 'event', id: club });
+    check('waiting is not a yes', /Ask to join/.test(await deny(call(fns.enterTournament, 'aj2', { tournamentId: club }))));
+    check('only the host answers', /Only the host/.test(await deny(call(fns.answerJoinRequest, 'aj2', { requestId: `event_${club}_aj2`, accept: true }))));
+    await call(fns.answerJoinRequest, 'aj1', { requestId: `event_${club}_aj2`, accept: true });
+    check('a yes lets them enter', !!(await call(fns.enterTournament, 'aj2', { tournamentId: club })).entryId);
+    await call(fns.askToJoin, 'aj3', { scope: 'event', id: club });
+    await call(fns.answerJoinRequest, 'aj1', { requestId: `event_${club}_aj3`, accept: false });
+    await call(fns.askToJoin, 'aj3', { scope: 'event', id: club });
+    check('a no stays a no', (await db.doc(`joinRequests/event_${club}_aj3`).get()).data().status === 'declined' && /Ask to join/.test(await deny(call(fns.enterTournament, 'aj3', { tournamentId: club }))));
+    check('a public course never needs a host', (await db.doc(`tournaments/${big}`).get()).data().hosting === null);
+
+    const hosting = { isMemberHosted: true, hostMustApprove: true, guestFeeCents: null };
+    await post('aj_club', 'aj1', { hosting, course: { mode: 'specific', placeId: 'clubTest', preferredPlaceIds: null }, slotsTotal: 2 });
+    check('nor can you walk into a member’s round', /Ask to join/.test(await deny(call(fns.joinRound, 'aj4', { postId: 'aj_club' }))));
+    await call(fns.askToJoin, 'aj4', { scope: 'post', id: 'aj_club' });
+    await call(fns.askToJoin, 'aj5', { scope: 'post', id: 'aj_club' });
+    check('the host hears who is asking', (await inbox('aj1', /Player 5 wants to join/)) === 1);
+    await call(fns.answerJoinRequest, 'aj1', { requestId: 'post_aj_club_aj4', accept: true });
+    const clubPost = (await db.doc('roundPosts/aj_club').get()).data();
+    check('a yes puts them in the round', clubPost.joinedUserIds.join() === 'aj4' && clubPost.status === 'full');
+    check('the host cannot say yes to more than fit', /full/.test(await deny(call(fns.answerJoinRequest, 'aj1', { requestId: 'post_aj_club_aj5', accept: true }))));
+    await post('aj_pub', 'aj1');
+    check('an open round cannot be moved to a private club', /private club/.test(await deny(call(fns.editRound, 'aj1', { postId: 'aj_pub', placeId: 'clubTest' }))));
+    await db.doc('roundPosts/aj_club').update({ status: 'completed' });
+    check('a guest cannot re-run a round at the club', /only the member/.test(await deny(call(fns.rerunPost, 'aj4', { postId: 'aj_club' }))));
   }
 
   console.log(`\n========== ${pass} passed, ${fail} failed ==========`);

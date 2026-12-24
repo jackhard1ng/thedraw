@@ -14,7 +14,8 @@ import { Num, Spinner } from '@/components/ui';
 import type { LbRow } from '@/lib/leaderboard';
 import { formatIndex } from '@/lib/handicap';
 import { useFormat, useTournament } from '@/features/tournaments/useTournaments';
-import { SkinsBoard } from './SkinsBoard';
+import { HoleGameBoard } from './HoleGameBoard';
+import { isHoleGame } from '@/lib/holegames';
 import { useLeaderboard, type BuiltInput } from './useLeaderboard';
 
 export function LbTable({
@@ -100,7 +101,9 @@ export function Leaderboard({ tournamentId }: { tournamentId: string }) {
   const { ready, gross, net, showNet, roundCount, inputs } = useLeaderboard(tournamentId);
   const { tournament } = useTournament(tournamentId);
   const format = useFormat(tournament?.formatId);
-  if (tournament && format?.scoring === 'skins') return <SkinsBoard tournament={tournament} holes={format.holes ?? 18} />;
+  if (tournament && format && isHoleGame(format.scoring)) {
+    return <HoleGameBoard tournament={tournament} game={format.scoring} holes={format.holes ?? 18} />;
+  }
   if (!ready) return <Spinner />;
 
   const anyLive = Array.from(inputs.values()).some((i) => i.live);

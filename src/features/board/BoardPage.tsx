@@ -138,6 +138,11 @@ export function BoardPage() {
           </button>
         ))}
       </div>
+      <p className="-mt-2 mb-4 text-right text-sm">
+        <Link to="/courses" className="text-tournament underline underline-offset-2">
+          All {cityFor(marketId).name} courses
+        </Link>
+      </p>
 
       {view === 'list' && <DrawCard />}
 

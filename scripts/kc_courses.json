@@ -1,0 +1,57 @@
+{
+  "center": [
+    39.0997,
+    -94.5786
+  ],
+  "miles": 50,
+  "checked": "2026-12-24, against GolfPass, GolfLink, GolfNow and local news",
+  "private": {
+    "gc-4343afe26ebf": "Mission Hills Country Club",
+    "gc-828d809e0934": "The Kansas City Country Club",
+    "gc-d1ff4a2f7014": "Indian Hills Country Club",
+    "gc-5bb4d7f94cc9": "Milburn Country Club",
+    "gc-07a58c24a551": "The National Golf Club",
+    "gc-8b31073cb8b7": "The Bluffs Golf Club",
+    "gc-7b90ef9efdf3": "Oakwood Country Club",
+    "gc-f9759dab29d3": "Lake Quivira Country Club",
+    "gc-924d4344a985": "Hallbrook Country Club",
+    "gc-11fb64c6a9ab": "Staley Farms Golf Club",
+    "gc-89353b678443": "Brookridge Golf Club",
+    "gc-d537351f45ea": "Lakewood Oaks Golf Club",
+    "gc-35cef53607e2": "Lake of the Forest Golf Course",
+    "gc-8f0dda8c8f5a": "Blue Hills Country Club",
+    "gc-cfe962f38e1e": "Country Club of Leawood",
+    "gc-c63e091e1e31": "Shawnee Golf Course & Country Club",
+    "gc-e3285ee24b4c": "Nicklaus Golf Club at LionsGate",
+    "gc-c712fdedb2e6": "Country Club at Loch Lloyd",
+    "gc-4d54d9d8043c": "Falcon Ridge Golf Course",
+    "gc-fe34d96242cc": "Shadow Glen Golf Club",
+    "gc-1d25734edaca": "Leavenworth Golf Club",
+    "gc-6039423caa6b": "Wolf Creek Golf",
+    "gc-04a962a4c93e": "Twin Pines Country Club",
+    "gc-252632379e9d": "Lawrence Country Club",
+    "gc-e9e9f0cc696d": "The Jayhawk Club",
+    "gc-63415601ee8c": "Paola Golf Club"
+  },
+  "remove": {
+    "gc-c08809f28502": "Hillcrest: torn up for a rebuild, work stopped, no reopening date (Fried Egg Golf, Feb 2026)",
+    "gc-5c0619e300ca": "Golf Ranch Shoal Creek: a practice range, not a course",
+    "gc-5b2505230c9a": "Paradise Point: listed twice",
+    "gc-4d6994b678f5": "Westlinks: one of the nines at Sykes/Lady Overland Park"
+  },
+  "rename": {
+    "gc-85ed914dab5a": "Fred Arbanas Par 3 Course",
+    "gc-73b06cfde888": "Sykes/Lady Overland Park Golf Club",
+    "gc-29a8aae60a57": "Paradise Pointe Golf Complex (Outlaw and Posse)"
+  },
+  "add": [
+    [
+      "gc-cf6ef117ea6f",
+      "Mules National Golf Club",
+      "Warrensburg",
+      "MO",
+      38.7656,
+      -93.7302
+    ]
+  ]
+}

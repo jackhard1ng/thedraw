@@ -26,11 +26,11 @@ const CARD_STATUS_LABEL: Record<string, string> = {
 export function StrokePlayScoreCard({
   tournamentId,
   rounds,
-  isSkins,
+  byHole,
 }: {
   tournamentId: string;
   rounds: number;
-  isSkins: boolean;
+  byHole: boolean;
 }) {
   const { fbUser } = useAuth();
   const uid = fbUser?.uid;
@@ -102,7 +102,7 @@ export function StrokePlayScoreCard({
 
   // While the group's scorekeeper is entering holes, that's the one place scores go in.
   const groupLive = (groups ?? []).some((g) => g.status === 'live' && g.round === rnd && myEntryId && g.entryIds.includes(myEntryId));
-  const submittable = myCard != null && myCard.status === 'awaitingResult' && !groupLive && !isSkins;
+  const submittable = myCard != null && myCard.status === 'awaitingResult' && !groupLive && !byHole;
 
   return (
     <div className="space-y-6">
@@ -157,7 +157,7 @@ export function StrokePlayScoreCard({
               <span className="text-ink-soft">Score</span>
               <Num className="text-lg text-ink">{myCard.gross}</Num>
             </div>
-            {myCard.net != null && !isSkins && (
+            {myCard.net != null && !byHole && (
               <div className="flex justify-between">
                 <span className="text-ink-soft">After strokes</span>
                 <Num className="text-ink">{myCard.net}</Num>

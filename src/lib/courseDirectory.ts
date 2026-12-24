@@ -13,9 +13,11 @@ export interface DirectoryCourse {
   place: string;
   lat: number;
   lng: number;
+  /** Only for courses we've checked, which is the Kansas City area so far. */
+  access: 'public' | 'private' | null;
 }
 
-type Row = [id: string, name: string, city: string, state: string, lat: number, lng: number];
+type Row = [id: string, name: string, city: string, state: string, lat: number, lng: number, access?: 'public' | 'private'];
 
 let loading: Promise<DirectoryCourse[]> | null = null;
 
@@ -26,12 +28,13 @@ export function loadCourses(): Promise<DirectoryCourse[]> {
       return r.json() as Promise<Row[]>;
     })
     .then((rows) =>
-      rows.map(([id, name, city, state, lat, lng]) => ({
+      rows.map(([id, name, city, state, lat, lng, access]) => ({
         id,
         name,
         place: [city, state].filter(Boolean).join(', '),
         lat,
         lng,
+        access: access ?? null,
       })),
     )
     .catch((e) => {
@@ -43,23 +46,28 @@ export function loadCourses(): Promise<DirectoryCourse[]> {
 
 const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]/g, '');
 
-/** Courses whose name or town holds every word typed, nearest first. */
-export function searchCourses(
-  courses: DirectoryCourse[],
-  text: string,
-  near: { lat: number; lng: number },
-  max = 8,
-): DirectoryCourse[] {
-  const words = plain(text).split(/\s+/).filter(Boolean);
-  if (words.length === 0) return [];
-  const squash = Math.cos((near.lat * Math.PI) / 180);
-  const dist = (c: DirectoryCourse) =>
-    (c.lat - near.lat) ** 2 + ((c.lng - near.lng) * squash) ** 2;
+type Spot = { lat: number; lng: number };
+
+export function milesBetween(a: Spot, b: Spot): number {
+  const squash = Math.cos((b.lat * Math.PI) / 180);
+  return 69 * Math.hypot(a.lat - b.lat, (a.lng - b.lng) * squash);
+}
+
+/** Every word typed is in the course's name or town. */
+export function matches(c: DirectoryCourse, text: string): boolean {
+  const hay = plain(`${c.name} ${c.place}`);
+  return plain(text).split(/\s+/).every((w) => hay.includes(w));
+}
+
+/** Courses matching what's typed, or the ones close by when nothing is. Public ones first, then nearest. */
+export function searchCourses(courses: DirectoryCourse[], text: string, near: Spot, max = 8): DirectoryCourse[] {
+  const typed = plain(text).trim() !== '';
+  const last = (c: DirectoryCourse) => (c.access === 'private' ? 1 : 0);
   return courses
-    .filter((c) => {
-      const hay = plain(`${c.name} ${c.place}`);
-      return words.every((w) => hay.includes(w));
-    })
-    .sort((a, b) => dist(a) - dist(b))
-    .slice(0, max);
+    .filter((c) => (typed ? matches(c, text) : c.access === 'public'))
+    .map((c) => ({ c, miles: milesBetween(c, near) }))
+    // A private club near you still beats a course three states away.
+    .sort((a, b) => Number(a.miles > 60) - Number(b.miles > 60) || last(a.c) - last(b.c) || a.miles - b.miles)
+    .slice(0, max)
+    .map(({ c }) => c);
 }

@@ -4,6 +4,7 @@
  * generated for every match and is the single highest-leverage retention
  * feature in Phase 2.
  */
+import { isHoleGame } from '@/lib/holegames';
 import { formatIndex, matchStrokeHoles } from '@/lib/handicap';
 
 export interface PreMatchCard {
@@ -184,8 +185,8 @@ export function strokesRule(format: {
   const a = format.handicapAllowance as
     | { type?: string; percent?: number; low?: number; high?: number }
     | null;
-  if (format.scoring === 'skins') {
-    return 'No strokes. The lowest score on each hole wins the skin.';
+  if (isHoleGame(format.scoring)) {
+    return 'No strokes. Everyone plays straight up.';
   }
   if (a && a.type === 'none') {
     return 'No strokes. Everyone plays straight up.';

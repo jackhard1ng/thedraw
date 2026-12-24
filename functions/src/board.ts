@@ -6,6 +6,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { getAuth } from 'firebase-admin/auth';
 import { db, FieldValue, Timestamp, requireAuth, requireActive, getUser, addThreadMembers, removeThreadMembers } from './shared';
+import { assertAccepted, assertOpenCourse, type Hosting } from './hosting';
 import { notify } from './lib/notify';
 import { MAX_INDEX_SPREAD } from './draw';
 
@@ -19,7 +20,7 @@ interface PostDoc {
   creatorName?: string | null;
   creatorIndex?: number | null;
   handicapPref?: string;
-  hosting: { hostMustApprove: boolean } | null;
+  hosting: Hosting | null;
   timing: { mode: string; fixedTime: Timestamp | null };
   course: { placeId: string | null };
 }
@@ -36,22 +37,32 @@ const nameOf = (p: PostDoc) =>
 
 const teedOff = (p: PostDoc) => !!p.timing.fixedTime && p.timing.fixedTime.toMillis() <= Date.now();
 
-export const joinRound = onCall<{ postId: string }>(async (req) => {
-  const uid = requireAuth(req.auth);
-  const me = await requireActive(uid);
-  const { postId } = req.data;
-  if (!postId) throw new HttpsError('invalid-argument', 'postId required.');
-  const postRef = db.doc(`roundPosts/${postId}`);
-
-  const post = (await postRef.get()).data() as { createdBy: string } | undefined;
-  if (!post) throw new HttpsError('not-found', 'Post not found.');
+export async function assertNotBlocked(uid: string, hostId: string) {
   const [aBlocksB, bBlocksA] = await Promise.all([
-    db.doc(`blocks/${uid}_${post.createdBy}`).get(),
-    db.doc(`blocks/${post.createdBy}_${uid}`).get(),
+    db.doc(`blocks/${uid}_${hostId}`).get(),
+    db.doc(`blocks/${hostId}_${uid}`).get(),
   ]);
   if (aBlocksB.exists || bBlocksA.exists) {
     throw new HttpsError('permission-denied', 'You cannot join this round.');
   }
+}
+
+export const joinRound = onCall<{ postId: string }>(async (req) => {
+  const uid = requireAuth(req.auth);
+  if (!req.data.postId) throw new HttpsError('invalid-argument', 'postId required.');
+  await addToRound(uid, req.data.postId, false);
+  return { status: 'joined' };
+});
+
+/** Put a player in a round. `byHost` when the host just said yes to them. */
+export async function addToRound(uid: string, postId: string, byHost: boolean) {
+  const me = await requireActive(uid);
+  const postRef = db.doc(`roundPosts/${postId}`);
+
+  const post = (await postRef.get()).data() as PostDoc | undefined;
+  if (!post) throw new HttpsError('not-found', 'Post not found.');
+  await assertNotBlocked(uid, post.createdBy);
+  if (!byHost) await assertAccepted('post', postId, post, uid);
 
   const joined = await db.runTransaction(async (tx) => {
     const snap = await tx.get(postRef);
@@ -74,11 +85,6 @@ export const joinRound = onCall<{ postId: string }>(async (req) => {
       );
     }
     if (p.slotsFilled >= p.slotsTotal) throw new HttpsError('failed-precondition', 'This round is full.');
-    if (p.hosting?.hostMustApprove) {
-      // Host-approval is not built yet — an honest error beats a silent
-      // "pending" state the UI can't show and the host never hears about.
-      throw new HttpsError('failed-precondition', 'This round is host-approved and approvals are not open yet.');
-    }
     const slotsFilled = p.slotsFilled + 1;
     tx.update(postRef, {
       joinedUserIds: FieldValue.arrayUnion(uid),
@@ -88,7 +94,7 @@ export const joinRound = onCall<{ postId: string }>(async (req) => {
     return { ...p, slotsFilled };
   });
   await addThreadMembers(postId, [uid]); // chat rules check this membership
-  if (joined) {
+  if (joined && !byHost) {
     const left = joined.slotsTotal - joined.slotsFilled;
     await notify({
       userId: joined.createdBy,
@@ -97,8 +103,7 @@ export const joinRound = onCall<{ postId: string }>(async (req) => {
       link: `/post/${postId}`,
     });
   }
-  return { status: 'joined' };
-});
+}
 
 export const leaveRound = onCall<{ postId: string }>(async (req) => {
   const uid = requireAuth(req.auth);
@@ -175,7 +180,8 @@ export const editRound = onCall<{
   const uid = requireAuth(req.auth);
   await requireActive(uid);
   const d = req.data;
-  const { ref } = await hostedPost(uid, d.postId);
+  const { ref, p: post } = await hostedPost(uid, d.postId);
+  await assertOpenCourse(d.placeId, post.hosting);
   const text = (s: string | null | undefined, max: number) => (s ? String(s).trim().slice(0, max) || null : null);
   if (d.teeTime !== undefined && (!Number.isFinite(d.teeTime) || d.teeTime <= Date.now())) {
     throw new HttpsError('invalid-argument', 'Pick a tee time in the future.');
@@ -346,7 +352,10 @@ export const deleteAccount = onCall<Record<string, never>>(async (req) => {
     db.collection('partnerInvites').where('captainId', '==', uid).get(),
     db.collection('partnerInvites').where('invitedId', '==', uid).get(),
   ]);
-  [...fbBy.docs, ...fbAbout.docs, ...invites.docs, ...invited.docs].forEach((d) => batch.delete(d.ref));
+  const asks = await Promise.all(
+    ['userId', 'hostId'].map((k) => db.collection('joinRequests').where(k, '==', uid).get()),
+  );
+  [...fbBy.docs, ...fbAbout.docs, ...invites.docs, ...invited.docs, ...asks.flatMap((a) => a.docs)].forEach((d) => batch.delete(d.ref));
   batch.delete(db.doc(`playerTrust/${uid}`));
   batch.delete(db.doc(`handicapFlags/${uid}`));
   batch.delete(db.doc(`users/${uid}/private/data`)); // PII goes with the account

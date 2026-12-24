@@ -12,7 +12,7 @@ import { EXTENSION_DAYS, RESULT_CONFIRM_HOURS, MIN_DATES, OVERLAP_MS } from './e
 import { advanceWinner } from './lib/matchgen';
 import { notify } from './lib/notify';
 import { maybeCompleteTournament } from './completion';
-import { isSkinsEvent } from './tournaments';
+import { isHoleGameEvent } from './tournaments';
 
 interface MatchDoc {
   tournamentId: string;
@@ -586,8 +586,8 @@ export const submitRoundScore = onCall<{
   if ((cardSnap.data() as { status: string }).status !== 'awaitingResult') {
     throw new HttpsError('failed-precondition', 'This card is already posted. Confirm or dispute it instead.');
   }
-  if (await isSkinsEvent(tournamentId)) {
-    throw new HttpsError('failed-precondition', 'Skins are won hole by hole, so scores go in on the live card.');
+  if (await isHoleGameEvent(tournamentId)) {
+    throw new HttpsError('failed-precondition', 'This game is decided hole by hole, so scores go in on the live card.');
   }
   const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as { startsAt?: Timestamp; formatId: string };
   if (t.startsAt && t.startsAt.toMillis() > Date.now()) {

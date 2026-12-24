@@ -13,7 +13,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, getPrivate, Timestamp } from './shared';
 import { RESULT_CONFIRM_HOURS, resolveAtDeadline, type AvailabilityEntry } from './engine/scheduling';
 import { READY, type PayableEntry } from './entrypay';
-import { isSkinsEvent, releaseEntry, runClose } from './tournaments';
+import { isHoleGameEvent, releaseEntry, runClose } from './tournaments';
 import { finalizeMatch, forfeitMatch, lockMatchTime } from './matches';
 import { maybeCompleteTournament } from './completion';
 import { boardSweep } from './boardlife';
@@ -387,11 +387,11 @@ export async function dnfSweep(now: number) {
     const sc = d.data() as { tournamentId: string; userId: string; round: number; holes?: number[] | null; courseHandicap?: number | null };
     // A full live card was PLAYED; the scorekeeper just never tapped Finish.
     // Post it for confirmation instead of throwing it away. A card with holes
-    // missing has no total to compare, so it closes with no score. In skins the
-    // holes that were entered still count.
+    // missing has no total to compare, so it closes with no score. In a game
+    // settled hole by hole, the holes that were entered still count.
     const holes = Array.isArray(sc.holes) ? sc.holes : [];
-    const isSkins = await isSkinsEvent(sc.tournamentId);
-    if (holes.length > 0 && (isSkins ? holes.some((x) => x > 0) : holes.every((x) => x > 0))) {
+    const byHole = await isHoleGameEvent(sc.tournamentId);
+    if (holes.length > 0 && (byHole ? holes.some((x) => x > 0) : holes.every((x) => x > 0))) {
       const gross = holes.reduce((a, b) => a + b, 0);
       await d.ref.update({
         gross,
@@ -403,7 +403,7 @@ export async function dnfSweep(now: number) {
       await notify({
         userId: sc.userId,
         title: 'Your scorecard was posted',
-        body: `Nobody tapped Finish, so your ${isSkins ? 'holes were' : `${gross} was`} posted for you. Confirm or dispute within ${RESULT_CONFIRM_HOURS} hours. After that it's final.`,
+        body: `Nobody tapped Finish, so your ${byHole ? 'holes were' : `${gross} was`} posted for you. Confirm or dispute within ${RESULT_CONFIRM_HOURS} hours. After that it's final.`,
         deadlineCritical: true,
         link: `/tournaments/${sc.tournamentId}/scorecard`,
       });

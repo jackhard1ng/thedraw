@@ -14,6 +14,7 @@
  *   social       — follow, event requests
  *   payments     — Connect onboarding, saved-card SetupIntent
  *   winnings     - a player's own prizes and whether each was sent
+ *   joinrequests - ask a member hosting at a private club for a spot
  *   partners     - invite a friend with no account to a 2v2
  *   matchrules   - strokes, gimmes, lies and tees both sides agree to
  *   feedback     - private fair-play answers, totals only
@@ -60,6 +61,7 @@ export {
   claimScorekeeper,
   saveStrokeHole,
   finalizeGroup,
+  setClosest,
   postGroupTotals,
   saveMatchHole,
   finalizeMatchScores,
@@ -82,6 +84,8 @@ export { followUser, unfollowUser, requestEvent, searchPlayers, onUserNamed } fr
 export { updateMyIndex, setHandicapSource } from './profile';
 
 export { createInstantEvent } from './instant';
+
+export { askToJoin, answerJoinRequest } from './joinrequests';
 
 export { createTourSeries, createTourStop } from './tour';
 

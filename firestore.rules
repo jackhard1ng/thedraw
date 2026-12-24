@@ -106,8 +106,17 @@ service cloud.firestore {
     match /roundPosts/{postId} {
       allow read: if true; // public — the live board is the landing page's proof
 
+      // A private club needs a member hosting, who then approves each player.
+      function clubIsHosted(d) {
+        return d.course.placeId == null
+          || !exists(/databases/$(database)/documents/courses/$(d.course.placeId))
+          || get(/databases/$(database)/documents/courses/$(d.course.placeId)).data.accessType != 'private'
+          || (d.hosting != null && d.hosting.isMemberHosted == true && d.hosting.hostMustApprove == true);
+      }
+
       allow create: if isActive()
         && request.resource.data.createdBy == request.auth.uid
+        && clubIsHosted(request.resource.data)
         // Spots count the poster and any friends they already have.
         && request.resource.data.slotsTotal is int
         && request.resource.data.slotsTotal <= 4
@@ -121,6 +130,14 @@ service cloud.firestore {
       // Joining, editing and cancelling are functions, because each one has to
       // tell the other people in the round.
       allow update, delete: if false;
+    }
+
+    // ---- joinRequests: asking a host who picks who plays. The two of them can
+    //      read it, and functions write it ----
+    match /joinRequests/{requestId} {
+      allow read: if isSignedIn()
+        && (resource == null || resource.data.hostId == request.auth.uid || resource.data.userId == request.auth.uid);
+      allow write: if false;
     }
 
     // ---- chat: message per post/match/tournament thread ----

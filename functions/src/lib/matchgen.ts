@@ -7,6 +7,7 @@
  *
  * Empty bracket slots are the empty string until a winner advances into them.
  */
+import { isHoleGame } from '../engine/holegames';
 import { addThreadMembers, db, FieldValue, Timestamp } from '../shared';
 import { firstRoundPairings, advancementTarget, nextPowerOfTwo, totalRounds } from '../engine/bracket';
 import { podPairings } from '../engine/pods';
@@ -175,7 +176,7 @@ export function netAllowanceFor(
   format: { scoring?: string; handicapAllowance?: unknown } | undefined,
   divisionMode: string,
 ): { percent: number; ratinglessOk: true } | null {
-  if (format?.scoring === 'skins') return { percent: 0.9, ratinglessOk: true };
+  if (isHoleGame(format?.scoring)) return { percent: 0.9, ratinglessOk: true };
   if (divisionMode === 'grossOnly' || format?.scoring !== 'strokePlay' || format.handicapAllowance != null) return null;
   return { percent: 0.9, ratinglessOk: true };
 }

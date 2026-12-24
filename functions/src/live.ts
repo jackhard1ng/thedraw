@@ -16,10 +16,11 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, Timestamp, requireAuth, requireActive } from './shared';
 import { notify } from './lib/notify';
+import type { SidePots } from './engine/holegames';
 import { netMatchState, type HoleEntry } from './engine/scoring';
 import { EARLY_START_MS, LIVE_CONFIRM_HOURS, RESULT_CONFIRM_HOURS } from './engine/scheduling';
 import { askToConfirm, finalizeMatch } from './matches';
-import { isSkinsEvent } from './tournaments';
+import { isHoleGameEvent } from './tournaments';
 import { maybeCompleteTournament } from './completion';
 import { bothAgreed, matchHandicaps, type MatchRules } from './matchrules';
 
@@ -101,10 +102,51 @@ export const saveStrokeHole = onCall<{ groupId: string; hole: number; scores: Re
 });
 
 /**
+ * Who's closest to the pin. The marker on the green moves from group to group,
+ * so any group's scorekeeper can change it until every card is in.
+ */
+export const setClosest = onCall<{ tournamentId: string; entryId: string | null }>(async (req) => {
+  const uid = requireAuth(req.auth);
+  await requireActive(uid);
+  const { tournamentId, entryId } = req.data;
+  const tRef = db.doc(`tournaments/${tournamentId}`);
+  const t = (await tRef.get()).data() as ClosestGame | undefined;
+  if (!t?.sidePots?.closestHole) throw new HttpsError('failed-precondition', 'This game has no closest to the pin prize.');
+  if (t.status !== 'inProgress') throw new HttpsError('failed-precondition', 'This game isn’t being played right now.');
+  assertStarted(t.startsAt);
+  const groups = (await db.collection('scoreGroups').where('tournamentId', '==', tournamentId).get()).docs.map((d) => d.data() as { scorekeeperUid: string; status: string });
+  if (!groups.some((g) => g.status === 'live' && g.scorekeeperUid === uid)) {
+    throw new HttpsError('permission-denied', 'Only a scorekeeper whose group is still scoring can set this.');
+  }
+  if (entryId !== null) {
+    const e = (await db.doc(`entries/${entryId}`).get()).data() as { tournamentId: string; status: string } | undefined;
+    if (e?.tournamentId !== tournamentId || e.status === 'withdrawn') throw new HttpsError('invalid-argument', 'Pick someone in this game.');
+  }
+  await tRef.update({ closestEntryId: entryId });
+  return { ok: true };
+});
+
+interface ClosestGame {
+  sidePots?: SidePots | null;
+  closestEntryId?: string | null;
+  status: string;
+  startsAt?: Timestamp;
+}
+
+/** The last group in has to say who won it, or that nobody hit the green. */
+async function assertClosestNamed(tournamentId: string, groupId: string, unknown: boolean) {
+  const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as ClosestGame | undefined;
+  if (!t?.sidePots?.closestHole || t.closestEntryId || unknown) return;
+  const groups = await db.collection('scoreGroups').where('tournamentId', '==', tournamentId).get();
+  if (groups.docs.some((d) => d.id !== groupId && d.data().status === 'live')) return;
+  throw new HttpsError('failed-precondition', `Say who was closest to the pin on hole ${t.sidePots.closestHole} before you finish.`);
+}
+
+/**
  * Close the group's card. A player with holes missing has no total to compare,
  * so the scorekeeper either fills them in or says the player picked up.
  */
-export const finalizeGroup = onCall<{ groupId: string; pickedUp?: string[] }>(async (req) => {
+export const finalizeGroup = onCall<{ groupId: string; pickedUp?: string[]; closestUnknown?: boolean }>(async (req) => {
   const uid = requireAuth(req.auth);
   await requireActive(uid);
   const gRef = db.doc(`scoreGroups/${req.data.groupId}`);
@@ -114,7 +156,7 @@ export const finalizeGroup = onCall<{ groupId: string; pickedUp?: string[] }>(as
   if (!g) throw new HttpsError('not-found', 'Group not found.');
   if (g.scorekeeperUid !== uid) throw new HttpsError('permission-denied', 'Only the group scorekeeper can close the card.');
   if (g.status !== 'live') return { ok: true }; // idempotent
-  const isSkins = await isSkinsEvent(g.tournamentId);
+  const byHole = await isHoleGameEvent(g.tournamentId);
   const cards = await Promise.all(
     g.entryIds.map(async (entryId) => {
       const snap = await db.doc(`scorecards/${g.tournamentId}_${entryId}_${g.round}`).get();
@@ -125,8 +167,9 @@ export const finalizeGroup = onCall<{ groupId: string; pickedUp?: string[] }>(as
   if (cards.every((c) => c.missing.length === g.holeCount)) {
     throw new HttpsError('failed-precondition', 'Enter some holes before finishing.');
   }
+  await assertClosestNamed(g.tournamentId, gRef.id, req.data.closestUnknown === true);
   const pickedUp = new Set(req.data.pickedUp ?? []);
-  if (!isSkins) {
+  if (!byHole) {
     for (const c of cards) {
       if (c.missing.length === 0 || pickedUp.has(c.entryId)) continue;
       const who = ((await db.doc(`entries/${c.entryId}`).get()).data() as { displayNames?: string[] } | undefined)?.displayNames?.join(' / ') ?? 'A player';
@@ -143,7 +186,7 @@ export const finalizeGroup = onCall<{ groupId: string; pickedUp?: string[] }>(as
       | { holes: number[] | null; courseHandicap: number | null; status: string }
       | undefined;
     if (!card) continue;
-    if (!isSkins && missing.length > 0 && card.status === 'awaitingResult') {
+    if (!byHole && missing.length > 0 && card.status === 'awaitingResult') {
       await cardRef.update({ status: 'dnf' });
       continue;
     }
@@ -189,8 +232,8 @@ export const postGroupTotals = onCall<{ groupId: string; totals: Record<string, 
     | undefined;
   if (!g) throw new HttpsError('not-found', 'Group not found.');
   if (g.scorekeeperUid !== uid) throw new HttpsError('permission-denied', 'Only the group scorekeeper can post totals.');
-  if (await isSkinsEvent(g.tournamentId)) {
-    throw new HttpsError('failed-precondition', 'Skins are won hole by hole, so enter each hole instead of a total.');
+  if (await isHoleGameEvent(g.tournamentId)) {
+    throw new HttpsError('failed-precondition', 'This game is decided hole by hole, so enter each hole instead of a total.');
   }
   assertStarted(((await db.doc(`tournaments/${g.tournamentId}`).get()).data() as { startsAt?: Timestamp } | undefined)?.startsAt);
   if (g.status !== 'live') return { ok: true }; // idempotent

@@ -15,6 +15,8 @@
  * (firebase-admin Timestamp) without a hard dependency.
  */
 
+import type { SidePots } from '@/lib/holegames';
+
 export type Ts = { toDate(): Date; toMillis(): number };
 export type Cents = number; // integer cents — never a float, never parseFloat'd
 
@@ -152,6 +154,23 @@ export interface Course {
 // roundPosts/{postId} — the open board. Phase 1 killer feature.
 // Required at creation: timing + slotsTotal. Everything else defaults (§P2).
 // ---------------------------------------------------------------------------
+export interface Hosting {
+  isMemberHosted: boolean;
+  hostMustApprove: boolean; // host picks who joins, not first-come
+  guestFeeCents: Cents | null; // what the club charges a guest; never paid here
+}
+
+/** joinRequests/{scope}_{targetId}_{userId}: asking a host for a spot. */
+export interface JoinRequest {
+  scope: 'post' | 'event';
+  targetId: string;
+  hostId: string;
+  userId: string;
+  userName: string;
+  userIndex: number;
+  status: 'waiting' | 'accepted' | 'declined';
+}
+
 export type TimingMode = 'fixed' | 'window' | 'flexible';
 export type CourseSelectMode = 'specific' | 'flexible';
 export type BookingState = 'booked' | 'needsBooking';
@@ -191,11 +210,7 @@ export interface RoundPost {
   slotsTotal: number;
   /** Everyone in so far: the poster, friends they counted, and joiners. */
   slotsFilled: number;
-  hosting: {
-    isMemberHosted: boolean; // private/semi-private course access
-    hostMustApprove: boolean; // host picks who joins, not first-come
-    guestFeeCents: Cents | null; // disclosed up front, collected like a green fee
-  } | null;
+  hosting: Hosting | null; // set when a member hosts at a private club
   vibe: Vibe; // default: open
   stakes: Stakes; // default: open
   handicapPref: HandicapPref; // default: any
@@ -215,7 +230,7 @@ export interface RoundPost {
 // ---------------------------------------------------------------------------
 // formats/{formatId} — formats are DATA, not code. New format = new doc.
 // ---------------------------------------------------------------------------
-export type Scoring = 'scramble' | 'strokePlay' | 'matchPlay' | 'stableford' | 'skins';
+export type Scoring = 'scramble' | 'strokePlay' | 'matchPlay' | 'stableford' | 'skins' | 'nassau' | 'sixes' | 'dropThree';
 export type Advancement =
   | 'bracket'
   | 'roundRobin'
@@ -233,6 +248,10 @@ export interface Format {
   holes?: number;
   rounds?: number;
   groupSize?: number;
+  /** A game for exactly this many players. */
+  players?: number;
+  /** Each partner plays their own ball and the better score counts. */
+  bestBall?: boolean;
   flightBy: FlightBy;
   designatedCourses?: string[]; // one placeId per round — required for net
   scoringMode?: 'gross' | 'net' | 'both';
@@ -319,6 +338,12 @@ export interface Tournament {
   creatorIndex?: number;
   /** Shown before you join. 'either': the two sides settle it before the first tee. */
   strokes?: StrokesSetting;
+  /** A member's game at a private club: they pick who plays. */
+  hosting?: Hosting | null;
+  /** What a skins game plays for besides skins. */
+  sidePots?: SidePots | null;
+  /** Who has closest to the pin so far. */
+  closestEntryId?: string | null;
   /** Cash the host puts up, in cents by place. Free events only. */
   hostPurse?: Cents[];
   /** Players must confirm before the tee time or lose the spot. */

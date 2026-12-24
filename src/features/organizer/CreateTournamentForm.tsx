@@ -7,6 +7,8 @@
  * Paid events prefill DEFAULT_PAID_ELIGIBILITY. Submit creates then publishes.
  */
 import { useState } from 'react';
+import { gameRules } from '@/lib/games';
+import { isHoleGame } from '@/lib/holegames';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Field, Rule, SectionHeader } from '@/components/ui';
@@ -31,7 +33,8 @@ export function CreateTournamentForm() {
   const nav = useNavigate();
   const { profile } = useAuth();
   const formats = useFormats();
-  const formatList = Object.values(formats);
+  // A Nassau or Split Sixes is for one group, so those start from "Start a game".
+  const formatList = Object.values(formats).filter((f) => !f.players);
 
   const [formatId, setFormatId] = useState('');
   const [name, setName] = useState('');
@@ -69,7 +72,7 @@ export function CreateTournamentForm() {
   const [error, setError] = useState<string | null>(null);
 
   const format = formats[formatId];
-  const isSkins = format?.scoring === 'skins';
+  const isSkins = isHoleGame(format?.scoring);
   // Only a lowest-score event can pay a second set of prizes after strokes.
   const hasNet = format?.scoring === 'strokePlay' && strokes === 'full';
   const feeCents = (stake ?? 0) * (format?.teamSize ?? 1); // the entry fee is per side
@@ -342,7 +345,7 @@ export function CreateTournamentForm() {
           </div>
         )}
 
-        {isSkins && !free && <p className="text-sm text-ink-soft">The pot is split evenly between all the skins won, so there are no places to set.</p>}
+        {isSkins && !free && <p className="text-sm text-ink-soft">{gameRules(format)} There are no places to set.</p>}
 
         {/* Payout editor — a cash purse only exists when there's an entry fee */}
         {!free && !isSkins && (

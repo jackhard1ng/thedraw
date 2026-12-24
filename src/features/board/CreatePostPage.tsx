@@ -6,8 +6,8 @@
  * Defaults (§4): vibe "open", stakes "open", handicapPref "any",
  * format "open", booking "needsBooking".
  */
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   addDoc,
   collection,
@@ -19,7 +19,10 @@ import { useAuth } from '@/context/AuthContext';
 import { toLocalInput } from '@/lib/format';
 import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import { Button, Field, Num, Rule, SectionHeader } from '@/components/ui';
-import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
+import { CourseSearch, pickOf, type CoursePick } from '@/features/courses/CourseSearch';
+import { feeCents, HostClubFields, NO_TERMS, termsOk, type HostTerms } from '@/features/hosting/HostClub';
+import { ensureCourse } from '@/lib/callable';
+import { loadCourses } from '@/lib/courseDirectory';
 import type {
   BookingState,
   HandicapPref,
@@ -72,6 +75,7 @@ export function CreatePostPage() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [course, setCourse] = useState<CoursePick | null>(null);
+  const [terms, setTerms] = useState<HostTerms>(NO_TERMS);
   const [booking, setBooking] = useState<BookingState>('needsBooking');
   const [vibe, setVibe] = useState<Vibe>('open');
   const [format, setFormat] = useState<RoundFormat>('open');
@@ -81,6 +85,21 @@ export function CreatePostPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // "Post a round" on the course list arrives with the course already picked.
+  const wanted = useSearchParams()[0].get('course');
+  useEffect(() => {
+    if (!wanted) return;
+    loadCourses().then(
+      (list) => {
+        const c = list.find((x) => x.id === wanted);
+        if (!c) return;
+        setCourse(pickOf(c));
+        ensureCourse(pickOf(c)).catch(() => undefined);
+      },
+      () => undefined,
+    );
+  }, [wanted]);
+
   // A past tee time would "complete" on the next sweep and nudge everyone to
   // log a round that never happened — future times only.
   const timeInFuture = !fixedTime || new Date(fixedTime).getTime() > Date.now();
@@ -88,7 +107,7 @@ export function CreatePostPage() {
     (timingMode === 'fixed' && !!fixedTime && timeInFuture) ||
     (timingMode === 'window' && !!fixedTime && timeInFuture) ||
     (timingMode === 'flexible' && flexibleDays.length > 0);
-  const valid = timingValid && slotsFilled < slotsTotal;
+  const valid = timingValid && slotsFilled < slotsTotal && (!course?.isPrivate || termsOk(terms));
 
   function toggleDay(day: string) {
     setFlexibleDays((d) =>
@@ -129,7 +148,9 @@ export function CreatePostPage() {
         booking,
         slotsTotal,
         slotsFilled,
-        hosting: null,
+        hosting: course?.isPrivate
+          ? { isMemberHosted: true, hostMustApprove: true, guestFeeCents: feeCents(terms) }
+          : null,
         vibe,
         stakes: 'open',
         handicapPref,
@@ -245,6 +266,12 @@ export function CreatePostPage() {
           </p>
         </div>
 
+        <Field label="Course" hint="Leave it empty if you haven't picked one." group>
+          <CourseSearch onSelect={setCourse} />
+          {course && <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>}
+        </Field>
+        {course?.isPrivate && <HostClubFields courseName={course.name} value={terms} onChange={setTerms} />}
+
         <Rule />
 
         <button
@@ -260,13 +287,6 @@ export function CreatePostPage() {
           <div className="space-y-5">
             <Field label="Title" hint='Optional. e.g. "Golf with the founder".'>
               <input className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} />
-            </Field>
-
-            <Field label="Course" hint="Leave it empty if you haven't picked one." group>
-              <CourseSearch onSelect={setCourse} />
-              {course && (
-                <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>
-              )}
             </Field>
 
             <Field label="Is it booked?" group>

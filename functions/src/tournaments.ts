@@ -33,6 +33,8 @@ import {
   type EligibilityRules,
 } from './engine/eligibility';
 import { isStake, itemizeEntry, VERIFIED_STAKE_CENTS } from './engine/money';
+import { isHoleGame } from './engine/holegames';
+import { assertAccepted, type Hosting } from './hosting';
 import { createBracketMatches, createPodMatches, createScorecards, netAllowanceFor } from './lib/matchgen';
 import { makePods } from './engine/pods';
 import { stripeEnabled } from './lib/stripe';
@@ -55,12 +57,15 @@ import { notify } from './lib/notify';
 interface FormatDoc {
   handicapAllowance?: unknown;
   id: string;
+  name: string;
   teamSize: number;
   scoring: string;
   advancement: string;
   rounds?: number;
   designatedCourses?: string[];
   eligibleForMoney: boolean;
+  /** A game for exactly this many, like a Nassau or Split Sixes. */
+  players?: number;
 }
 
 /** Whether anyone gets strokes, so a made-up handicap would be worth money. */
@@ -204,8 +209,11 @@ export const createTournament = onCall(async (req) => {
   if (isPaid && !isStake(d.entryFeeCents, format.teamSize)) {
     throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200 a player.');
   }
-  // Skins split the pot over the skins won, so there's no table to publish.
-  if (isPaid && format.scoring !== 'skins') validatePayoutTable(d.payoutTable, d.prizeType === 'cashPurse');
+  if (format.players && (d.minEntries !== format.players || d.maxEntries !== format.players)) {
+    throw new HttpsError('invalid-argument', `${format.name} is for exactly ${format.players} players. Start it from “Start a game”.`);
+  }
+  // These work out their own split at the end, so there's no table to publish.
+  if (isPaid && !isHoleGame(format.scoring)) validatePayoutTable(d.payoutTable, d.prizeType === 'cashPurse');
   if (d.strokes === 'none' && (d.divisionMode !== 'grossOnly' || d.payoutTable.some((r) => r.division === 'net'))) {
     throw new HttpsError('invalid-argument', 'A net prize needs strokes. Turn strokes on, or pay the lowest score only.');
   }
@@ -346,11 +354,11 @@ export const enterTournament = onCall<EntryRequest>(async (req) => {
   return enterFor(uid, req.data);
 });
 
-/** Skins are decided hole by hole, so totals and missing holes work differently. */
-export async function isSkinsEvent(tournamentId: string): Promise<boolean> {
+/** Skins, Nassau and the like are decided hole by hole, so totals and missing holes work differently. */
+export async function isHoleGameEvent(tournamentId: string): Promise<boolean> {
   const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as { formatId?: string } | undefined;
   if (!t?.formatId) return false;
-  return ((await db.doc(`formats/${t.formatId}`).get()).data() as { scoring?: string } | undefined)?.scoring === 'skins';
+  return isHoleGame(((await db.doc(`formats/${t.formatId}`).get()).data() as { scoring?: string } | undefined)?.scoring);
 }
 
 /** What one player puts in: a team's entry is quoted per side, and each partner pays half. */
@@ -375,6 +383,7 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
         registrationOpens: Timestamp;
         registrationCloses: Timestamp;
         eligibility: EligibilityRules;
+        hosting?: Hosting | null;
       }
     | undefined;
   if (!t) throw new HttpsError('not-found', 'Tournament not found.');
@@ -424,6 +433,7 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
   const mine = await problems(uid, user);
   if (mine.length > 0) throw new HttpsError('failed-precondition', mine.join(' '));
   if (startsAt) await assertFree(uid, startsAt, tournamentId);
+  await assertAccepted('event', tournamentId, t, uid);
 
   const format = await getFormat(t.formatId);
 
@@ -955,9 +965,13 @@ export async function runClose(tournamentId: string) {
     const holeCount = format?.holes ?? 18;
     const groupPlace = designated[0] ?? t.placeId ?? '';
     const gBatch = db.batch();
-    for (let i = 0; i < entries.length; i += groupSize) {
-      const slice = entries.slice(i, i + groupSize);
-      const gi = i / groupSize;
+    // Even groups, so five players go 3 and 2 and nobody keeps their own score.
+    const groupCount = Math.ceil(entries.length / groupSize);
+    for (let gi = 0; gi < groupCount; gi++) {
+      const slice = entries.slice(
+        Math.ceil((gi * entries.length) / groupCount),
+        Math.ceil(((gi + 1) * entries.length) / groupCount),
+      );
       // Default scorekeeper = the group member with the most rounds played on
       // the app (reliability with the flow, never handicap). One-tap claimable.
       const keeper = (await mostPlayed(slice.map((e) => e.userIds[0]))) ?? slice[0].userIds[0];

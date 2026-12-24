@@ -5,6 +5,7 @@
  * clients never write those documents (§3). This file is the full callable
  * surface across all phases — the authoritative contract the UI builds against.
  */
+import type { SidePots } from '@/lib/holegames';
 import type { MatchRuleChoices } from '@/types/models';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '@/lib/firebase';
@@ -23,6 +24,12 @@ import type {
 export const joinRound = httpsCallable<{ postId: string }, { status: string }>(
   functions,
   'joinRound',
+);
+/** A private club's host picks who plays, so you ask first. */
+export const askToJoin = httpsCallable<{ scope: 'post' | 'event'; id: string }, { ok: boolean }>(functions, 'askToJoin');
+export const answerJoinRequest = httpsCallable<{ requestId: string; accept: boolean }, { ok: boolean }>(
+  functions,
+  'answerJoinRequest',
 );
 export const leaveRound = httpsCallable<{ postId: string }, { status: string }>(
   functions,
@@ -188,9 +195,13 @@ export const saveStrokeHole = httpsCallable<
   { ok: boolean }
 >(functions, 'saveStrokeHole');
 export const finalizeGroup = httpsCallable<
-  { groupId: string; pickedUp?: string[] },
+  { groupId: string; pickedUp?: string[]; closestUnknown?: boolean },
   { ok: boolean }
 >(functions, 'finalizeGroup');
+export const setClosest = httpsCallable<{ tournamentId: string; entryId: string | null }, { ok: boolean }>(
+  functions,
+  'setClosest',
+);
 export const postGroupTotals = httpsCallable<
   { groupId: string; totals: Record<string, number> },
   { ok: boolean }
@@ -318,6 +329,9 @@ export const createInstantEvent = httpsCallable<
     name?: string;
     strokes?: 'full' | 'none' | 'either';
     within?: number | null; // who can join: this close to the creator's handicap
+    players?: number; // for a game that comes in sizes
+    sidePots?: SidePots | null;
+    hosting?: { isMember: boolean; guestFeeCents: number | null } | null; // needed at a private club
   },
   { tournamentId: string }
 >(functions, 'createInstantEvent');
