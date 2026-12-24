@@ -11,7 +11,7 @@ export function Bell() {
   const { fbUser } = useAuth();
   const unread = useUnreadCount(fbUser?.uid);
   return (
-    <Link to="/inbox" aria-label={`Inbox${unread ? `, ${unread} unread` : ''}`} className="relative block p-1 text-white">
+    <Link to="/inbox" aria-label={`Inbox${unread ? `, ${unread} unread` : ''}`} className="relative block p-1 text-ink">
       <svg
         viewBox="0 0 24 24"
         className="h-5 w-5"
@@ -26,7 +26,7 @@ export function Bell() {
         <path d="M10 19a2 2 0 0 0 4 0" />
       </svg>
       {unread > 0 && (
-        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-flag px-1 text-[0.65rem] font-semibold text-ink">
+        <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-ink px-1 text-[0.65rem] font-semibold text-white">
           {unread >= 25 ? '25+' : unread}
         </span>
       )}

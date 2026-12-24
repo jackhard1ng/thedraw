@@ -122,7 +122,7 @@ export function GroupScorecard({
   if (group.status === 'closed') {
     return (
       <Card className="p-4">
-        <p className="font-display text-sm text-ink-faint">Your group</p>
+        <p className="font-semibold text-sm text-ink-faint">Your group</p>
         <p className="mt-1 text-sm text-ink-soft">
           Cards are posted. Confirm yours below. Final scores:
         </p>
@@ -143,7 +143,7 @@ export function GroupScorecard({
   return (
     <Card className="p-4">
       <div className="flex items-center justify-between">
-        <p className="font-display text-sm text-tournament">
+        <p className="font-semibold text-sm text-tournament">
           Your group, live
         </p>
         {!isKeeper && (
@@ -197,7 +197,7 @@ export function GroupScorecard({
           {!paper || byHole ? (
             <>
               <div className="mb-2 flex items-center justify-between">
-                <span className="font-display text-sm text-ink-soft">
+                <span className="font-semibold text-sm text-ink-soft">
                   Enter hole
                 </span>
                 <div className="flex items-center gap-2 text-sm">

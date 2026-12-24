@@ -47,7 +47,7 @@ function PublicShell({ children }: { children: React.ReactNode }) {
           <Link
             to="/join"
             onClick={() => rememberPage()}
-            className="rounded-md bg-white px-3 py-1 font-display text-sm font-semibold text-tournament"
+            className="bg-ink px-4 py-2 text-sm font-bold text-white"
           >
             Sign up
           </Link>

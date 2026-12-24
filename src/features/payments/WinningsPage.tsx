@@ -45,7 +45,7 @@ export function WinningsCard() {
     <Link to="/winnings" className="mt-4 block rounded-md bg-tournament p-4 text-white">
       <span className="flex items-center justify-between gap-3">
         <span>
-          <span className="block font-display text-sm">Winnings</span>
+          <span className="font-semibold block text-sm">Winnings</span>
           <span className="block font-display text-3xl font-semibold">
             {w ? <Num>{formatCents(w.totalCents)}</Num> : 'View'}
           </span>
@@ -88,7 +88,7 @@ export function WinningsPage() {
       <h1 className="text-3xl">Winnings</h1>
 
       <div className="mt-4 rounded-md bg-tournament p-5 text-white">
-        <p className="font-display text-sm">Total won</p>
+        <p className="font-semibold text-sm">Total won</p>
         <p className="font-display text-5xl font-semibold">
           <Num>{formatCents(w.totalCents)}</Num>
         </p>

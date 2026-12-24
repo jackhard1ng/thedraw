@@ -10,11 +10,11 @@ import { useRef } from 'react';
 import { Button, Spinner } from '@/components/ui';
 import { useLeaderboard } from './useLeaderboard';
 
-const PAPER = '#FFFFFF';
-const INK = '#17201B';
-const INK_FAINT = '#646B66';
-const RULE = '#DCDED8';
-const BRAND = '#0F4D33';
+const PAPER = '#A9CDE8';
+const INK = '#14264F';
+const INK_FAINT = '#33466F';
+const RULE = '#6FA3CC';
+const BRAND = '#14264F';
 
 export function ShareableLeaderboard({ tournamentId }: { tournamentId: string }) {
   const { ready, tournament, gross } = useLeaderboard(tournamentId);
@@ -75,7 +75,7 @@ export function ShareableLeaderboard({ tournamentId }: { tournamentId: string })
             x={92}
             y={44}
             fill={INK_FAINT}
-            fontFamily="Barlow Semi Condensed, Arial Narrow, sans-serif"
+            fontFamily="Besley, Rockwell, serif"
             fontSize={18}
           >
             The Draw
@@ -84,24 +84,24 @@ export function ShareableLeaderboard({ tournamentId }: { tournamentId: string })
             x={92}
             y={70}
             fill={INK}
-            fontFamily="Barlow Semi Condensed, Arial Narrow, sans-serif"
+            fontFamily="Besley, Rockwell, serif"
             fontSize={28}
             fontWeight={700}
           >
-            {tournament.name.toUpperCase().slice(0, 34)}
+            {tournament.name.slice(0, 34)}
           </text>
 
           <line x1={28} y1={100} x2={W - 28} y2={100} stroke={INK} strokeWidth={2} />
 
           {/* Column header */}
-          <text x={28} y={122} fill={INK_FAINT} fontFamily="Barlow Semi Condensed, sans-serif" fontSize={13} letterSpacing={2}>
-            POS
+          <text x={28} y={122} fill={INK_FAINT} fontFamily="Libre Franklin, Arial, sans-serif" fontSize={13}>
+            Place
           </text>
-          <text x={92} y={122} fill={INK_FAINT} fontFamily="Barlow Semi Condensed, sans-serif" fontSize={13} letterSpacing={2}>
-            PLAYER
+          <text x={92} y={122} fill={INK_FAINT} fontFamily="Libre Franklin, Arial, sans-serif" fontSize={13}>
+            Player
           </text>
-          <text x={W - 28} y={122} textAnchor="end" fill={INK_FAINT} fontFamily="Barlow Semi Condensed, sans-serif" fontSize={13} letterSpacing={2}>
-            TOTAL
+          <text x={W - 28} y={122} textAnchor="end" fill={INK_FAINT} fontFamily="Libre Franklin, Arial, sans-serif" fontSize={13}>
+            Total
           </text>
 
           {rows.map((r, i) => {
@@ -110,14 +110,14 @@ export function ShareableLeaderboard({ tournamentId }: { tournamentId: string })
             return (
               <g key={r.entryId}>
                 <line x1={28} y1={y - 10} x2={W - 28} y2={y - 10} stroke={RULE} strokeWidth={1} />
-                <text x={28} y={y + 16} fill={INK} fontFamily="Roboto Mono, monospace" fontSize={18}>
+                <text x={28} y={y + 16} fill={INK} fontFamily="Besley, Rockwell, serif" fontSize={18}>
                   {r.position}
                 </text>
                 <text
                   x={92}
                   y={y + 16}
                   fill={INK}
-                  fontFamily="Inter, sans-serif"
+                  fontFamily="Libre Franklin, Arial, sans-serif"
                   fontSize={18}
                   fontWeight={leader ? 700 : 400}
                 >
@@ -128,7 +128,7 @@ export function ShareableLeaderboard({ tournamentId }: { tournamentId: string })
                   y={y + 16}
                   textAnchor="end"
                   fill={leader ? BRAND : INK}
-                  fontFamily="Roboto Mono, monospace"
+                  fontFamily="Besley, Rockwell, serif"
                   fontSize={18}
                   fontWeight={leader ? 700 : 400}
                 >
@@ -139,8 +139,8 @@ export function ShareableLeaderboard({ tournamentId }: { tournamentId: string })
           })}
 
           <line x1={28} y1={H - 40} x2={W - 28} y2={H - 40} stroke={INK} strokeWidth={2} />
-          <text x={28} y={H - 18} fill={INK_FAINT} fontFamily="Inter, sans-serif" fontSize={12}>
-            Gross · scores to par
+          <text x={28} y={H - 18} fill={INK_FAINT} fontFamily="Libre Franklin, Arial, sans-serif" fontSize={12}>
+            Gross scores, to par
           </text>
         </svg>
       </div>

@@ -124,7 +124,7 @@ function FormatExplainer({
             : 'border-rule bg-paper-sunken text-ink'
         }`}
       >
-        <span className="mr-1.5 font-display text-sm text-ink-soft">
+        <span className="font-semibold mr-1.5 text-sm text-ink-soft">
           {straightUp ? 'No strokes' : strokes === 'either' ? 'Strokes or not' : 'Strokes'}
         </span>
         {strokes === 'none'
@@ -559,7 +559,7 @@ export function TournamentDetailPage() {
                 onClick={() => nav(`/matches/${last.id}`)}
                 className="mt-4 flex w-full items-center justify-between rounded-sm border border-rule-strong bg-paper-raised p-3 text-left"
               >
-                <span className="font-display text-sm text-ink">Your match result</span>
+                <span className="font-semibold text-sm text-ink">Your match result</span>
                 <span className="text-tournament">→</span>
               </button>
             );
@@ -574,7 +574,7 @@ export function TournamentDetailPage() {
               }`}
             >
               <span>
-                <span className="font-display text-sm text-ink">
+                <span className="font-semibold text-sm text-ink">
                   Your match
                 </span>
                 <span className="block text-xs text-ink-soft">
@@ -794,7 +794,7 @@ export function TournamentDetailPage() {
           they commit a card. */}
       {!free && !myEntry && tournament.status === 'open' && (
         <Card className="mt-6 p-4">
-          <p className="font-display text-sm text-ink-faint">
+          <p className="font-semibold text-sm text-ink-faint">
             How the stake works
           </p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-soft">
@@ -844,7 +844,7 @@ export function TournamentDetailPage() {
       <div ref={payRef} />
       {pendingPayment ? (
         <Card className="p-4">
-          <p className="mb-1 font-display text-sm text-ink">
+          <p className="font-semibold mb-1 text-sm text-ink">
             {pendingPayment.paymentMode === 'authorize'
               ? `Hold ${formatCents(item.chargeCents)} on your card`
               : 'Save your card for this entry'}
@@ -956,7 +956,7 @@ export function TournamentDetailPage() {
         <div className="space-y-4">
           {!elig.eligible && (
             <div className="rounded-sm border border-tournament/30 bg-tournament/10 p-3">
-              <p className="font-display text-sm text-tournament">
+              <p className="font-semibold text-sm text-tournament">
                 Not eligible yet
               </p>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-ink-soft">

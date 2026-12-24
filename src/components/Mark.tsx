@@ -27,17 +27,17 @@ export function Masthead({
   right?: React.ReactNode;
 }) {
   return (
-    <header className="sticky top-0 z-20 bg-tournament text-white">
-      <div className="mx-auto flex max-w-sheet items-center justify-between px-4 py-2.5">
+    <header className="sticky top-0 z-20 border-b-[3px] border-ink bg-sky text-ink">
+      <div className="mx-auto flex max-w-wide items-center justify-between px-4 py-2.5">
         <div className="flex items-center gap-2">
           <Mark className="h-7 w-7" />
-          <span className="font-display text-xl font-semibold">
+          <span className="font-display text-xl font-extrabold">
             The Draw
           </span>
         </div>
         <TopNav />
         <div className="flex items-center gap-3">
-          <span className="font-display text-sm text-white/85">
+          <span className="hidden text-sm font-semibold min-[360px]:inline">
             {marketName}
           </span>
           {right}

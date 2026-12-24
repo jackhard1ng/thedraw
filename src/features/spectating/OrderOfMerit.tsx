@@ -140,7 +140,7 @@ export function OrderOfMerit() {
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="border-b border-ink text-left font-display text-sm text-ink-soft">
+              <tr className="font-semibold border-b border-ink text-left text-sm text-ink-soft">
                 <th className="py-1 pr-2">Pos</th>
                 <th className="py-1 pr-2">Player</th>
                 <th className="py-1 pr-2 text-right">Events</th>

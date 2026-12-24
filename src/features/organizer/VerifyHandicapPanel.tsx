@@ -147,7 +147,7 @@ function DisputeCard({
             key={e.id}
             type="button"
             onClick={() => setWinner(e.id)}
-            className={`btn ${winner === e.id ? 'bg-tournament text-paper' : 'border border-rule-strong text-ink'}`}
+            className={`btn ${winner === e.id ? 'bg-tournament text-white' : 'border border-rule-strong text-ink'}`}
           >
             {entryDisplay(e, users).name}
           </button>

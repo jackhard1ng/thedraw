@@ -1,43 +1,10 @@
 /**
- * Thumb-reachable primary navigation (spec §8 mobile-first). Icon + label per
- * tab — stroke icons drawn to match the mark's line weight, active tab in
- * deep green with a top indicator bar.
+ * Thumb-reachable primary navigation (spec §8 mobile-first). Words only, on a
+ * navy bar; the page you're on is a light blue block.
  */
 import { NavLink } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { rememberPage } from '@/lib/returnTo';
-
-function Icon({ d, extra }: { d: string; extra?: React.ReactNode }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      className="mx-auto mb-0.5 h-5 w-5"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d={d} />
-      {extra}
-    </svg>
-  );
-}
-
-// Board: a pinned sheet. Compete: a bracket. Results: a flag.
-// Me: a player. Organize: a whistle-ish clipboard.
-const PERSON = 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4 21c1.5-4 5-6 8-6s6.5 2 8 6';
-const ICONS: Record<string, React.ReactNode> = {
-  '/': <Icon d="M5 4h14v16H5z M8 8h8 M8 12h8 M8 16h5" />,
-  '/tournaments': (
-    <Icon d="M4 5h5v5H4z M4 14h5v5H4z M9 7.5h4v9h-4 M13 12h4" extra={<circle cx="19.5" cy="12" r="1.6" fill="currentColor" stroke="none" />} />
-  ),
-  '/results': <Icon d="M6 21V4 M6 4c4-2 8 2 12 0v9c-4 2-8-2-12 0" />,
-  '/me': <Icon d={PERSON} />,
-  '/join': <Icon d={PERSON} />,
-  '/organizer': <Icon d="M8 3h8v4H8z M5 7h14v14H5z M9 13h6 M9 17h4" />,
-};
 
 interface NavItem {
   to: string;
@@ -75,8 +42,8 @@ export function TopNav() {
           end={it.end}
           onClick={it.to === '/join' ? () => rememberPage() : undefined}
           className={({ isActive }) =>
-            `border-b-2 py-1 font-display text-base font-medium ${
-              isActive ? 'border-white text-white' : 'border-transparent text-white/85 hover:text-white'
+            `border-b-[3px] py-1 text-base font-semibold ${
+              isActive ? 'border-ink' : 'border-transparent hover:border-ink/40'
             }`
           }
         >
@@ -91,8 +58,8 @@ export function BottomNav() {
   const items = useNavItems();
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-paper-raised/95 backdrop-blur md:hidden">
-      <div className="mx-auto flex max-w-sheet">
+    <nav className="fixed inset-x-0 bottom-0 z-30 bg-ink md:hidden" aria-label="Main">
+      <div className="mx-auto flex max-w-sheet p-[3px]">
         {items.map((it) => (
           <NavLink
             key={it.to}
@@ -100,20 +67,12 @@ export function BottomNav() {
             end={it.end}
             onClick={it.to === '/join' ? () => rememberPage() : undefined}
             className={({ isActive }) =>
-              `relative flex-1 py-2 text-center font-display text-sm font-medium transition-colors ${
-                isActive ? 'text-tournament' : 'text-ink-faint hover:text-ink-soft'
+              `flex min-h-[3.375rem] flex-1 items-center justify-center text-[0.9375rem] font-bold ${
+                isActive ? 'bg-sky text-ink' : 'text-white'
               }`
             }
           >
-            {({ isActive }) => (
-              <>
-                {isActive && (
-                  <span className="absolute inset-x-4 top-0 h-0.5 rounded-full bg-tournament" />
-                )}
-                {ICONS[it.to]}
-                {it.label}
-              </>
-            )}
+            {it.label}
           </NavLink>
         ))}
       </div>

@@ -81,7 +81,7 @@ export function ChatThread({ threadId }: { threadId: string }) {
                 }`}
               >
                 {!mine && (
-                  <p className="mb-0.5 text-sm font-display text-ink-faint">
+                  <p className="font-semibold mb-0.5 text-sm text-ink-faint">
                     {m.authorName}
                   </p>
                 )}

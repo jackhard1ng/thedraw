@@ -1,64 +1,64 @@
 import type { Config } from 'tailwindcss';
 
-// Design system — spec §8, reskinned per addendum feedback: bracket-poster style,
-// in deep green. The reference is still the printed draw sheet, but now the
-// bracket poster: white sheet, near-black ink, a single deep green for
-// advancement and wins, and flag yellow for anything live.
+// Design system: light blue and navy, chosen by Jack 2026-12-24. Everything is a
+// spot in a match: a navy block is taken, a white box is one you can take. So
+// white is kept for things you can tap or fill in. Square corners throughout.
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
+    borderRadius: { none: '0', sm: '0', DEFAULT: '0', md: '0', lg: '0', xl: '0', full: '9999px' },
     extend: {
       colors: {
-        // Base: plain white, with a warm neutral for insets
+        // The brand ground: header, home page, featured blocks.
+        sky: '#A9CDE8',
+        // The page behind lists and forms, and two steps either side of it.
         paper: {
-          DEFAULT: '#FFFFFF',
-          raised: '#FFFFFF',
-          sunken: '#F1F2EE',
+          DEFAULT: '#DDECF7',
+          raised: '#EDF5FB',
+          sunken: '#C8DFF1',
         },
-        // Ink: near-black, high contrast
+        // Navy: type, heavy lines and taken spots.
         ink: {
-          DEFAULT: '#17201B',
-          soft: '#404944',
-          faint: '#646B66',
+          DEFAULT: '#14264F',
+          soft: '#33466F',
+          faint: '#465880',
         },
-        // Rule lines: neutral gray for bracket rails and table dividers
         rule: {
-          DEFAULT: '#DCDED8',
-          strong: '#B4B8AF',
+          DEFAULT: '#9DBEDB',
+          strong: '#5F7FA8',
         },
-        // Accent: deep green for advancement, wins, and live state
+        // Primary actions and anything selected or won. The same navy as the type.
         tournament: {
-          DEFAULT: '#0F4D33',
-          soft: '#1B6B49',
+          DEFAULT: '#14264F',
+          soft: '#2B4175',
         },
-        // Flag yellow: things happening now (live events, unread alerts). Always
-        // paired with ink text; never used for body copy.
-        flag: '#FFCF33',
+        // Happening now. White, so it only works on navy or with a navy edge.
+        flag: '#FFFFFF',
         // Something went wrong, or a tap that can't be undone. Never decoration.
         error: '#B3261E',
-        // Support: muted green, secondary only
+        // Confirmed, paid, won money.
         pine: {
-          DEFAULT: '#2F5D48',
-          soft: '#4C7A64',
+          DEFAULT: '#14264F',
+          soft: '#2B4175',
         },
-        // Semantic: verification freshness badges
-        fresh: '#1F7A4D', // green   — under 30 days
-        stale: '#B8860B', // amber   — 30-90 days
-        expired: '#646B66', // gray  — beyond 90 / self-declared
+        // How recently a handicap was checked.
+        fresh: '#14264F', // under 30 days
+        stale: '#7A4B00', // 30 to 90 days
+        expired: '#465880', // beyond 90, or self-declared
       },
       fontFamily: {
-        // Headers: condensed sans, uppercase — bracket poster energy
-        display: ['"Barlow Semi Condensed"', 'Oswald', 'Arial Narrow', 'sans-serif'],
-        // Body: clean humanist sans
-        sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-        // Numerals: monospaced with tabular figures — non-negotiable (§8)
-        mono: ['"Roboto Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        // Headlines, player names, tee times and scores.
+        display: ['Besley', 'Rockwell', 'Georgia', 'serif'],
+        // Everything you read or tap.
+        sans: ['"Libre Franklin"', 'Arial', 'sans-serif'],
+        mono: ['"Libre Franklin"', 'Arial', 'sans-serif'],
       },
       fontVariantNumeric: {
         tabular: 'tabular-nums',
       },
       maxWidth: {
         sheet: '48rem',
+        wide: '72rem',
       },
     },
   },

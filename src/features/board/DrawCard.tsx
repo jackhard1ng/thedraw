@@ -82,13 +82,13 @@ export function DrawCard() {
   }
 
   return (
-    <Card className="mb-4 border-tournament/30 p-4">
-      <p className="font-display text-lg font-semibold text-ink">Need a group?</p>
-      <p className="mt-1 text-sm text-ink-soft">
+    <Card className="border-ink bg-sky p-5">
+      <h2 className="text-3xl">Need a group?</h2>
+      <p className="mt-2 max-w-2xl">
         Pick a day you can play. We'll find 1 to 3 other players near your handicap who are free that day, put you in a group chat and choose who books the tee time.
       </p>
       {fbUser && (
-      <p className="mt-1 text-xs text-ink-faint">
+      <p className="mt-1 text-sm text-ink">
         {(profile?.areas?.length ?? 0) > 0 ? (
           <>Matching in: {profile!.areas!.map((a) => areaLabel(marketId, a)).join(', ')}. </>
         ) : (
@@ -106,10 +106,9 @@ export function DrawCard() {
             key={d.key}
             type="button"
             onClick={() => setDay(d.key)}
-            className={`shrink-0 rounded-md border px-3 py-1.5 text-sm font-display transition-colors ${
-              day === d.key
-                ? 'border-tournament bg-tournament text-paper'
-                : 'border-rule-strong text-ink-soft'
+            aria-pressed={day === d.key}
+            className={`min-h-11 shrink-0 border-2 border-ink px-3 text-sm font-bold ${
+              day === d.key ? 'bg-ink text-white' : 'bg-white text-ink'
             }`}
           >
             {d.label}
@@ -122,7 +121,7 @@ export function DrawCard() {
           {countForDay === 1 ? 'wants' : 'want'} to play {dayName}.
         </p>
       )}
-      <label className="mt-2 flex items-center gap-1.5 text-xs text-ink-soft">
+      <label className="mt-2 flex items-center gap-1.5 text-sm text-ink">
         <input
           type="checkbox"
           checked={willingToBook}
@@ -135,7 +134,7 @@ export function DrawCard() {
 
       <Button
         variant={mine ? 'ghost' : 'primary'}
-        className="mt-3 w-full"
+        className="mt-4 w-full sm:w-auto"
         disabled={busy}
         onClick={toggle}
       >
@@ -146,7 +145,7 @@ export function DrawCard() {
             : `Find me a ${dayName} group`}
       </Button>
       {mine && (
-        <p className="mt-2 text-xs text-ink-faint">
+        <p className="mt-2 text-sm text-ink">
           You're on the list for {dayName}. We check for a match every hour and
           tell you as soon as you have a group. If nobody fits within 7 days, you
           come off the list.

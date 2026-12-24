@@ -13,7 +13,7 @@ const STYLE_URL = 'https://tiles.openfreemap.org/styles/positron';
 const PLAIN: StyleSpecification = {
   version: 8,
   sources: {},
-  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#EDEFEA' } }],
+  layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#DDECF7' } }],
 };
 const CREDIT =
   'Courses: <a href="https://overturemaps.org" target="_blank" rel="noreferrer">Overture Maps</a>, © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>';
@@ -149,7 +149,7 @@ export default function MapCanvas({
       type: 'circle',
       source: 'courses',
       paint: {
-        'circle-color': '#1B6B49',
+        'circle-color': '#14264F',
         'circle-opacity': 0.55,
         'circle-radius': ['interpolate', ['linear'], ['zoom'], 3, 1, 8, 3, 12, 7],
       },
@@ -189,8 +189,8 @@ export default function MapCanvas({
       el.textContent = String(count);
       el.setAttribute('aria-label', `${course.name}: ${count} to join`);
       const on = course.id === selectedId;
-      el.className = `flex h-9 min-w-9 items-center justify-center rounded-full border-2 border-white px-2 font-display text-base font-semibold shadow-lg ${
-        on ? 'bg-flag text-ink' : 'bg-tournament text-white'
+      el.className = `flex h-9 min-w-9 items-center justify-center rounded-full border-2 px-2 font-display text-base font-semibold shadow-lg ${
+        on ? 'border-ink bg-white text-ink' : 'border-white bg-ink text-white'
       }`;
       el.addEventListener('click', (e) => {
         e.stopPropagation();

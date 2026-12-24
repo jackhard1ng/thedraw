@@ -102,7 +102,7 @@ export function ResultForm({
           <input
             type="file"
             accept="image/*"
-            className="block w-full text-sm text-ink-soft file:mr-3 file:rounded-md file:border file:border-solid file:border-rule-strong file:bg-paper file:px-3 file:py-2 file:font-display file:text-ink"
+            className="font-semibold block w-full text-sm text-ink-soft file:mr-3 file:rounded-md file:border file:border-solid file:border-rule-strong file:bg-paper file:px-3 file:py-2 file:file:text-ink"
             onChange={(e) => void pickPhoto(e.target.files?.[0])}
           />
           {photo && <img src={photo} alt="Your scorecard" className="mt-2 max-h-48 rounded-sm border border-rule" />}

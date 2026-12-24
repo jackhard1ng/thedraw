@@ -152,7 +152,7 @@ export function CourseDataPanel() {
 
       {editing && (
         <Card className="mt-3 p-4">
-          <p className="mb-3 font-display text-sm">
+          <p className="font-semibold mb-3 text-sm">
             {editing.name}
           </p>
           <div className="space-y-4">

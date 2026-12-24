@@ -1,12 +1,14 @@
 /**
- * A single board listing. Dense, scannable, draw-sheet aligned (§8). The card
- * leads with when + where + slots — the three things that decide a join.
+ * One round on the board, laid out like a line on a tee sheet: the time, the
+ * course, then a box for each spot. When the last spot goes, the boxes close up
+ * into one solid block.
  */
 import { Link } from 'react-router-dom';
-import { Badge, Card, Num } from '@/components/ui';
-import { formatTeeTime, relativeDays } from '@/lib/format';
+import { useAuth } from '@/context/AuthContext';
+import { relativeDays } from '@/lib/format';
 import { formatIndex } from '@/lib/handicap';
-import { useCourseName } from '@/features/courses/useCourseName';
+import { shortCourse, useCourseName } from '@/features/courses/useCourseName';
+import { spotsOf, whenOf } from './spots';
 import type { PostWithId } from './useRoundPosts';
 
 export const VIBE_LABEL: Record<string, string> = {
@@ -27,81 +29,54 @@ export function prefLabel(hostIndex: number): string {
   return `Handicaps ${formatIndex(hostIndex - 8)} to ${formatIndex(hostIndex + 8)}`;
 }
 
-function timingLabel(p: PostWithId): string {
-  const { mode, fixedTime, windowStart, flexibleDays } = p.timing;
-  if (mode === 'fixed') return formatTeeTime(fixedTime);
-  if (mode === 'window') return `Any time after ${formatTeeTime(windowStart)}`;
-  if (mode === 'flexible' && flexibleDays?.length) {
-    return `Flexible: ${flexibleDays.map((d) => d[0].toUpperCase() + d.slice(1, 3)).join(', ')}`;
-  }
-  return 'Flexible timing';
-}
-
 export function RoundPostCard({ post }: { post: PostWithId }) {
+  const { fbUser } = useAuth();
   const courseName = useCourseName(post.course.placeId);
   const full = post.slotsFilled >= post.slotsTotal;
+  const inIt = !!fbUser && (post.createdBy === fbUser.uid || post.joinedUserIds.includes(fbUser.uid));
+  const when = whenOf(post);
+  const facts = [
+    post.format !== 'open' && post.format !== 'justGolf' && FORMAT_LABEL[post.format],
+    post.vibe !== 'open' && VIBE_LABEL[post.vibe],
+    post.booking === 'booked' ? 'Tee time booked' : 'Tee time not booked yet',
+    post.handicapPref === 'similar' && post.creatorIndex != null && prefLabel(post.creatorIndex),
+    post.hosting?.isMemberHosted && 'Hosted by a member',
+  ]
+    .filter((x): x is string => !!x)
+    .map((x, i) => (i ? x[0].toLowerCase() + x.slice(1) : x));
+
   return (
-    <Card className="p-4">
-      <Link to={`/post/${post.id}`} className="block">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="truncate font-display text-lg font-semibold text-ink">
-              {post.title || timingLabel(post)}
-            </p>
-            {courseName ? (
-              <p className="truncate text-sm font-medium text-ink">{courseName}</p>
-            ) : (
-              !post.course.placeId && <p className="text-sm text-ink-soft">Course not picked yet</p>
-            )}
-            {post.title && (
-              <p className="text-sm text-ink-soft">{timingLabel(post)}</p>
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {post.booking === 'booked' ? (
-              <Badge tone="tournament">Booked</Badge>
-            ) : (
-              <Badge tone="neutral">Needs booking</Badge>
-            )}
-          </div>
+    <Link
+      to={`/post/${post.id}`}
+      className="group flex flex-col gap-x-9 gap-y-3.5 border-t-[3px] border-ink py-5 md:flex-row md:items-center"
+    >
+      <div className="flex min-w-0 items-start gap-4 md:w-[24rem] md:shrink-0">
+        <div className="w-[7rem] shrink-0">
+          <p className="tnum font-display text-4xl font-extrabold leading-none">{when.big}</p>
+          <p className="mt-1.5 text-sm font-semibold leading-snug">{when.small}</p>
         </div>
-
-        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-soft">
-          <span>
-            <Num>{post.slotsFilled}</Num>/<Num>{post.slotsTotal}</Num> filled
-          </span>
-          {post.vibe !== 'open' && <span>{VIBE_LABEL[post.vibe]}</span>}
-          {post.format !== 'open' && post.format !== 'justGolf' && (
-            <span>{FORMAT_LABEL[post.format]}</span>
-          )}
-          {post.handicapPref === 'similar' && post.creatorIndex != null && <span>{prefLabel(post.creatorIndex)}</span>}
-          {post.hosting?.isMemberHosted && <Badge tone="neutral">Member-hosted</Badge>}
+        <div className="min-w-0">
+          <p className="break-words text-lg font-bold leading-tight">{courseName ? shortCourse(courseName) : !post.course.placeId && 'Course not picked yet'}</p>
+          {post.title && <p className="mt-0.5 break-words text-sm font-medium">{post.title}</p>}
+          <p className="mt-0.5 text-sm text-ink-soft">{facts.join(', ')}</p>
+          <p className="mt-0.5 text-sm text-ink-soft">Posted {relativeDays(post.createdAt)}</p>
         </div>
-
-        <div className="mt-3 flex items-center justify-between border-t border-rule pt-2 text-xs text-ink-faint">
-          <span>
-            {post.creatorName ? (
-              <>
-                {post.creatorName}
-                {post.creatorIndex != null && (
-                  <Num className="ml-1">({formatIndex(post.creatorIndex)})</Num>
-                )}
-                {' · '}
-              </>
-            ) : null}
-            {relativeDays(post.createdAt)}
-          </span>
-          {full ? (
-            <span className="font-display text-ink-faint">
-              Full
+      </div>
+      <div className={`grid min-w-0 flex-1 sm:grid-cols-2 ${full ? '' : 'gap-2'}`}>
+        {spotsOf(post, fbUser?.uid).map((s, i) =>
+          s.name ? (
+            <span key={i} className="spot-taken">
+              <span className="min-w-0 truncate font-display text-lg font-bold">{s.name}</span>
+              {s.index != null && <span className="tnum text-sm font-semibold text-sky">{formatIndex(s.index)}</span>}
             </span>
           ) : (
-            <span className="font-display text-tournament">
-              {post.slotsTotal - post.slotsFilled} open
+            <span key={i} className="spot-open group-hover:bg-paper-raised">
+              <span className="font-display text-lg font-bold">Open</span>
+              {!inIt && <span className="text-sm font-bold underline underline-offset-4">Join</span>}
             </span>
-          )}
-        </div>
-      </Link>
-    </Card>
+          ),
+        )}
+      </div>
+    </Link>
   );
 }

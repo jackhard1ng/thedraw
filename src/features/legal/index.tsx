@@ -44,13 +44,13 @@ function LegalLayout({ title, children }: { title: string; children: React.React
 }
 
 function H({ children }: { children: React.ReactNode }) {
-  return <h2 className="font-display text-sm text-ink">{children}</h2>;
+  return <h2 className="font-semibold text-sm text-ink">{children}</h2>;
 }
 
 /** Footer row of legal + support links. Drop into landing, profile, shells. */
 export function LegalFooter() {
   return (
-    <nav className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1 text-xs text-ink-faint">
+    <nav className="flex flex-wrap items-center gap-x-5 gap-y-1 text-sm text-ink">
       <Link to="/terms" className="underline underline-offset-2 hover:text-ink-soft">Terms</Link>
       <Link to="/privacy" className="underline underline-offset-2 hover:text-ink-soft">Privacy</Link>
       <Link to="/refunds" className="underline underline-offset-2 hover:text-ink-soft">Refunds</Link>
@@ -332,7 +332,7 @@ export function SupportPage() {
       </p>
 
       <Card className="p-4">
-        <p className="font-display text-sm text-ink-faint">Email us</p>
+        <p className="font-semibold text-sm text-ink-faint">Email us</p>
         <a
           href={`mailto:${SUPPORT_EMAIL}`}
           className="mt-1 block text-lg text-tournament underline underline-offset-2"

@@ -184,7 +184,7 @@ export function StrokePlayScoreCard({
 
       {toConfirm.length > 0 && (
         <div>
-          <p className="mb-2 font-display text-sm text-ink-soft">
+          <p className="font-semibold mb-2 text-sm text-ink-soft">
             Confirm a card
           </p>
           <p className="mb-2 text-xs text-ink-faint">

@@ -166,7 +166,7 @@ function YourGames({ uid, formats }: { uid: string; formats: ReturnType<typeof u
   if (rows.length === 0) return null;
   return (
     <div className="mb-6">
-      <p className="mb-2 font-display text-sm text-ink-soft">Your games</p>
+      <p className="font-semibold mb-2 text-sm text-ink-soft">Your games</p>
       <div className="space-y-3">
         {rows.map((t) => (
           <TournamentCard key={t.id} t={t} formatName={formats[t.formatId]?.name ?? t.formatId} teamSize={formats[t.formatId]?.teamSize ?? 1} />
@@ -203,14 +203,14 @@ export function TournamentListPage() {
         <div className="flex items-baseline gap-4">
           <Link
             to="/tour"
-            className="font-display text-sm text-ink-soft underline underline-offset-2 hover:text-ink"
+            className="font-semibold text-sm text-ink-soft underline underline-offset-2 hover:text-ink"
           >
             Leagues
           </Link>
           {/* Start a game (addendum §2) */}
           <Link
             to="/tournaments/new-game"
-            className="font-display text-sm text-tournament underline underline-offset-2"
+            className="font-semibold text-sm text-tournament underline underline-offset-2"
           >
             + Start a game
           </Link>
@@ -268,7 +268,7 @@ export function TournamentListPage() {
               </p>
               <Link
                 to="/tournaments/new-game"
-                className="mt-4 inline-block rounded-sm bg-ink px-4 py-2 font-display text-sm text-paper"
+                className="font-semibold mt-4 inline-block rounded-sm bg-ink px-4 py-2 text-sm text-paper"
               >
                 Start a game
               </Link>

@@ -49,7 +49,7 @@ function CountPicker({
           aria-pressed={value === n}
           onClick={() => onPick(n)}
           className={`btn h-12 w-12 ${
-            value === n ? 'bg-tournament text-paper' : 'border border-rule-strong text-ink'
+            value === n ? 'bg-tournament text-white' : 'border border-rule-strong text-ink'
           }`}
         >
           {n}

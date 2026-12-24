@@ -84,14 +84,14 @@ export function BoardPage() {
   );
 
   return (
-    <div className="mx-auto max-w-sheet px-4 pb-10 pt-4">
-      <div className="mb-4 flex items-center justify-between gap-3">
+    <div className="mx-auto max-w-wide px-4 pb-10 pt-7">
+      <div className="mb-6 flex items-center justify-between gap-3">
         {fbUser ? (
-          <h1 className="text-3xl">The board</h1>
+          <h1 className="text-[1.9rem] leading-tight sm:text-5xl">Open rounds</h1>
         ) : (
-          <h2 className="text-3xl">On the board now</h2>
+          <h2 className="text-[1.9rem] leading-tight sm:text-5xl">Open rounds</h2>
         )}
-        <Link to="/post/new" className="btn-primary shrink-0">
+        <Link to="/post/new" className="btn-primary shrink-0 px-3 sm:px-4">
           Post a round
         </Link>
       </div>
@@ -102,11 +102,9 @@ export function BoardPage() {
           board's default filter hides full posts, so without this section your
           own Saturday game would be invisible. */}
       {view === 'list' && myRounds && myRounds.length > 0 && (
-        <div className="mb-4">
-          <p className="mb-2 font-display text-sm text-ink-soft">
-            Your upcoming rounds
-          </p>
-          <div className="space-y-3">
+        <div className="mb-9">
+          <h2 className="mb-3 text-2xl">Your upcoming rounds</h2>
+          <div className="border-b-[3px] border-ink">
             {myRounds.map((p) => (
               <RoundPostCard key={p.id} post={p} />
             ))}
@@ -114,7 +112,7 @@ export function BoardPage() {
         </div>
       )}
 
-      <div className="mb-4 flex" role="group" aria-label="Board view">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:max-w-sm" role="group" aria-label="Board view">
         {(['list', 'map'] as View[]).map((v) => (
           <button
             key={v}
@@ -128,23 +126,19 @@ export function BoardPage() {
                 /* storage blocked: the board opens as a list next time */
               }
             }}
-            className={`flex-1 border px-3 py-2 font-display text-base font-semibold transition-colors first:rounded-l-md last:rounded-r-md ${
-              view === v
-                ? 'border-tournament bg-tournament text-white'
-                : 'border-rule-strong text-ink-soft hover:border-ink'
+            className={`min-h-12 border-[3px] border-ink px-3 font-bold ${
+              view === v ? 'bg-ink text-white' : 'bg-white text-ink hover:bg-paper-raised'
             }`}
           >
             {v === 'list' ? 'List' : 'Map'}
           </button>
         ))}
       </div>
-      <p className="-mt-2 mb-4 text-right text-sm">
+      <p className="mb-4 text-sm">
         <Link to="/courses" className="text-tournament underline underline-offset-2">
           All {cityFor(marketId).name} courses
         </Link>
       </p>
-
-      {view === 'list' && <DrawCard />}
 
       <BoardFilterBar
         filters={filters}
@@ -159,10 +153,10 @@ export function BoardPage() {
       ) : posts === null || (wantsArea && !courses) ? (
         <Spinner />
       ) : visible.length === 0 && filtersOn ? (
-        <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">
-          <p className="font-display text-ink-soft">No rounds match those filters</p>
+        <div className="border-[3px] border-dashed border-ink p-8 text-center">
+          <p className="font-display text-xl font-bold">No rounds match those filters</p>
           <p className="mt-1 text-sm text-ink-soft">
-            Post the round you're looking for, or use "Need a group?" above and we'll match you with one.
+            Post the round you're looking for, or use "Need a group?" below and we'll match you with one.
           </p>
           <div className="mt-4 flex justify-center gap-3">
             <Link to="/post/new" className="btn-primary">
@@ -174,12 +168,12 @@ export function BoardPage() {
           </div>
         </div>
       ) : visible.length === 0 ? (
-        <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">
-          <p className="font-display text-ink-soft">
+        <div className="border-[3px] border-dashed border-ink p-8 text-center">
+          <p className="font-display text-xl font-bold">
             Nothing on the board right now
           </p>
           <p className="mt-1 text-sm text-ink-faint">
-            Use "Need a group?" above and we'll find you one, or turn on
+            Use "Need a group?" below and we'll find you one, or turn on
             alerts (
             <Link to="/me" className="text-tournament underline underline-offset-2">
               Alerts in your profile
@@ -192,10 +186,16 @@ export function BoardPage() {
           </Link>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="border-b-[3px] border-ink">
           {visible.map((p) => (
             <RoundPostCard key={p.id} post={p} />
           ))}
+        </div>
+      )}
+
+      {view === 'list' && (
+        <div className="mt-9">
+          <DrawCard />
         </div>
       )}
     </div>

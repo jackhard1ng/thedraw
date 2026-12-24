@@ -88,7 +88,7 @@ export function PublicMatchPage() {
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
       <div className="text-center">
-        <p className="font-display text-sm text-ink-faint">
+        <p className="font-semibold text-sm text-ink-faint">
           The Draw{tournament ? ` · ${tournament.name}` : ''}
         </p>
         <h1 className="mt-1 text-2xl text-tournament">{roundLabel(remaining)}</h1>

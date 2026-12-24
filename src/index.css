@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-/* Design system — spec §8. Ink on warm paper, ruled lines, tabular figures. */
+/* Navy on light blue, heavy lines, tabular figures. Colors are in tailwind.config.ts. */
 @layer base {
   :root {
     color-scheme: light;
@@ -23,11 +23,20 @@
   .tnum {
     font-variant-numeric: tabular-nums;
   }
+  /* The headline face is set heavy unless a weight is given. */
+  .font-display {
+    @apply font-bold;
+  }
+  /* Besley's tabular zero is drawn too thin, so headline numbers use its normal ones. */
+  .font-display.tnum,
+  :is(.font-display, h1, h2, h3) .tnum {
+    font-variant-numeric: normal;
+  }
 
   h1,
   h2,
   h3 {
-    @apply font-display font-semibold text-ink;
+    @apply font-display font-extrabold tracking-tight text-ink;
   }
 }
 
@@ -37,10 +46,9 @@
     @apply border-t border-rule;
   }
 
-  /* Primary action — thumb-reachable, deep green, presses like a button. */
+  /* Primary action — thumb-reachable, solid navy, presses like a button. */
   .btn {
-    @apply inline-flex items-center justify-center gap-2 rounded-md
-      px-4 py-3 font-display text-base font-semibold
+    @apply inline-flex items-center justify-center gap-2 px-4 py-3 text-base font-bold
       transition-all duration-150 active:scale-[0.98]
       disabled:cursor-not-allowed disabled:opacity-40 disabled:active:scale-100;
   }
@@ -48,19 +56,30 @@
     @apply btn bg-tournament text-white hover:bg-tournament-soft;
   }
   .btn-ghost {
-    @apply btn border border-rule-strong bg-transparent text-ink hover:bg-paper-sunken;
+    @apply btn border-2 border-ink bg-white text-ink hover:bg-paper-raised;
   }
   .btn-quiet {
     @apply btn bg-transparent text-ink-soft hover:text-ink;
   }
 
   .field-label {
-    @apply block font-display text-sm font-medium text-ink-soft mb-1;
+    @apply block text-sm font-semibold text-ink mb-1;
   }
   .field-input {
-    @apply w-full rounded-md border border-rule-strong bg-paper-raised
+    @apply w-full border-2 border-ink bg-white
       px-3 py-3 text-ink placeholder:text-ink-faint transition-shadow
-      focus:border-tournament focus:outline-none focus:ring-2 focus:ring-tournament/20;
+      focus:outline-none focus:ring-4 focus:ring-ink/25;
+  }
+
+  /* A spot in a match. Taken is solid navy, open is a white box to tap. */
+  .spot {
+    @apply flex min-h-[3.375rem] min-w-0 items-center justify-between gap-3 px-3.5;
+  }
+  .spot-taken {
+    @apply spot bg-ink text-white;
+  }
+  .spot-open {
+    @apply spot border-[3px] border-ink bg-white px-[0.6875rem] text-ink;
   }
 
   /* Skeleton loading — shimmering placeholder instead of a "Loading…" label. */

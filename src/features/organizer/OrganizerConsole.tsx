@@ -251,7 +251,7 @@ function QueueTile({
         <p className={`text-2xl ${tone === 'tournament' && n ? 'text-tournament' : 'text-ink'}`}>
           <Num>{n ?? '–'}</Num>
         </p>
-        <p className="font-display text-sm text-ink-faint">{label}</p>
+        <p className="font-semibold text-sm text-ink-faint">{label}</p>
       </Card>
     </Link>
   );

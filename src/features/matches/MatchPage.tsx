@@ -288,7 +288,7 @@ export function MatchPage() {
 
             {/* Book the tee time (#3) — the one step the app can't do for you. */}
             <div className="rounded-sm border border-rule p-3">
-              <p className="font-display text-sm text-ink-soft">
+              <p className="font-semibold text-sm text-ink-soft">
                 Book the tee time
               </p>
               {match.teeBooked ? (
@@ -305,7 +305,7 @@ export function MatchPage() {
                       href={course.bookingUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="mt-2 inline-block font-display text-sm text-tournament underline underline-offset-2"
+                      className="font-semibold mt-2 inline-block text-sm text-tournament underline underline-offset-2"
                     >
                       Book at {course.name} ↗
                     </a>
@@ -445,7 +445,7 @@ export function MatchPage() {
             )}
             {match.result.disputed ? (
               <div className="rounded-sm border border-rule-strong p-3 text-sm">
-                <p className="font-display text-base font-semibold text-ink">Disputed, on hold</p>
+                <p className="text-base font-semibold text-ink">Disputed, on hold</p>
                 <p className="mt-1 text-ink-soft">
                   An organizer is looking at both sides' records and any photo of the card. Nothing is final and nobody
                   is paid until they decide. You'll both hear what they decide.

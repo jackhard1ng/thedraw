@@ -116,7 +116,7 @@ function SeriesStandings({
   if (rows.length === 0) return null;
   return (
     <div className="mt-4">
-      <p className="mb-1 font-display text-sm text-ink-soft">
+      <p className="font-semibold mb-1 text-sm text-ink-soft">
         Season standings: best {countBest} of {weeks} weeks count
       </p>
       <div className="divide-y divide-rule">
@@ -154,7 +154,7 @@ function SeriesChat({ seriesId }: { seriesId: string }) {
   if (!member) return null;
   return (
     <div className="mt-4">
-      <p className="mb-1 font-display text-sm text-ink-soft">
+      <p className="font-semibold mb-1 text-sm text-ink-soft">
         League chat, all season, one room
       </p>
       <Card className="p-4">

@@ -3,6 +3,9 @@ import { useEffect, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 
+/** "Swope Memorial Golf Course" to "Swope Memorial", where the full name is too long. */
+export const shortCourse = (name: string) => name.replace(/ (Municipal )?Golf (Course|Club)$/, '') || name;
+
 const cache = new Map<string, Promise<string | null>>();
 
 function loadName(placeId: string): Promise<string | null> {

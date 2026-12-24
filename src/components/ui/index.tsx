@@ -51,12 +51,12 @@ export function Badge({
     stale: 'bg-stale/10 text-stale border-stale/40',
     expired: 'bg-ink-faint/10 text-ink-faint border-ink-faint/30',
     tournament: 'bg-tournament/10 text-tournament border-tournament/30',
-    live: 'bg-flag text-ink border-flag',
+    live: 'bg-ink text-white border-ink',
     neutral: 'bg-paper-sunken text-ink-soft border-rule',
   };
   return (
     <span
-      className={`inline-flex items-center rounded-sm border px-2 py-0.5 text-sm font-display font-medium ${map[tone]}`}
+      className={`inline-flex items-center border px-2 py-0.5 text-sm font-semibold ${map[tone]}`}
     >
       {children}
     </span>
@@ -76,9 +76,9 @@ export function Card({
   return (
     <div
       onClick={onClick}
-      className={`rounded-md border border-rule bg-paper-raised transition-colors duration-150 ${
+      className={`border-2 border-rule bg-paper-raised transition-colors duration-150 ${
         onClick
-          ? 'cursor-pointer hover:border-rule-strong'
+          ? 'cursor-pointer hover:border-ink'
           : ''
       } ${className}`}
     >
@@ -142,7 +142,7 @@ export function Choice<T extends string | number>({
           disabled={o.disabled}
           onClick={() => onPick(o.value)}
           className={`btn min-w-0 flex-1 px-2 ${
-            value === o.value ? 'bg-tournament text-paper' : 'border border-rule-strong text-ink'
+            value === o.value ? 'border-2 border-ink bg-ink text-white' : 'border-2 border-ink bg-white text-ink'
           }`}
         >
           {o.label}
@@ -160,7 +160,7 @@ export function SectionHeader({
   right?: ReactNode;
 }) {
   return (
-    <div className="flex items-baseline justify-between border-b border-ink pb-1 mb-3">
+    <div className="flex items-baseline justify-between border-b-[3px] border-ink pb-1.5 mb-3">
       <h2 className="text-xl">{children}</h2>
       {right}
     </div>

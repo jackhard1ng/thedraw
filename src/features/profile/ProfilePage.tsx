@@ -509,7 +509,7 @@ function AreaPrefs({ userId, marketId, areas }: { userId: string; marketId: stri
               title={a.hint}
               className={`rounded-full border px-3 py-1 text-sm font-display transition-colors ${
                 on
-                  ? 'border-tournament bg-tournament text-paper'
+                  ? 'border-tournament bg-tournament text-white'
                   : 'border-rule-strong text-ink-soft'
               }`}
             >
@@ -578,7 +578,7 @@ export function ProfilePage() {
       <Card className="mt-6 p-4">
         <div className="flex items-center justify-between">
           <div>
-            <p className="font-display text-sm text-ink-faint">
+            <p className="font-semibold text-sm text-ink-faint">
               Handicap
             </p>
             <p className="mt-1 text-xl">

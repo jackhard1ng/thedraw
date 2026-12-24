@@ -143,7 +143,7 @@ function RecentForm({ userId }: { userId: string }) {
             <div className="min-w-0">
               <p
                 className={`truncate ${
-                  r.outcome === 'won' ? 'text-pine' : r.outcome === 'lost' ? 'text-tournament' : 'text-ink'
+                  r.outcome === 'won' ? 'text-pine' : r.outcome === 'lost' ? 'text-ink-faint' : 'text-ink'
                 }`}
               >
                 {r.label}
@@ -193,7 +193,7 @@ function HeadToHead({ userId, viewerId }: { userId: string; viewerId: string }) 
   if (!rows || record.n === 0) return null;
   return (
     <Card className="mt-4 p-3 text-sm">
-      <span className="font-display text-sm text-ink-faint">You vs them</span>
+      <span className="font-semibold text-sm text-ink-faint">You vs them</span>
       <span className="ml-2 text-ink">
         <Num>{record.w}</Num>–<Num>{record.l}</Num> in <Num>{record.n}</Num> match{record.n === 1 ? '' : 'es'}
       </span>
@@ -323,7 +323,7 @@ export function PlayerProfilePage() {
       <Card className="mt-6 p-4">
         <div className="flex items-start justify-between gap-3">
           <div>
-            <p className="font-display text-sm text-ink-faint">Plays off</p>
+            <p className="font-semibold text-sm text-ink-faint">Plays off</p>
             <p className="mt-1 text-xl">
               <Num>{indexLine(user.handicap, user.tourIndex)}</Num>
             </p>

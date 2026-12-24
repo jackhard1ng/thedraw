@@ -16,8 +16,8 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
       type="button"
       aria-pressed={active}
       onClick={onClick}
-      className={`shrink-0 rounded-md border px-3 py-1.5 text-sm font-display transition-colors ${
-        active ? 'border-ink bg-ink text-paper' : 'border-rule-strong text-ink-soft hover:border-ink'
+      className={`min-h-11 shrink-0 border-2 border-ink px-3 text-sm font-bold ${
+        active ? 'bg-ink text-white' : 'bg-white text-ink'
       }`}
     >
       {children}
@@ -38,7 +38,7 @@ function Pick({
 }) {
   return (
     <label className="block min-w-0">
-      <span className="mb-1 block text-sm text-ink-soft">{label}</span>
+      <span className="mb-1 block text-sm font-semibold">{label}</span>
       <select className="field-input" value={value} onChange={(e) => onChange(e.target.value)}>
         {children}
       </select>
@@ -68,7 +68,7 @@ export function BoardFilterBar({
 
   return (
     <div className="mb-4">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid max-w-2xl grid-cols-2 gap-3">
         <Pick
           label="Handicap"
           value={filters.handicap}
@@ -94,7 +94,7 @@ export function BoardFilterBar({
       </div>
 
       {more && (
-        <div className="mt-3 space-y-3">
+        <div className="mt-3 max-w-2xl space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <Pick
               label="Game"
@@ -138,7 +138,7 @@ export function BoardFilterBar({
         </div>
       )}
 
-      <div className="mt-2 flex items-center justify-between">
+      <div className="mt-2 flex items-center gap-6">
         <button type="button" className="btn-quiet px-0" aria-expanded={more} onClick={() => setMore(!more)}>
           {more ? 'Fewer filters' : hidden > 0 ? `More filters (${hidden} on)` : 'More filters'}
         </button>

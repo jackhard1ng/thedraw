@@ -72,7 +72,7 @@ function GroupScores({
 
   return (
     <Card className="p-4">
-      <p className="mb-1 font-display text-sm text-ink">
+      <p className="font-semibold mb-1 text-sm text-ink">
         Group scores
       </p>
       <p className="mb-3 text-xs text-ink-faint">
@@ -412,7 +412,7 @@ export function PostDetailPage() {
           committing (and reach each person's profile / report menu). */}
       {post.slotsFilled > 1 && (
         <div className="mt-4">
-          <p className="mb-1 font-display text-sm text-ink-soft">
+          <p className="font-semibold mb-1 text-sm text-ink-soft">
             In this group
           </p>
           {uid ? (

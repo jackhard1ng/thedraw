@@ -32,7 +32,7 @@ export function LbTable({
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
         <thead>
-          <tr className="border-b border-ink text-left font-display text-sm text-ink-soft">
+          <tr className="font-semibold border-b border-ink text-left text-sm text-ink-soft">
             <th className="py-1 pr-2">Pos</th>
             <th className="py-1 pr-2">Player</th>
             <th className="py-1 pr-2 text-right">Hcp</th>
@@ -111,7 +111,7 @@ export function Leaderboard({ tournamentId }: { tournamentId: string }) {
   return (
     <div className="space-y-8">
       {anyLive && (
-        <p className="font-display text-sm text-tournament">
+        <p className="font-semibold text-sm text-tournament">
           Live. Scores update as groups play
         </p>
       )}

@@ -44,8 +44,8 @@ export function FeaturedEvent() {
   if (!next) return null;
   const left = next.maxEntries - next.entryIds.length;
   return (
-    <Link to={`/tournaments/${next.id}`} className="mb-5 block rounded-md bg-flag p-4 text-ink">
-      <span className="block font-display text-2xl font-semibold leading-tight">{next.name}</span>
+    <Link to={`/tournaments/${next.id}`} className="mb-6 block bg-ink p-5 text-white hover:bg-tournament-soft">
+      <span className="block font-display text-2xl font-extrabold leading-tight">{next.name}</span>
       <span className="mt-1 block">
         <Num>{formatCents(purseTotal(next))}</Num> in prizes, free to enter
       </span>
