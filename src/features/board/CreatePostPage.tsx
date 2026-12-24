@@ -7,7 +7,7 @@
  * format "open", booking "needsBooking".
  */
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   addDoc,
   collection,
@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { db, DEFAULT_MARKET_ID } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
+import { toLocalInput } from '@/lib/format';
 import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import { Button, Field, Num, Rule, SectionHeader } from '@/components/ui';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
@@ -23,7 +24,6 @@ import type {
   BookingState,
   HandicapPref,
   RoundFormat,
-  Stakes,
   TimingMode,
   Vibe,
 } from '@/types/models';
@@ -74,7 +74,6 @@ export function CreatePostPage() {
   const [course, setCourse] = useState<CoursePick | null>(null);
   const [booking, setBooking] = useState<BookingState>('needsBooking');
   const [vibe, setVibe] = useState<Vibe>('open');
-  const [stakes, setStakes] = useState<Stakes>('open');
   const [format, setFormat] = useState<RoundFormat>('open');
   const [handicapPref, setHandicapPref] = useState<HandicapPref>('any');
 
@@ -132,12 +131,11 @@ export function CreatePostPage() {
         slotsFilled,
         hosting: null,
         vibe,
-        stakes,
+        stakes: 'open',
         handicapPref,
         handicapRange: null,
         format,
         joinedUserIds: [],
-        // Path A player-arranged stakes: the app never holds or routes money (§7).
         stakesAmount: null,
         stakesHandledByApp: false,
         // Standing game: re-posts itself weekly when the tee time passes.
@@ -167,16 +165,16 @@ export function CreatePostPage() {
                 key={m}
                 type="button"
                 onClick={() => setTimingMode(m)}
-                className={`btn flex-1 ${
+                className={`btn flex-1 px-2 ${
                   timingMode === m ? 'bg-ink text-paper' : 'border border-rule-strong text-ink-soft'
                 }`}
               >
-                {m === 'fixed' ? 'Set time' : m === 'window' ? 'Window' : 'Flexible'}
+                {m === 'fixed' ? 'Set time' : m === 'window' ? 'Any time after' : 'Flexible days'}
               </button>
             ))}
           </div>
           {timingMode === 'flexible' ? (
-            <Field label="Which days work?">
+            <Field label="Which days work?" group>
               <div className="flex flex-wrap gap-2">
                 {DAYS.map((d) => (
                   <button
@@ -199,9 +197,11 @@ export function CreatePostPage() {
               <input
                 type="datetime-local"
                 className="field-input tnum"
+                min={toLocalInput(Date.now())}
                 value={fixedTime}
                 onChange={(e) => setFixedTime(e.target.value)}
               />
+              {!timeInFuture && <span className="mt-1 block text-sm text-error">That time has already passed.</span>}
             </Field>
           )}
           {timingMode === 'fixed' && (
@@ -219,7 +219,7 @@ export function CreatePostPage() {
 
         {/* Required field 2: who's in */}
         <div className="space-y-4">
-          <Field label="Group size" hint="Counting you.">
+          <Field label="Group size" hint="Counting you." group>
             <CountPicker
               options={[2, 3, 4]}
               value={slotsTotal}
@@ -229,7 +229,7 @@ export function CreatePostPage() {
               }}
             />
           </Field>
-          <Field label="Already playing" hint="You, plus any friends you're bringing.">
+          <Field label="Already playing" hint="You, plus any friends you're bringing." group>
             <CountPicker
               options={Array.from({ length: slotsTotal - 1 }, (_, i) => i + 1)}
               value={slotsFilled}
@@ -262,14 +262,14 @@ export function CreatePostPage() {
               <input className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} />
             </Field>
 
-            <Field label="Course" hint="Leave blank for a flexible-course round.">
+            <Field label="Course" hint="Leave it empty if you haven't picked one." group>
               <CourseSearch onSelect={setCourse} />
               {course && (
                 <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>
               )}
             </Field>
 
-            <Field label="Is it booked?">
+            <Field label="Is it booked?" group>
               <div className="flex gap-2">
                 {(['booked', 'needsBooking'] as BookingState[]).map((b) => (
                   <button
@@ -294,30 +294,23 @@ export function CreatePostPage() {
                   <option value="competitive">Competitive</option>
                 </select>
               </Field>
-              <Field label="Stakes">
-                <select className="field-input" value={stakes} onChange={(e) => setStakes(e.target.value as Stakes)}>
-                  <option value="open">Open</option>
-                  <option value="noMoney">No money</option>
-                  <option value="money">Money</option>
-                </select>
-              </Field>
               <Field label="Format">
                 <select className="field-input" value={format} onChange={(e) => setFormat(e.target.value as RoundFormat)}>
                   <option value="open">Open</option>
                   <option value="justGolf">Just golf</option>
                   <option value="singlesMatch">Singles match</option>
                   <option value="twoVTwo">2v2</option>
-                  <option value="skins">Skins (you score it, no app payouts yet)</option>
+                  <option value="skins">Skins</option>
                 </select>
               </Field>
-              <Field label="Handicap">
+              <Field label="Who can join">
                 <select
                   className="field-input"
                   value={handicapPref}
                   onChange={(e) => setHandicapPref(e.target.value as HandicapPref)}
                 >
-                  <option value="any">Any</option>
-                  <option value="similar">Similar to me</option>
+                  <option value="any">Any handicap</option>
+                  <option value="similar">Within 8 of mine</option>
                 </select>
               </Field>
             </div>
@@ -329,25 +322,6 @@ export function CreatePostPage() {
                 onChange={(e) => setDescription(e.target.value)}
               />
             </Field>
-
-            {stakes === 'money' && (
-              <div className="rounded-sm border border-rule bg-paper-sunken p-3 text-xs text-ink-soft">
-                <p>
-                  Stakes are arranged and settled between players. The Draw never
-                  collects, holds, or takes a cut of a player-arranged wager.
-                </p>
-                <p className="mt-2 text-ink">
-                  Heads up: cash at the course means settling up is on you two.
-                  Run it as an{' '}
-                  {/* Link, not <a> — a full page load would wipe the half-filled form. */}
-                  <Link to="/tournaments/new-game" className="text-tournament underline underline-offset-2">
-                    official match
-                  </Link>{' '}
-                  instead: both stakes are held on card, charged once the match is
-                  set, and the winner is paid automatically. Nobody has to ask.
-                </p>
-              </div>
-            )}
           </div>
         )}
 

@@ -94,13 +94,13 @@ export function DrawCard() {
         ) : (
           <>Matching anywhere in the metro. </>
         )}
-        <Link to="/profile" className="text-tournament underline underline-offset-2">
+        <Link to="/me" className="text-tournament underline underline-offset-2">
           Set your areas
         </Link>
       </p>
       )}
 
-      <div className="mt-3 flex items-center gap-2 overflow-x-auto pb-1">
+      <div className="mt-3 flex flex-wrap gap-2">
         {DAYS.map((d) => (
           <button
             key={d.key}

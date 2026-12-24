@@ -10,10 +10,11 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Field, Rule, SectionHeader } from '@/components/ui';
-import { dollarsToCents, itemizeEntry } from '@/lib/money';
+import { itemizeEntry } from '@/lib/money';
 import { DEFAULT_PAID_ELIGIBILITY } from '@/lib/eligibility';
 import { createTournament, publishTournament } from '@/lib/callable';
 import { useFormats } from '@/features/tournaments/useTournaments';
+import { StakePicker, StrokesPicker } from '@/features/tournaments/GameChoices';
 import { PayoutGrid, sharesSum } from '@/features/tournaments/PayoutGrid';
 import type {
   Division,
@@ -35,7 +36,8 @@ export function CreateTournamentForm() {
   const [formatId, setFormatId] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [entryFee, setEntryFee] = useState('0');
+  const [stake, setStake] = useState<number | null>(null); // per player
+  const [strokes, setStrokes] = useState<'full' | 'none'>('full');
   const [adminFeePercent, setAdminFeePercent] = useState(6);
   // The DEFAULT tournament shape is gross + net divisions (Jack's rule): the
   // gross division crowns the best golf straight up — no strokes — while the
@@ -66,17 +68,14 @@ export function CreateTournamentForm() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  let feeCents = 0;
-  let feeError = false;
-  try {
-    feeCents = dollarsToCents(entryFee);
-    feeError = feeCents % 100 !== 0;
-  } catch {
-    feeError = true;
-  }
+  const format = formats[formatId];
+  const isSkins = format?.scoring === 'skins';
+  // Only a lowest-score event can pay a second set of prizes after strokes.
+  const hasNet = format?.scoring === 'strokePlay' && strokes === 'full';
+  const feeCents = (stake ?? 0) * (format?.teamSize ?? 1); // the entry fee is per side
   const free = feeCents === 0;
   const item = itemizeEntry(feeCents, adminFeePercent, {
-    teamSize: formats[formatId]?.teamSize ?? 1,
+    teamSize: format?.teamSize ?? 1,
     maxEntries,
   });
 
@@ -84,15 +83,17 @@ export function CreateTournamentForm() {
   const cleanPrizes = prizes
     .filter((p) => p.description.trim())
     .map((p) => ({ place: p.place, description: p.description.trim(), value: p.value.trim() }));
-  const sum = sharesSum(rows);
+  // Without a net division, every prize goes to the lowest score, or to the match winners.
+  const payRows: PayoutRow[] = isSkins ? [] : hasNet ? rows : rows.filter((r) => r.division === 'gross');
+  const sum = sharesSum(payRows);
   // A free event has no pot, so the share grid only matters for a cash purse.
-  const sharesValid = free || Math.abs(sum - 100) < 0.001;
-  const tooFewPlaces = rows.length < 2;
+  const sharesValid = free || isSkins || Math.abs(sum - 100) < 0.001;
+  const tooFewPlaces = payRows.length < 2;
 
   const valid =
     !!formatId &&
     name.trim().length > 0 &&
-    !feeError &&
+    stake !== null &&
     (isAdmin || !free) &&
     sharesValid &&
     minEntries >= 2 &&
@@ -116,8 +117,9 @@ export function CreateTournamentForm() {
         description: description.trim(),
         entryFeeCents: feeCents,
         adminFeePercent,
-        payoutTable: rows,
-        divisionMode,
+        payoutTable: payRows,
+        divisionMode: hasNet ? divisionMode : isSkins && strokes === 'full' ? 'netOnly' : 'grossOnly',
+        strokes,
         doubleDipRule,
         prizeType: free ? 'sponsoredPrizes' : prizeType,
         sponsoredPrizes: usesPrizes && cleanPrizes.length ? cleanPrizes : null,
@@ -143,8 +145,7 @@ export function CreateTournamentForm() {
       <SectionHeader>New tournament</SectionHeader>
 
       <p className="mb-4 rounded-sm border border-rule bg-paper-sunken p-3 text-xs text-ink-soft">
-        As the organizer you cannot also compete in this event. Purses are a
-        percentage of the prize fund and are published before anyone enters.
+        You can't play in an event you organize. Players see the prizes before they enter.
       </p>
 
       <div className="space-y-5">
@@ -171,23 +172,17 @@ export function CreateTournamentForm() {
           />
         </Field>
 
-        <div className="grid grid-cols-2 gap-4">
-          <Field label="Stake ($)" hint={isAdmin ? 'Whole dollars. All of it goes to prizes. 0 for a free promotion.' : 'Whole dollars. All of it goes to prizes.'}>
-            <input
-              className="field-input tnum"
-              value={entryFee}
-              onChange={(e) => setEntryFee(e.target.value)}
-            />
-          </Field>
-          <Field label="Fee (%)" hint="6 is standard. The exact fee shows below.">
-            <input
-              type="number"
-              className="field-input tnum"
-              value={adminFeePercent}
-              onChange={(e) => setAdminFeePercent(Number(e.target.value))}
-            />
-          </Field>
-        </div>
+        <StakePicker value={stake} onPick={setStake} allowFree={isAdmin} forOthers />
+        <StrokesPicker value={strokes} onPick={(v) => setStrokes(v === 'none' ? 'none' : 'full')} />
+
+        <Field label="Fee (%)" hint="6 is standard. The exact fee shows below.">
+          <input
+            type="number"
+            className="field-input tnum"
+            value={adminFeePercent}
+            onChange={(e) => setAdminFeePercent(Number(e.target.value))}
+          />
+        </Field>
 
         {!free && (
           <p className="rounded-sm border border-rule bg-paper-raised p-3 text-sm text-ink">
@@ -252,17 +247,17 @@ export function CreateTournamentForm() {
               onChange={(e) => setRoundDeadlineDays(Number(e.target.value))}
             />
           </Field>
-          <Field label="Divisions">
+          {hasNet && <Field label="Prizes for">
             <select
               className="field-input"
               value={divisionMode}
               onChange={(e) => setDivisionMode(e.target.value as DivisionMode)}
             >
-              <option value="grossOnly">Gross only</option>
-              <option value="netOnly">Net only</option>
+              <option value="grossOnly">Lowest score</option>
+              <option value="netOnly">Lowest after strokes</option>
               <option value="both">Both</option>
             </select>
-          </Field>
+          </Field>}
           <Field label="Prize type">
             <select
               className="field-input"
@@ -347,8 +342,10 @@ export function CreateTournamentForm() {
           </div>
         )}
 
+        {isSkins && !free && <p className="text-sm text-ink-soft">The pot is split evenly between all the skins won, so there are no places to set.</p>}
+
         {/* Payout editor — a cash purse only exists when there's an entry fee */}
-        {!free && (
+        {!free && !isSkins && (
         <div>
           <SectionHeader
             right={
@@ -370,16 +367,16 @@ export function CreateTournamentForm() {
           </SectionHeader>
 
           <div className="space-y-2">
-            {rows.map((row, i) => (
+            {rows.map((row, i) => (row.division === 'net' && !hasNet) ? null : (
               <div key={i} className="flex items-center gap-2">
-                <select
+                {hasNet && <select
                   className="field-input py-2"
                   value={row.division}
                   onChange={(e) => setRow(i, { division: e.target.value as Division })}
                 >
-                  <option value="gross">Gross</option>
-                  <option value="net">Net</option>
-                </select>
+                  <option value="gross">Lowest score</option>
+                  <option value="net">After strokes</option>
+                </select>}
                 <input
                   type="number"
                   className="field-input tnum w-20 py-2"
@@ -407,7 +404,7 @@ export function CreateTournamentForm() {
           </div>
 
           <div className="mt-3">
-            <PayoutGrid rows={rows} poolCents={free ? undefined : item.prizeCents * maxEntries} />
+            <PayoutGrid rows={payRows} poolCents={free ? undefined : item.prizeCents * maxEntries} />
           </div>
 
           {tooFewPlaces && (

@@ -10,6 +10,8 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { addDoc, collection, Timestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { toLocalInput } from '@/lib/format';
+import { useCourseName } from '@/features/courses/useCourseName';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Field, SectionHeader } from '@/components/ui';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
@@ -19,7 +21,7 @@ const TEES: [TeePosition, string][] = [
   ['tips', 'Tips'],
   ['back', 'Back'],
   ['middle', 'Middle'],
-  ['forwardMiddle', 'Fwd-mid'],
+  ['forwardMiddle', 'Forward middle'],
   ['forward', 'Forward'],
 ];
 
@@ -40,8 +42,14 @@ export function LogRoundPage() {
   const [error, setError] = useState<string | null>(null);
 
   const scoreNum = Number(score);
+  const [low, high] = holes === 9 ? [23, 108] : [45, 216]; // same limits as firestore.rules
+  const scoreOk = Number.isInteger(scoreNum) && scoreNum >= low && scoreNum <= high;
+  const scoreError = score.trim() !== '' && !scoreOk;
+  const today = toLocalInput(Date.now()).slice(0, 10);
+  const dateOk = !playedAt || playedAt <= today;
+  const fromCourseName = useCourseName(fromPlaceId);
   const effectivePlaceId = course?.placeId ?? fromPlaceId;
-  const valid = !!effectivePlaceId && Number.isFinite(scoreNum) && scoreNum > 0;
+  const valid = !!effectivePlaceId && scoreOk && dateOk;
 
   async function submit() {
     if (!fbUser || !effectivePlaceId || !valid) return;
@@ -51,9 +59,9 @@ export function LogRoundPage() {
       await addDoc(collection(db, 'rounds'), {
         userId: fbUser.uid,
         placeId: effectivePlaceId,
-        playedAt: playedAt
-          ? Timestamp.fromDate(new Date(playedAt))
-          : Timestamp.now(),
+        // A bare date reads as midnight in London, which is the day before here.
+        playedAt:
+          playedAt && playedAt !== today ? Timestamp.fromDate(new Date(`${playedAt}T12:00`)) : Timestamp.now(),
         holes,
         totalScore: scoreNum,
         teePosition: tee,
@@ -74,17 +82,19 @@ export function LogRoundPage() {
     <div className="mx-auto max-w-sheet px-4 py-6">
       <SectionHeader>Log a round</SectionHeader>
       <p className="mb-6 text-sm text-ink-soft">
-        A quick record for your card. Kept separate from your verified index.
-        Only rounds played through a board post can be attested by your group,
-        and attested rounds are what count toward money-event eligibility.
+        A record of what you shot. It doesn't change your handicap. If you played it with a group from the board, they
+        can confirm your score.
       </p>
 
       <div className="space-y-5">
-        <Field label="Course">
+        <Field label="Course" group>
           <CourseSearch onSelect={setCourse} />
-          {course && <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>}
+          {(course?.name ?? fromCourseName) && (
+            <p className="mt-1 text-sm text-pine">Playing {course?.name ?? fromCourseName}</p>
+          )}
         </Field>
 
+        <div>
         <div className="grid grid-cols-2 gap-4">
           <Field label="Total score">
             <input
@@ -95,7 +105,7 @@ export function LogRoundPage() {
               onChange={(e) => setScore(e.target.value)}
             />
           </Field>
-          <Field label="Holes">
+          <Field label="Holes" group>
             <div className="flex gap-2">
               {([9, 18] as const).map((h) => (
                 <button
@@ -112,8 +122,14 @@ export function LogRoundPage() {
             </div>
           </Field>
         </div>
+        {scoreError && (
+          <p className="mt-1 text-sm text-error">
+            A score for {holes} holes is between {low} and {high}.
+          </p>
+        )}
+        </div>
 
-        <Field label="Tees" hint="Relative position conveys difficulty. No rating needed.">
+        <Field label="Tees" group>
           <div className="flex flex-wrap gap-2">
             {TEES.map(([val, label]) => (
               <button
@@ -130,10 +146,11 @@ export function LogRoundPage() {
           </div>
         </Field>
 
-        <Field label="When" hint="Optional. Defaults to now.">
+        <Field label="Date" hint="Leave it empty if you played today.">
           <input
             type="date"
             className="field-input tnum"
+            max={today}
             value={playedAt}
             onChange={(e) => setPlayedAt(e.target.value)}
           />

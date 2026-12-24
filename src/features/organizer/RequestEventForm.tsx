@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Field, SectionHeader } from '@/components/ui';
-import { dollarsToCents } from '@/lib/money';
+import { StakePicker } from '@/features/tournaments/GameChoices';
 import { requestEvent } from '@/lib/callable';
 import { useFormats } from '@/features/tournaments/useTournaments';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
@@ -18,7 +18,7 @@ export function RequestEventForm() {
   const formatList = Object.values(formats);
 
   const [formatId, setFormatId] = useState('');
-  const [entry, setEntry] = useState('20');
+  const [entry, setEntry] = useState<number>(2000);
   const [field, setField] = useState(16);
   const [courses, setCourses] = useState<CoursePick[]>([]);
   const [dates, setDates] = useState<string[]>([]);
@@ -28,16 +28,7 @@ export function RequestEventForm() {
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
 
-  let entryCents = 0;
-  let feeError = false;
-  try {
-    entryCents = dollarsToCents(entry);
-    feeError = entryCents < 2000 || entryCents % 100 !== 0;
-  } catch {
-    feeError = true;
-  }
-
-  const valid = !!formatId && !feeError && field >= 2;
+  const valid = !!formatId && field >= 2;
 
   async function submit() {
     if (!valid) return;
@@ -46,7 +37,7 @@ export function RequestEventForm() {
     try {
       await requestEvent({
         formatId,
-        proposedEntryCents: entryCents,
+        proposedEntryCents: entry, // per player
         proposedField: field,
         preferredCourses: courses.map((c) => c.placeId),
         preferredDates: dates.map((d) => new Date(d).getTime()),
@@ -89,10 +80,8 @@ export function RequestEventForm() {
           </select>
         </Field>
 
+        <StakePicker value={entry} onPick={setEntry} forOthers />
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Proposed stake ($)" hint="$20 or more.">
-            <input className="field-input tnum" value={entry} onChange={(e) => setEntry(e.target.value)} />
-          </Field>
           <Field label="Field size">
             <input
               type="number"

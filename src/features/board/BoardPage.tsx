@@ -84,13 +84,16 @@ export function BoardPage() {
   );
 
   return (
-    <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
-      <div className="mb-4 flex items-baseline justify-between">
+    <div className="mx-auto max-w-sheet px-4 pb-10 pt-4">
+      <div className="mb-4 flex items-center justify-between gap-3">
         {fbUser ? (
           <h1 className="text-3xl">The board</h1>
         ) : (
           <h2 className="text-3xl">On the board now</h2>
         )}
+        <Link to="/post/new" className="btn-primary shrink-0">
+          Post a round
+        </Link>
       </div>
 
       {view === 'list' && <FeaturedEvent />}
@@ -181,21 +184,6 @@ export function BoardPage() {
             <RoundPostCard key={p.id} post={p} />
           ))}
         </div>
-      )}
-
-      {/* Floats ABOVE the bottom nav (nav is ~49px + safe-area at z-30) —
-          the primary day-one action must never be half-covered by chrome.
-          Not over the map, where it would sit on top of pins. */}
-      {view === 'list' && (
-        <Link
-          to="/post/new"
-          className="fixed inset-x-0 z-40 mx-auto block w-fit"
-          style={{ bottom: 'calc(4.5rem + env(safe-area-inset-bottom))' }}
-        >
-          <Button variant="primary" className="shadow-lg">
-            + Post a round
-          </Button>
-        </Link>
       )}
     </div>
   );

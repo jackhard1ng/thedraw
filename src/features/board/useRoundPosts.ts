@@ -15,11 +15,10 @@ import {
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { tierFor, type Tier } from '@/lib/handicap';
-import type { RoundFormat, RoundPost, Vibe, Stakes } from '@/types/models';
+import type { RoundFormat, RoundPost, Vibe } from '@/types/models';
 
 export interface BoardFilters {
   vibe: Vibe | 'all';
-  stakes: Stakes | 'all';
   bookedOnly: boolean;
   openSlotsOnly: boolean;
   /** The poster's handicap: close to yours, or in one tier. */
@@ -31,7 +30,6 @@ export interface BoardFilters {
 
 export const DEFAULT_FILTERS: BoardFilters = {
   vibe: 'all',
-  stakes: 'all',
   bookedOnly: false,
   openSlotsOnly: true,
   handicap: 'any',
@@ -51,6 +49,10 @@ export interface PostWithId extends RoundPost {
   id: string;
 }
 
+/** True once a round's set tee time has passed. */
+export const teedOff = (p: Pick<RoundPost, 'timing'>) =>
+  p.timing.mode === 'fixed' && !!p.timing.fixedTime && p.timing.fixedTime.toMillis() <= Date.now();
+
 export function useRoundPosts(marketId: string, blockedIds: Set<string>) {
   const [posts, setPosts] = useState<PostWithId[] | null>(null);
 
@@ -69,7 +71,8 @@ export function useRoundPosts(marketId: string, blockedIds: Set<string>) {
       (snap) => {
         const rows = snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as RoundPost) }))
-          .filter((p) => !blockedIds.has(p.createdBy));
+          // The hourly sweep closes a round after its tee time; don't show it until then.
+          .filter((p) => !blockedIds.has(p.createdBy) && !teedOff(p));
         setPosts(rows);
       },
       // A failed query must not strand the page on an infinite spinner.
@@ -136,7 +139,6 @@ function handicapFits(index: number | null | undefined, want: BoardFilters['hand
 export function applyFilters(posts: PostWithId[], f: BoardFilters, ctx: FilterContext): PostWithId[] {
   return posts.filter((p) => {
     if (f.vibe !== 'all' && p.vibe !== 'open' && p.vibe !== f.vibe) return false;
-    if (f.stakes !== 'all' && p.stakes !== 'open' && p.stakes !== f.stakes) return false;
     if (f.bookedOnly && p.booking !== 'booked') return false;
     if (f.openSlotsOnly && p.slotsFilled >= p.slotsTotal) return false;
     if (!handicapFits(p.creatorIndex, f.handicap, ctx.myIndex)) return false;

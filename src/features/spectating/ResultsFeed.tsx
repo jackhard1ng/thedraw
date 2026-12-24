@@ -8,6 +8,7 @@
  * getDocs assembly keyed on the tournament set is the right cost.
  */
 import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   collection,
   documentId,
@@ -17,7 +18,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
-import { Card, Num, Spinner } from '@/components/ui';
+import { Card, Choice, Num, Spinner } from '@/components/ui';
 import { roundLabel } from '@/lib/education';
 import { relativeDays } from '@/lib/format';
 import {
@@ -26,6 +27,7 @@ import {
   entryDisplay,
   useTournaments,
 } from '@/features/tournaments/useTournaments';
+import { OrderOfMerit } from './OrderOfMerit';
 import type { Entry, Match, User } from '@/types/models';
 
 interface FeedItem {
@@ -53,6 +55,26 @@ async function chunkedIn<T>(
 }
 
 export function ResultsFeed() {
+  const [params, setParams] = useSearchParams();
+  const view = params.get('view') === 'standings' ? 'standings' : 'results';
+  return (
+    <div className="mx-auto max-w-sheet px-4 pb-10 pt-4">
+      <h1 className="mb-4 text-2xl">Results</h1>
+      <Choice
+        className="mb-4"
+        options={[
+          { value: 'results', label: 'Results' },
+          { value: 'standings', label: 'Standings' },
+        ]}
+        value={view}
+        onPick={(v) => setParams(v === 'standings' ? { view: v } : {}, { replace: true })}
+      />
+      {view === 'standings' ? <OrderOfMerit /> : <Feed />}
+    </div>
+  );
+}
+
+function Feed() {
   const { profile } = useAuth();
   const marketId = profile?.marketId ?? 'kc';
   const tournaments = useTournaments(marketId);
@@ -117,14 +139,7 @@ export function ResultsFeed() {
   }, [tKey]);
 
   return (
-    <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
-      <div className="mb-4 flex items-baseline justify-between">
-        <h1 className="text-2xl">Results</h1>
-        <span className="text-xs text-ink-faint">
-          {marketId.toUpperCase()}
-        </span>
-      </div>
-
+    <div>
       {items === null ? (
         <Spinner />
       ) : items.length === 0 ? (
@@ -135,15 +150,17 @@ export function ResultsFeed() {
         <div className="space-y-2">
           {items.map((it) => (
             <Card key={it.id} className="p-3">
+              <Link to={`/m/${it.id}`} className="block">
               <p className="text-ink">
                 <span className="font-display text-tournament">
                   {it.winner}
                 </span>{' '}
-                def. {it.loser} <Num>{it.margin}</Num>
+                beat {it.loser} <Num>{it.margin}</Num>
               </p>
               <p className="mt-0.5 text-xs text-ink-faint">
                 {it.round} · {relativeDays(new Date(it.at))}
               </p>
+              </Link>
             </Card>
           ))}
         </div>

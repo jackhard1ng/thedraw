@@ -41,8 +41,9 @@ export function Onboarding() {
   const indexNum = parseIndex(index); // "+1.2" → -1.2 (plus handicaps)
   const valid =
     displayName.trim().length >= 2 &&
-    Number.isFinite(ageNum) &&
+    Number.isInteger(ageNum) &&
     ageNum >= 18 &&
+    ageNum <= 110 &&
     Number.isFinite(indexNum) &&
     indexNum >= -10 &&
     indexNum <= 54;
@@ -70,7 +71,7 @@ export function Onboarding() {
           source,
           ghinNumber: source === 'ghin' ? ghinNumber.trim() || null : null,
           sourceUrl: source === 'thirdParty' ? sourceUrl.trim() || null : null,
-          verifiedAt: source === 'self' ? null : null,
+          verifiedAt: null,
           verifiedBy: null,
         },
         role: 'member',
@@ -97,10 +98,9 @@ export function Onboarding() {
 
   return (
     <div className="mx-auto max-w-sheet px-6 py-8">
-      <SectionHeader>Set up your card</SectionHeader>
+      <SectionHeader>Set up your profile</SectionHeader>
       <p className="mb-6 text-sm text-ink-soft">
-        Two things get you on the board: your name and your handicap. Everything
-        else can wait.
+        Your name, age and handicap are all we need to get started.
       </p>
 
       <div className="space-y-5">
@@ -138,7 +138,7 @@ export function Onboarding() {
         {!fbUser?.phoneNumber && (
           <Field
             label="Mobile number (recommended)"
-            hint="Deadline-critical alerts (a confirmed tee time, a match deadline) arrive by text. Without it you'll rely on the in-app inbox."
+            hint="We text you about tee times and match deadlines. Without it, you only see them in the app."
           >
             <input
               className="field-input tnum"
@@ -151,7 +151,7 @@ export function Onboarding() {
           </Field>
         )}
 
-        <Field label="Gender">
+        <Field label="Gender" group>
           <div className="grid grid-cols-3 gap-2">
             {(
               [
@@ -176,13 +176,13 @@ export function Onboarding() {
           </div>
         </Field>
 
-        <Field label="Where's your handicap from?" hint="Shown on your card so others can judge for themselves.">
+        <Field label="Where's your handicap from?" hint="Other players see this." group>
           <div className="grid grid-cols-3 gap-2">
             {(
               [
                 ['ghin', 'GHIN'],
-                ['thirdParty', 'App'],
-                ['self', 'Self'],
+                ['thirdParty', 'Another app'],
+                ['self', 'My estimate'],
               ] as [HandicapSource, string][]
             ).map(([val, label]) => (
               <button
@@ -202,7 +202,7 @@ export function Onboarding() {
         </Field>
 
         {source === 'ghin' && (
-          <Field label="GHIN number" hint="An organizer verifies this against the public lookup.">
+          <Field label="GHIN number" hint="An organizer checks it to verify you. You can add it later.">
             <input
               className="field-input tnum"
               value={ghinNumber}

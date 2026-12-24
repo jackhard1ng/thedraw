@@ -29,9 +29,10 @@ import { Badge, Button, Card, Num, Rule, SectionHeader, Spinner } from '@/compon
 import { LegalFooter } from '@/features/legal';
 import { formatIndex, freshness, indexLine, parseIndex, sourceBadge, tierFor } from '@/lib/handicap';
 import { areasFor } from '@/lib/areas';
-import { formatTeeTime } from '@/lib/format';
+import { formatDay, formatTeeTime } from '@/lib/format';
 import { formatCents } from '@/lib/money';
 import { usePrivate } from '@/lib/usePrivate';
+import { HandicapRecord } from './HandicapRecord';
 import { WinningsCard } from '@/features/payments/WinningsPage';
 import type { ReputationEvent, Round } from '@/types/models';
 
@@ -122,12 +123,12 @@ function ReputationLine({ userId }: { userId: string }) {
   const committed = events.filter((e) => e.type === 'committed').length;
   const played = events.filter((e) => e.type === 'played').length;
   if (committed === 0) {
-    return <p className="text-sm text-ink-faint">No committed rounds yet.</p>;
+    return <p className="text-sm text-ink-faint">No rounds played yet.</p>;
   }
   // Displayed as a fact, never a star rating (§4).
   return (
     <p className="text-ink">
-      Played <Num>{played}</Num> of <Num>{committed}</Num> committed rounds.
+      Played <Num>{played}</Num> of <Num>{committed}</Num> {committed === 1 ? 'round' : 'rounds'} you signed up for.
     </p>
   );
 }
@@ -164,13 +165,13 @@ function SelfReportedRounds({ userId }: { userId: string }) {
       {rounds.map((r) => (
         <div key={r.id} className="flex items-center justify-between py-2 text-sm">
           <div>
-            <span className="text-ink">{formatTeeTime(r.playedAt)}</span>
+            <span className="text-ink">{formatDay(r.playedAt)}</span>
             <span className="ml-2 text-ink-faint">
-              {r.holes} holes · {r.teePosition}
+              {r.holes} holes
             </span>
             {r.source === 'attested' && (
               <span className="ml-2">
-                <Badge tone="fresh">Attested</Badge>
+                <Badge tone="fresh">Confirmed</Badge>
               </span>
             )}
           </div>
@@ -340,7 +341,7 @@ function PhoneRow({ userId }: { userId: string }) {
           Text alerts
           <span className="block text-xs text-ink-faint">
             {phone
-              ? `Deadline-critical texts go to ${phone}.`
+              ? `Tee time and match deadline texts go to ${phone}.`
               : 'No number on file. You won’t get deadline texts, only inbox and push.'}
           </span>
         </span>
@@ -534,7 +535,7 @@ export function ProfilePage() {
   async function onDelete() {
     if (
       !window.confirm(
-        'Delete your account? This actually deletes your profile and posts. Only legally-required ledger rows are retained, anonymized.',
+        'Delete your account? Your profile and posts are deleted for good. We keep payment records without your name, because the law requires it.',
       )
     )
       return;
@@ -606,6 +607,7 @@ export function ProfilePage() {
             )}
           </div>
         </div>
+        <HandicapRecord handicap={profile.handicap} />
         <UpdateIndex current={profile.handicap.index} verified={!!profile.handicap.verifiedAt} />
         {!profile.handicap.verifiedAt && (
           <VerificationRequest
@@ -639,10 +641,10 @@ export function ProfilePage() {
             </Link>
           }
         >
-          Self-reported rounds
+          Rounds you logged
         </SectionHeader>
         <p className="mb-2 text-xs text-ink-faint">
-          A rough picture. Not part of your verified index.
+          These don't change your handicap.
         </p>
         <SelfReportedRounds userId={fbUser.uid} />
       </div>
@@ -656,7 +658,7 @@ export function ProfilePage() {
             <span className="text-ink-faint">→</span>
           </Link>
           <Link to="/wallet" className="flex items-center justify-between py-3">
-            <span>Saved card for one-tap re-entry</span>
+            <span>Saved card</span>
             <span className="text-ink-faint">→</span>
           </Link>
           <Link to="/request-event" className="flex items-center justify-between py-3">
@@ -688,7 +690,7 @@ export function ProfilePage() {
         </Button>
         <button
           onClick={onDelete}
-          className="w-full py-2 text-center text-sm text-tournament underline"
+          className="w-full py-2 text-center text-sm text-error underline"
         >
           Delete account
         </button>

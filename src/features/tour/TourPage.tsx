@@ -215,20 +215,20 @@ export function TourPage() {
   return (
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
       <div className="mb-1 flex items-baseline justify-between">
-        <h1 className="text-2xl">The Tour</h1>
+        <h1 className="text-2xl">Leagues</h1>
       </div>
       <p className="mb-5 text-sm text-ink-soft">
         A stop every week at the courses the organizer picks. Players book their
-        own tee times; results feed the season order of merit.
+        own tee times; results count toward the season standings.
       </p>
 
       {series.length === 0 && (
         <Card className="p-8 text-center">
           <p className="font-display text-ink-soft">
-            No tour running yet
+            No leagues running yet
           </p>
           <p className="mt-1 text-sm text-ink-faint">
-            When a season series starts, the weekly schedule lives here.
+            When a season starts, its weekly schedule shows up here.
           </p>
         </Card>
       )}

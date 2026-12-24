@@ -10,7 +10,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button, Card, Field, Num, SectionHeader } from '@/components/ui';
 import { createTourSeries } from '@/lib/callable';
 import { useAuth } from '@/context/AuthContext';
-import { dollarsToCents } from '@/lib/money';
+import { StakePicker } from '@/features/tournaments/GameChoices';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 
 export function CreateLeagueForm() {
@@ -21,7 +21,7 @@ export function CreateLeagueForm() {
   const isAdmin = useAuth().profile?.role === 'admin';
   const [weeks, setWeeks] = useState(12);
   const [countBest, setCountBest] = useState(9);
-  const [fee, setFee] = useState('');
+  const [stake, setStake] = useState<number | null>(null);
   const [feePct, setFeePct] = useState(6);
   const [maxEntries, setMaxEntries] = useState(32);
   const [courses, setCourses] = useState<CoursePick[]>([]);
@@ -37,7 +37,7 @@ export function CreateLeagueForm() {
   const [error, setError] = useState<string | null>(null);
 
   const valid =
-    name.trim().length >= 3 && season.trim().length >= 2 && !!firstTee && courses.length >= 1 && (isAdmin || !!fee.trim());
+    name.trim().length >= 3 && season.trim().length >= 2 && !!firstTee && courses.length >= 1 && stake !== null;
 
   async function submit() {
     if (!valid) return;
@@ -53,7 +53,7 @@ export function CreateLeagueForm() {
           firstStartAt: new Date(firstTee).getTime(),
           weeks,
           countBest: Math.min(countBest, weeks),
-          entryFeeCents: fee ? dollarsToCents(fee) : 0,
+          entryFeeCents: stake ?? 0,
           adminFeePercent: feePct,
           maxEntries,
           placeIds: courses.map((c) => c.placeId),
@@ -119,16 +119,9 @@ export function CreateLeagueForm() {
           </Field>
         </div>
 
-        <div className="grid grid-cols-3 gap-4">
-          <Field label="Weekly stake" hint={isAdmin ? 'Blank for a free promotion.' : '$20 or more.'}>
-            <input
-              className="field-input tnum"
-              inputMode="decimal"
-              placeholder="$20"
-              value={fee}
-              onChange={(e) => setFee(e.target.value)}
-            />
-          </Field>
+        <StakePicker label="Weekly stake per player" value={stake} onPick={setStake} allowFree={isAdmin} forOthers />
+
+        <div className="grid grid-cols-2 gap-4">
           <Field label="Fee (%)" hint="6 is standard: adds $4 to a $20 stake.">
             <input
               type="number" min={0} max={30}
@@ -200,7 +193,7 @@ export function CreateLeagueForm() {
         <Card className="p-3 text-xs text-ink-soft">
           Weekly purses pay gross and net each week; flight winners are named
           per week; season standings (best-{Math.min(countBest, weeks)}) live on
-          the Tour page with one persistent league chat across all {weeks} weeks.
+          the Leagues page with one persistent league chat across all {weeks} weeks.
         </Card>
         <Button variant="primary" className="w-full" disabled={!valid || busy} onClick={submit}>
           {busy ? 'Creating season…' : 'Create the season. Week 1 goes live now'}

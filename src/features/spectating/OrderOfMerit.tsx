@@ -1,16 +1,13 @@
 /**
  * Order of Merit — season-long standings across a market, persistent across
- * events (spec §5 / Phase 4). DERIVED from `entries` (showing up) and `awards`
- * (advancing + placing); nothing is stored on the user.
+ * events (spec §5 / Phase 4). DERIVED from `awards`
+ * (advancing + placing), with `entries` for the events count; nothing is stored on the user.
  *
- * Points formula (documented so it's auditable, never a black box):
- *   +1  per event entered                         (rewards showing up)
+ * Points come only from winning. Shown as the "Standings" side of Results.
  *   +1  per match won        — from award.path.length (rewards advancing)
  *   placement bonus:
  *        champion 20 · runnerUp 12 · semifinalist 8 · quarterfinalist 4
  *        flightWinner 6 · podWinner 6
- * A player who enters and loses round one still scores; a champion is paid for
- * every rung climbed, not only the trophy.
  *
  * `entries`/`awards` carry no marketId, so we scope by resolving the market's
  * tournaments first and fanning out (same pattern as the results feed).
@@ -90,7 +87,7 @@ export function OrderOfMerit() {
       const entries = await chunkedIn<Entry>('entries', 'tournamentId', ids);
       entries.forEach((e) => {
         if (e.data.status === 'withdrawn') return;
-        e.data.userIds.forEach((uid) => bump(uid, { events: 1, points: 1 }));
+        e.data.userIds.forEach((uid) => bump(uid, { events: 1 }));
       });
 
       const awards = await chunkedIn<Award>('awards', 'tournamentId', ids);
@@ -119,7 +116,7 @@ export function OrderOfMerit() {
         return { userId: uid, name: names[uid] ?? '-', ...s };
       });
       standings.sort((a, b) => b.points - a.points);
-      if (!cancelled) setRows(standings);
+      if (!cancelled) setRows(standings.filter((s) => s.points > 0));
     })().catch(() => {
       if (!cancelled) setRows([]);
     });
@@ -129,19 +126,15 @@ export function OrderOfMerit() {
   }, [tKey]);
 
   return (
-    <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
-      <div className="mb-4 flex items-baseline justify-between">
-        <h1 className="text-2xl">Order of Merit</h1>
-        <span className="text-xs text-ink-faint">
-          {marketId.toUpperCase()}
-        </span>
-      </div>
-
+    <div>
+      <p className="mb-3 text-sm text-ink-soft">
+        A point for every match you win, plus more for finishing near the top: 20 for a title, 12 for second.
+      </p>
       {rows === null ? (
         <Spinner />
       ) : rows.length === 0 ? (
         <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center text-ink-faint">
-          No standings yet this season.
+          Nobody has won a match yet.
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -159,7 +152,7 @@ export function OrderOfMerit() {
               {rows.map((r, i) => (
                 <tr key={r.userId} className={`border-b border-rule ${i === 0 ? 'font-semibold' : ''}`}>
                   <td className="py-1.5 pr-2">
-                    <Num>{i + 1}</Num>
+                    <Num>{rows.findIndex((x) => x.points === r.points) + 1}</Num>
                   </td>
                   <td className="py-1.5 pr-2 text-ink">{r.name}</td>
                   <td className="py-1.5 pr-2 text-right">

@@ -64,10 +64,10 @@ function Reliability({ user, userId }: { user: User; userId: string }) {
   return (
     <div className="space-y-1 text-sm">
       {committed === 0 ? (
-        <p className="text-ink-faint">New to The Draw. No committed rounds yet.</p>
+        <p className="text-ink-faint">New to The Draw. No rounds played yet.</p>
       ) : (
         <p className="text-ink">
-          Played <Num>{played}</Num> of <Num>{committed}</Num> committed rounds
+          Played <Num>{played}</Num> of <Num>{committed}</Num> {committed === 1 ? 'round' : 'rounds'} signed up for
         </p>
       )}
       <p className="text-ink-soft">

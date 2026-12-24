@@ -22,10 +22,15 @@ export const FORMAT_LABEL: Record<string, string> = {
   open: 'Open format',
 };
 
+/** "Handicaps 5 to 21": who the host will take, matching the server's 8 either side. */
+export function prefLabel(hostIndex: number): string {
+  return `Handicaps ${formatIndex(hostIndex - 8)} to ${formatIndex(hostIndex + 8)}`;
+}
+
 function timingLabel(p: PostWithId): string {
   const { mode, fixedTime, windowStart, flexibleDays } = p.timing;
   if (mode === 'fixed') return formatTeeTime(fixedTime);
-  if (mode === 'window') return `Window from ${formatTeeTime(windowStart)}`;
+  if (mode === 'window') return `Any time after ${formatTeeTime(windowStart)}`;
   if (mode === 'flexible' && flexibleDays?.length) {
     return `Flexible: ${flexibleDays.map((d) => d[0].toUpperCase() + d.slice(1, 3)).join(', ')}`;
   }
@@ -69,7 +74,7 @@ export function RoundPostCard({ post }: { post: PostWithId }) {
           {post.format !== 'open' && post.format !== 'justGolf' && (
             <span>{FORMAT_LABEL[post.format]}</span>
           )}
-          {post.stakes === 'money' && <span className="text-pine">Stakes welcome</span>}
+          {post.handicapPref === 'similar' && post.creatorIndex != null && <span>{prefLabel(post.creatorIndex)}</span>}
           {post.hosting?.isMemberHosted && <Badge tone="neutral">Member-hosted</Badge>}
         </div>
 

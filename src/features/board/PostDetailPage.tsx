@@ -13,10 +13,11 @@ import { RatePlayers } from '@/features/moderation/RatePlayers';
 import { useUsers } from '@/features/tournaments/useTournaments';
 import { useAuth } from '@/context/AuthContext';
 import { TEE_TIME_NOTE } from '@/lib/teeTime';
-import { usePost } from './useRoundPosts';
+import { teedOff, usePost } from './useRoundPosts';
 import { attestRound, confirmTeeTime, joinRound, leaveRound, rerunPost } from '@/lib/callable';
 import { useCourseName } from '@/features/courses/useCourseName';
-import { FORMAT_LABEL, VIBE_LABEL } from './RoundPostCard';
+import { HostRoundTools } from './HostRoundTools';
+import { FORMAT_LABEL, prefLabel, VIBE_LABEL } from './RoundPostCard';
 import type { Round } from '@/types/models';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 import { PushNudge } from '@/features/notifications/PushNudge';
@@ -74,8 +75,7 @@ function GroupScores({
         Group scores
       </p>
       <p className="mb-3 text-xs text-ink-faint">
-        Attested rounds count toward money-event eligibility. Vouch for the
-        scores you watched happen.
+        Confirm the scores you saw. Confirmed rounds help a player qualify for bigger events.
       </p>
       {rounds.length === 0 && (
         <p className="text-sm text-ink-faint">No scores logged yet.</p>
@@ -91,7 +91,7 @@ function GroupScores({
               <span className="ml-2 text-ink-faint">({r.holes} holes)</span>
             </span>
             {r.source === 'attested' ? (
-              <Badge tone="fresh">Attested</Badge>
+              <Badge tone="fresh">Confirmed</Badge>
             ) : inGroup && r.userId !== uid ? (
               <Button
                 variant="ghost"
@@ -105,10 +105,10 @@ function GroupScores({
                   }
                 }}
               >
-                Attest
+                Confirm
               </Button>
             ) : (
-              <Badge tone="expired">Unattested</Badge>
+              <Badge tone="expired">Not confirmed</Badge>
             )}
           </div>
         ))}
@@ -267,6 +267,8 @@ export function PostDetailPage() {
   const isOwner = post.createdBy === uid;
   const isJoined = !!uid && post.joinedUserIds.includes(uid);
   const full = post.slotsFilled >= post.slotsTotal;
+  const active = post.status === 'open' || post.status === 'full';
+  const closed = !active || teedOff(post);
   const guests = post.slotsFilled - post.joinedUserIds.length - 1;
 
   async function toggleJoin() {
@@ -287,8 +289,8 @@ export function PostDetailPage() {
     post.timing.mode === 'fixed'
       ? formatTeeTime(post.timing.fixedTime)
       : post.timing.mode === 'window'
-        ? `From ${formatTeeTime(post.timing.windowStart)}`
-        : `Flexible · ${post.timing.flexibleDays?.join(', ') ?? ''}`;
+        ? `Any time after ${formatTeeTime(post.timing.windowStart)}`
+        : `Flexible: ${(post.timing.flexibleDays ?? []).map((d) => d[0].toUpperCase() + d.slice(1)).join(', ')}`;
 
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
@@ -333,24 +335,13 @@ export function PostDetailPage() {
             <Badge tone="neutral">Needs booking</Badge>
           )}
           {post.vibe !== 'open' && <Badge>{VIBE_LABEL[post.vibe]}</Badge>}
-          {post.stakes === 'money' && <Badge tone="neutral">Stakes welcome</Badge>}
+          {post.handicapPref === 'similar' && post.creatorIndex != null && <Badge>{prefLabel(post.creatorIndex)}</Badge>}
           {post.format !== 'open' && <Badge>{FORMAT_LABEL[post.format]}</Badge>}
           {post.hosting?.isMemberHosted && <Badge tone="neutral">Member-hosted</Badge>}
         </div>
 
         {post.description && (
           <p className="mt-4 whitespace-pre-wrap text-ink-soft">{post.description}</p>
-        )}
-
-        {post.stakes === 'money' && (
-          <p className="mt-4 rounded-sm border border-rule bg-paper-sunken p-3 text-xs text-ink-soft">
-            This game has player-arranged stakes, settled between
-            the players. The Draw never touches the money. Want it guaranteed?{' '}
-            <Link to="/tournaments/new-game" className="text-tournament underline underline-offset-2">
-              Make it an official match
-            </Link>
-            . Each stake is held on the player's card, charged once the match is set, and the winner is paid automatically.
-          </p>
         )}
 
         <p className="mt-4 text-sm text-ink">{TEE_TIME_NOTE}</p>
@@ -369,14 +360,16 @@ export function PostDetailPage() {
           ) : !uid ? (
             <Button
               variant="primary"
-              disabled={full}
+              disabled={full || closed}
               onClick={() => {
                 rememberPage();
                 nav('/join');
               }}
             >
-              {full ? 'Full' : 'Join this round'}
+              {closed ? 'Closed' : full ? 'Full' : 'Join this round'}
             </Button>
+          ) : closed ? (
+            <Badge tone="neutral">{post.status === 'cancelled' ? 'Canceled' : post.status === 'completed' ? 'Played' : 'Teed off'}</Badge>
           ) : (
             <Button
               variant={isJoined ? 'ghost' : 'primary'}
@@ -394,6 +387,7 @@ export function PostDetailPage() {
           (post.status === 'open' || post.status === 'full') && (
             <ConfirmTeeTime postId={post.id} hasCourse={!!post.course.placeId} />
           )}
+        {isOwner && !closed && <HostRoundTools post={post} />}
       </Card>
 
       {/* Who's in — so a shy or cautious player can VET the group before
@@ -451,7 +445,7 @@ export function PostDetailPage() {
       {(isJoined || isOwner) && post.status !== 'cancelled' && (
         <div className="mt-6">
           <h2 className="mb-2 text-lg">
-            {post.status === 'completed' ? 'Group chat' : 'Coordinate'}
+            Group chat
           </h2>
           <Card className="p-4">
             <ChatThread threadId={post.id} />

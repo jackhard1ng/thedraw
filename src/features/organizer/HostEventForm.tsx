@@ -90,7 +90,7 @@ export function HostEventForm() {
             ))}
           </select>
         </Field>
-        <Field label="Course">
+        <Field label="Course" group>
           <CourseSearch onSelect={setCourse} />
           {course && <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>}
         </Field>
@@ -120,7 +120,7 @@ export function HostEventForm() {
             ))}
           </div>
           {!purseOk ? (
-            <p className="mt-2 text-sm text-tournament">
+            <p className="mt-2 text-sm text-error">
               Use whole dollars, up to $1,000 a place, with the biggest prize first.
             </p>
           ) : (

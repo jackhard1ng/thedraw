@@ -75,7 +75,7 @@ export function TermsPage() {
     <LegalLayout title="Terms of Service">
       <p>
         The Draw is a matchmaking platform for competitive golf in the Kansas City
-        area: heads-up matches, scrambles, small events and leagues. Players book
+        area: one-on-one matches, scrambles, small events and leagues. Players book
         their own public tee times; The Draw never reserves tee times or holds
         course inventory. By creating an account you agree to these terms. If you
         don’t, don’t use it.
@@ -264,7 +264,7 @@ export function RefundsPage() {
         <H>Withdrawing before the field locks</H>
         <p>
           You can withdraw any time until the field locks, at the entry deadline,
-          or the moment a game fills (a heads-up match locks as soon as your
+          or the moment a game fills (a one-on-one match locks as soon as your
           opponent joins). Your hold is released and you are not charged.
         </p>
       </div>
@@ -274,7 +274,7 @@ export function RefundsPage() {
         <p>
           Once the field locks, your stake is captured and the pot is set around
           you. If you pull out after that or don’t show, your stake stays in the
-          pot. In a heads-up match the match is forfeited to your opponent, and
+          pot. In a one-on-one match the match is forfeited to your opponent, and
           a reliability mark is recorded on your profile. A match neither player
           could play can be voided by an organizer, and both players are refunded
           in full, fee included. If something genuinely went wrong (injury,

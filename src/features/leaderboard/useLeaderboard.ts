@@ -98,6 +98,7 @@ export function useLeaderboard(tournamentId: string): LeaderboardData {
 
   const roundCount = format?.rounds ?? Math.max(1, ...scorecards.map((s) => s.round), 1);
 
+  const holes = format?.holes ?? 18;
   const courseForRound = (i: number): Course | undefined => {
     const placeId = format?.designatedCourses?.[i] ?? tournamentPlaceId ?? undefined;
     return placeId ? courses[placeId] : undefined;
@@ -105,7 +106,10 @@ export function useLeaderboard(tournamentId: string): LeaderboardData {
 
   const pars = Array.from({ length: roundCount }, (_, i) => {
     const c = courseForRound(i);
-    return c?.teeSets?.[0]?.par ?? c?.holePars?.reduce((a, b) => a + b, 0) ?? 72;
+    // Nine-hole events play the front nine, so they count only its par.
+    const byHole = c?.holePars?.length ? c.holePars.slice(0, holes).reduce((a, b) => a + b, 0) : null;
+    if (holes === 9) return byHole ?? 36;
+    return c?.teeSets?.[0]?.par ?? byHole ?? 72;
   });
 
   const built: BuiltInput[] = entries
@@ -138,6 +142,8 @@ export function useLeaderboard(tournamentId: string): LeaderboardData {
         }
         return null; // no per-hole par → can't score to-par live; Thru still shows
       });
+      // Strokes for the holes played so far, so a live net score isn't flattered.
+      const share = isLive && liveHoles > 0 ? liveHoles / holes : 1;
       const ch = cards.find((s) => s.courseHandicap != null)?.courseHandicap ?? null;
       const playedRounds = rounds.filter((r) => r != null).length;
       const diffs = rounds.map((g, i) =>
@@ -160,7 +166,7 @@ export function useLeaderboard(tournamentId: string): LeaderboardData {
           ((e as { flight?: string | null }).flight ? ` · Flt ${(e as { flight?: string | null }).flight}` : ''),
         index: e.combinedIndex,
         rounds,
-        courseHandicap: ch,
+        courseHandicap: ch == null ? null : Math.round(ch * share),
         pars: entryPars,
         thru,
         diffs,

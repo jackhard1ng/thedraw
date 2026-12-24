@@ -7,7 +7,7 @@
  * Public/shareable routes (/m/:id) are included here too; the App owner decides
  * whether to expose them outside the auth gate.
  */
-import { Route } from 'react-router-dom';
+import { Navigate, Route } from 'react-router-dom';
 
 import { TournamentListPage } from '@/features/tournaments/TournamentListPage';
 import { InstantEventPage } from '@/features/tournaments/InstantEventPage';
@@ -19,7 +19,6 @@ import { MatchPage } from '@/features/matches/MatchPage';
 import { ScoreCardPage } from '@/features/matches/ScoreCardPage';
 import { PublicMatchPage } from '@/features/spectating/PublicMatchPage';
 import { ResultsFeed } from '@/features/spectating/ResultsFeed';
-import { OrderOfMerit } from '@/features/spectating/OrderOfMerit';
 import { OrganizerConsole } from '@/features/organizer/OrganizerConsole';
 import { CreateTournamentForm } from '@/features/organizer/CreateTournamentForm';
 import { HostEventForm } from '@/features/organizer/HostEventForm';
@@ -42,7 +41,7 @@ export const featureRoutes = [
   <Route key="match" path="/matches/:id" element={<MatchPage />} />,
   <Route key="public-match" path="/m/:id" element={<PublicMatchPage />} />,
   <Route key="results" path="/results" element={<ResultsFeed />} />,
-  <Route key="standings" path="/standings" element={<OrderOfMerit />} />,
+  <Route key="standings" path="/standings" element={<Navigate to="/results?view=standings" replace />} />,
   <Route key="organizer" path="/organizer" element={<OrganizerConsole />} />,
   <Route key="organizer-new" path="/organizer/new" element={<CreateTournamentForm />} />,
   <Route key="organizer-host" path="/organizer/host" element={<HostEventForm />} />,
@@ -58,5 +57,4 @@ export const featureRoutes = [
 export const featureNavItems: { to: string; label: string }[] = [
   { to: '/tournaments', label: 'Compete' },
   { to: '/results', label: 'Results' },
-  { to: '/standings', label: 'Merit' },
 ];

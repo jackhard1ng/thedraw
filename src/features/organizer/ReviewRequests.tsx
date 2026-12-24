@@ -70,7 +70,7 @@ export function ReviewRequests() {
               </p>
               <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-ink-soft">
                 <span>
-                  Entry{' '}
+                  Stake per player{' '}
                   {r.proposedEntryCents === 0 ? (
                     <span className="text-pine">Free</span>
                   ) : (

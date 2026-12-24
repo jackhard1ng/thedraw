@@ -29,6 +29,16 @@ export function formatTeeTime(ts: Ts | Date | null, timeZone = 'America/Chicago'
   return `${date} at ${time}`;
 }
 
+/** Just the day, for a round where the time of day means nothing. */
+export function formatDay(at: { toMillis(): number }): string {
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'America/Chicago',
+  }).format(at.toMillis());
+}
+
 /** A datetime-local input's value for this moment, in the phone's own time zone. */
 export function toLocalInput(ms: number): string {
   const d = new Date(ms);

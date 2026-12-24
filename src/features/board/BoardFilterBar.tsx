@@ -134,12 +134,6 @@ export function BoardFilterBar({
                 {v === 'casual' ? 'Casual' : 'Competitive'}
               </Chip>
             ))}
-            <Chip
-              active={filters.stakes === 'money'}
-              onClick={() => set({ stakes: filters.stakes === 'money' ? 'all' : 'money' })}
-            >
-              Stakes
-            </Chip>
           </div>
         </div>
       )}
