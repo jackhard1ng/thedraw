@@ -17,9 +17,9 @@ import { useScoreGroups, useTournamentEntries, useTournamentScorecards } from '@
 
 const CARD_STATUS_LABEL: Record<string, string> = {
   awaitingResult: 'Waiting on your score',
-  awaitingConfirmation: 'Submitted, awaiting a partner’s confirmation',
+  awaitingConfirmation: 'Waiting for someone in your group to confirm it',
   complete: 'Official',
-  disputed: 'Disputed, on hold until an organizer rules',
+  disputed: 'Disputed. An organizer is deciding',
   dnf: 'Did not finish',
 };
 
@@ -163,9 +163,9 @@ export function StrokePlayScoreCard({
                 <Num className="text-ink">{myCard.net}</Num>
               </div>
             )}
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-4">
               <span className="text-ink-soft">Status</span>
-              <span className="text-ink">{CARD_STATUS_LABEL[myCard.status] ?? myCard.status}</span>
+              <span className="text-right text-ink">{CARD_STATUS_LABEL[myCard.status] ?? myCard.status}</span>
             </div>
           </div>
         )}

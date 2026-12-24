@@ -79,8 +79,11 @@ function FormatExplainer({
   net,
   strokes,
   indexRange,
+  oneMatch,
 }: {
   format: Format;
+  /** Two sides, one match: no bracket to explain. */
+  oneMatch: boolean;
   strokes: StrokesSetting | undefined;
   /** The event's own net division, on top of the format. */
   net: { percent: number; only: boolean } | null;
@@ -94,8 +97,9 @@ function FormatExplainer({
         <span className="font-display text-ink">
           {format.name}
         </span>{' '}
-        · {format.teamSize > 1 ? `${format.teamSize}-player teams` : 'singles'} ·{' '}
-        {format.advancement === 'bracket' ? (
+        · {format.teamSize > 1 ? `${format.teamSize}-player teams` : 'singles'}
+        {!oneMatch && ' · '}
+        {oneMatch ? null : format.advancement === 'bracket' ? (
           <>single-elimination <Term word="bracket" def={GLOSSARY.bracket} /></>
         ) : (
           { singleRound: 'one round', cumulative: 'several rounds', roundRobin: 'round robin' }[format.advancement as string] ?? ''
@@ -530,6 +534,7 @@ export function TournamentDetailPage() {
                 : null
             }
             strokes={tournament.strokes}
+            oneMatch={tournament.maxEntries === 2}
             indexRange={tournament.eligibility.indexRange} />
         ) : (
           <p className="text-sm text-ink-faint">Loading format…</p>

@@ -456,7 +456,7 @@ export function MatchPage() {
           conversation, not just an availability log). Competitors only. */}
       {myEntry && !['complete', 'forfeited', 'voided', 'voidedWeather'].includes(match.status) && (
         <div className="mt-6">
-          <SectionHeader>Coordinate</SectionHeader>
+          <SectionHeader>Match chat</SectionHeader>
           <Card className="p-4">
             <ChatThread threadId={match.id} />
           </Card>

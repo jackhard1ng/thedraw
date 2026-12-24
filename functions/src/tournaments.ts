@@ -27,7 +27,6 @@ import {
   deriveStats,
   writeLedger,
   mostPlayed,
-  writeReputation,
 } from './shared';
 import {
   checkEligibility,
@@ -777,12 +776,7 @@ export async function runClose(tournamentId: string) {
         'scheduling.bookedBy': t.createdBy,
         status: 'scheduled',
         scorekeeperUid: keeper,
-        committedRecorded: true,
       });
-      const now = Date.now();
-      for (const e of entries) {
-        for (const u of e.userIds) await writeReputation(u, 'committed', `${tournamentId}_r1_m0`, now);
-      }
     }
   } else if (t.structure === 'pods' || format?.advancement === 'roundRobin') {
     const pods = makePods(entriesBySeed);

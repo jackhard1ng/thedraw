@@ -34,7 +34,7 @@ export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string
     [groups, myEntryId],
   );
 
-  const [hole, setHole] = useState(1);
+  const [picked, setHole] = useState<number | null>(null);
   const [vals, setVals] = useState<Record<string, string>>({});
   const [paper, setPaper] = useState(false);
   const [finishing, setFinishing] = useState(false);
@@ -53,6 +53,12 @@ export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string
   };
   const grossOf = (entryId: string) => holesOf(entryId).filter((s) => s > 0).reduce((a, b) => a + b, 0);
   const thruOf = (entryId: string) => holesOf(entryId).filter((s) => s > 0).length;
+
+  // Open on the first hole nobody has a score for yet.
+  const firstEmpty = Array.from({ length: group.holeCount }, (_, i) => i + 1).find((n) =>
+    group.entryIds.every((eid) => !((holesOf(eid)[n - 1] ?? 0) > 0)),
+  );
+  const hole = picked ?? firstEmpty ?? group.holeCount;
 
   const missingOf = (entryId: string) => {
     const h = holesOf(entryId);

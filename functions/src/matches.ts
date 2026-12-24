@@ -29,7 +29,6 @@ interface MatchDoc {
   result: any;
   status: string;
   scorekeeperUid?: string | null;
-  committedRecorded?: boolean;
 }
 
 /** Which of the match's two entries `uid` plays for, or null. Either partner acts for a team. */
@@ -148,11 +147,7 @@ export async function lockMatchTime(
     ...(extra.bookedBy ? { 'scheduling.bookedBy': extra.bookedBy } : {}),
     status: 'scheduled',
     scorekeeperUid: keeper,
-    committedRecorded: true,
   });
-  if (!match.committedRecorded) {
-    for (const u of sides.flatMap((e) => e.userIds)) await writeReputation(u, 'committed', matchId, Date.now());
-  }
 }
 
 export const setAgreedTime = onCall<{ matchId: string; agreedTime: number; placeId?: string | null }>(async (req) => {
@@ -478,6 +473,8 @@ export async function finalizeMatch(matchId: string, confirmedBy: string | null)
     if (!entryId) continue;
     const e = (await db.doc(`entries/${entryId}`).get()).data() as { userIds: string[] } | undefined;
     for (const u of e?.userIds ?? []) {
+      // Counted together once it's over, so a match still to come never reads as a miss.
+      await writeReputation(u, 'committed', matchId, now);
       await writeReputation(u, 'played', matchId, now);
       const won = entryId === winner;
       await notify({
@@ -528,6 +525,8 @@ export async function forfeitMatch(
     await db.doc(`entries/${forfeitedEntryId}`).update({ status: 'forfeited' });
     const fe = (await db.doc(`entries/${forfeitedEntryId}`).get()).data() as { userIds: string[] } | undefined;
     for (const u of fe?.userIds ?? []) {
+      // Walking away from a set tee time counts as a round missed.
+      if (match.status === 'scheduled') await writeReputation(u, 'committed', matchId, now);
       await writeReputation(u, 'forfeitNonResponse', matchId, now);
       await notify({
         userId: u,

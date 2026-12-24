@@ -117,6 +117,8 @@ export default function MapCanvas({
       m.on('moveend', report);
       m.on('load', () => {
         if (!live) return;
+        // Start the credits folded behind their (i) button; open, they cover courses.
+        box.current?.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
         report();
         setMap(m);
       });
