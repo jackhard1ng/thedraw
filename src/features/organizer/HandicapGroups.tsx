@@ -62,7 +62,7 @@ export function HandicapGroups({ value: v, pairs, bracket = false }: { value: Re
               <p className="mt-2 text-sm text-ink-soft">
                 {bracket
                   ? 'This makes one bracket for each group, each with its own spots and winner.'
-                  : 'Everyone plays the same day, and each group has its own winners.'}
+                  : 'Everyone plays the same day, and each group has its own winners. A group with fewer than four plays with the next one.'}
                 {pairs && (bracket ? ' Both partners have to fit the group.' : ' Partners go by the average of their two handicaps.')}
               </p>
             </>

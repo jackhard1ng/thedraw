@@ -565,7 +565,7 @@ function PlayCard({ userId, user }: { userId: string; user: User }) {
         <HowTheyPlay about={user.about} />
       ) : (
         <>
-          <p className="mb-3">Your home course, the days you're free, walking or riding. It helps someone decide to join you.</p>
+          <p className="mb-3">Your home course, the days you're free, what you play for.</p>
           <Button onClick={() => edit(true)}>Tell people how you play</Button>
         </>
       )}

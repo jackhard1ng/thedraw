@@ -1,7 +1,7 @@
 /**
  * Match scheduling + results (spec §5). The players are the committee (§4): the
  * server records well-formed results and advances the draw. Silence resolves —
- * an unconfirmed result confirms itself via the scheduler (§P1): 2 hours after a
+ * an unconfirmed result confirms itself via the scheduler (§P1): 24 hours after a
  * match scored live, 24 hours after a score typed in. A loser who reports the
  * loss settles it on the spot.
  */
@@ -12,6 +12,7 @@ import { EXTENSION_DAYS, RESULT_CONFIRM_HOURS, MIN_DATES, OVERLAP_MS } from './e
 import { advanceWinner } from './lib/matchgen';
 import { notify } from './lib/notify';
 import { teeText } from './lib/when';
+import { bookedTime, checkPhoto, saveConfirmation, USUAL_GIVE } from './lib/booking';
 import { maybeCompleteTournament } from './completion';
 import { isHoleGameEvent } from './tournaments';
 import { settleNoShow } from './noshow';
@@ -26,6 +27,8 @@ interface MatchDoc {
     extensionsUsed: Record<string, boolean>;
     availabilityLog?: { entryId: string; dates: Timestamp[]; submittedAt: Timestamp }[];
     agreedTime?: Timestamp | null;
+    /** The time they agreed on, before the course's exact one replaced it. */
+    agreedAround?: Timestamp | null;
     /** Set in a bracket with a weekly tee time: it stands unless both agree on another by playBy. */
     defaultTime?: Timestamp | null;
     playBy?: Timestamp | null;
@@ -152,6 +155,7 @@ export async function lockMatchTime(
   const keeper = match.scorekeeperUid ?? (await mostPlayed(sides.map((e) => e.captainId ?? e.userIds[0])));
   await ref.update({
     'scheduling.agreedTime': Timestamp.fromMillis(at),
+    'scheduling.agreedAround': null,
     ...(extra.placeId ? { 'scheduling.placeId': extra.placeId } : {}),
     ...(extra.bookedBy ? { 'scheduling.bookedBy': extra.bookedBy } : {}),
     status: 'scheduled',
@@ -239,7 +243,7 @@ export const setMatchCourse = onCall<{ matchId: string; placeId: string }>(async
  * app can't do: reserving the slot at the course. Either player can set it; the
  * other hears about it so nobody double-books or wonders if it's handled.
  */
-export const markTeeBooked = onCall<{ matchId: string; booked: boolean }>(async (req) => {
+export const markTeeBooked = onCall<{ matchId: string; booked: boolean; teeTime?: number; photo?: string | null }>(async (req) => {
   const uid = requireAuth(req.auth);
   const ref = db.doc(`matches/${req.data.matchId}`);
   const match = (await ref.get()).data() as MatchDoc | undefined;
@@ -247,9 +251,26 @@ export const markTeeBooked = onCall<{ matchId: string; booked: boolean }>(async 
   const actor = await actorEntry(match, uid);
   if (!actor) throw new HttpsError('permission-denied', 'You are not in this match.');
   if (match.status !== 'scheduled') throw new HttpsError('failed-precondition', 'Only a scheduled match can be marked booked.');
-  await ref.update({ teeBooked: req.data.booked ? { by: uid, at: Timestamp.now() } : null });
+  const { photo } = req.data;
+  checkPhoto(photo);
+  const was = match.scheduling.agreedTime!.toMillis();
+  let at = was;
   if (req.data.booked) {
-    await matchUpdate(req.data.matchId, uid, 'booked the tee time');
+    // Measured from what they agreed, so booking twice can't creep it further away.
+    const around = (match.scheduling.agreedAround ?? match.scheduling.agreedTime!).toMillis();
+    if (req.data.teeTime !== undefined && was <= Date.now()) throw new HttpsError('failed-precondition', 'The tee time has already passed.');
+    at = req.data.teeTime === undefined ? was : bookedTime(req.data.teeTime, around, USUAL_GIVE);
+    await ref.update({
+      teeBooked: { by: uid, at: Timestamp.now() },
+      'scheduling.agreedTime': Timestamp.fromMillis(at),
+      'scheduling.agreedAround': Timestamp.fromMillis(around),
+    });
+  } else {
+    await ref.update({ teeBooked: null });
+  }
+  await saveConfirmation(req.data.matchId, uid, req.data.booked ? photo : null);
+  if (req.data.booked) {
+    await matchUpdate(req.data.matchId, uid, `booked ${teeText(at)}`);
     const other = match.entryIds.find((e) => e && e !== actor);
     if (other) {
       const oe = (await db.doc(`entries/${other}`).get()).data() as { captainId: string } | undefined;
@@ -257,7 +278,7 @@ export const markTeeBooked = onCall<{ matchId: string; booked: boolean }>(async 
         await notify({
           userId: oe.captainId,
           title: 'Tee time booked',
-          body: 'Your opponent booked the tee time. You’re set. Details in the match chat.',
+          body: `Your opponent booked ${teeText(at)}. You’re set.`,
           link: `/matches/${req.data.matchId}`,
         });
       }
@@ -423,18 +444,23 @@ export const disputeResult = onCall<{ matchId: string; note: string }>(async (re
   // the scorecard photo still rules, and a long record must not let a veteran
   // steamroll a newcomer.
   const snapshot: string[] = [];
+  const playerIds: string[] = [];
   for (const entryId of match.entryIds) {
     if (!entryId) continue;
     const e = (await db.doc(`entries/${entryId}`).get()).data() as { captainId: string } | undefined;
     if (!e) continue;
+    playerIds.push(e.captainId);
     const u = (await db.doc(`users/${e.captainId}`).get()).data() as
       | { displayName: string; createdAt: Timestamp; handicap?: { source: string; verifiedAt: Timestamp | null } }
       | undefined;
     if (!u) continue;
-    const [played, priorDisputes] = await Promise.all([
+    const [played, priorDisputes, inDisputes] = await Promise.all([
       db.collection('reputationEvents').where('userId', '==', e.captainId).where('type', '==', 'played').get(),
       db.collection('reports').where('reportedBy', '==', e.captainId).where('targetType', '==', 'match').get(),
+      db.collection('reports').where('playerIds', 'array-contains', e.captainId).get(),
     ]);
+    // One bad match can happen to anyone. The same player in disputes with several people is the pattern to see.
+    const against = new Set(inDisputes.docs.flatMap((d) => (d.data() as { playerIds: string[] }).playerIds).filter((p) => p !== e.captainId));
     const months = Math.max(0, Math.round((Date.now() - u.createdAt.toMillis()) / (30 * 86_400_000)));
     const hcpTag =
       u.handicap?.source === 'ghin' && u.handicap.verifiedAt
@@ -443,7 +469,7 @@ export const disputeResult = onCall<{ matchId: string; note: string }>(async (re
           ? 'linked index'
           : 'self-declared index';
     snapshot.push(
-      `${u.displayName}${e.captainId === uid ? ' (disputing)' : ''}: ${played.size} matches played, member ${months} mo, ${priorDisputes.size} prior dispute${priorDisputes.size === 1 ? '' : 's'} filed, ${hcpTag}`,
+      `${u.displayName}${e.captainId === uid ? ' (disputing)' : ''}: ${played.size} matches played, member ${months} mo, ${priorDisputes.size} prior dispute${priorDisputes.size === 1 ? '' : 's'} filed, disputes with ${against.size} different opponent${against.size === 1 ? '' : 's'} before this, ${hcpTag}`,
     );
   }
 
@@ -451,6 +477,7 @@ export const disputeResult = onCall<{ matchId: string; note: string }>(async (re
   await db.collection('reports').add({
     reportedBy: uid,
     targetType: 'match',
+    playerIds,
     targetId: req.data.matchId,
     marketId: t?.marketId ?? '',
     reason: `Disputed result: ${String(req.data.note).slice(0, 500)}`,

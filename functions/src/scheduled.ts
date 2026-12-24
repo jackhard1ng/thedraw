@@ -20,6 +20,7 @@ import { boardSweep } from './boardlife';
 import { drawSweep } from './draw';
 import { tourSweep } from './tour';
 import { attendanceSweep } from './attendance';
+import { holdSweep } from './holds';
 import { dollars } from './engine/money';
 import { notify } from './lib/notify';
 import { teeText } from './lib/when';
@@ -31,6 +32,7 @@ import { accountPayoutsEnabled, isInsufficientFunds, payout as stripePayout, str
 export const tick = onSchedule('every 60 minutes', async () => {
   const now = Date.now();
   await attendanceSweep(now); // before closing, so freed spots can still be filled
+  await holdSweep(now);
   await closeDueTournaments(now);
   await remindBeforeDeadlines(now);
   await enforceSchedulingDeadlines(now);
@@ -47,7 +49,7 @@ export const tick = onSchedule('every 60 minutes', async () => {
   await abandonedSeatSweep(now);
 });
 
-/** A live-scored match confirms two hours after it's posted, so this can't wait for the hourly job. */
+/** Winners are waiting on this one, so it runs more often than the hourly job. */
 export const confirmTick = onSchedule('every 10 minutes', async () => {
   await autoConfirmResults(Date.now());
 });

@@ -53,8 +53,9 @@ import { strokesOf } from './GameChoices';
 import { roundDates } from '@/lib/roundSlots';
 import { bracketSize } from './useTournaments';
 import { PayoutGrid } from './PayoutGrid';
-import { ConfirmSpot, HostTools, Purse, purseTotal, Waitlist } from './HostedEvent';
-import { AcceptInvite, InviteFriend, useMyInvite } from './PartnerInvite';
+import { heldSpots, spotsTaken } from './spots';
+import { ConfirmSpot, HostNote, HostTools, Purse, purseTotal, Waitlist } from './HostedEvent';
+import { AcceptInvite, HoldForFriend, InviteFriend, useFriendHost, useMyInvite } from './PartnerInvite';
 import { RegistrationForm, type RegistrationValue } from './RegistrationForm';
 import { ChatThread } from '@/features/chat/ChatThread';
 import { AskToJoin, GuestNote, HostRequests, useMyRequest } from '@/features/hosting/HostClub';
@@ -231,6 +232,7 @@ export function TournamentDetailPage() {
 
   const myInvite = useMyInvite(fbUser?.uid, id);
   const inviteId = params.get('invite');
+  const friendHost = useFriendHost(inviteId);
   const [reg, setReg] = useState<RegistrationValue>({ partnerId: '', teamName: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -315,7 +317,9 @@ export function TournamentDetailPage() {
     maxEntries: tournament.maxEntries,
   });
   const field = tournament.entryIds?.length ?? 0;
-  const full = field >= tournament.maxEntries;
+  const held = heldSpots(tournament);
+  // A held spot is open to the friend whose link this is, and to the captain who held it.
+  const full = spotsTaken(tournament) - (held.some((h) => h.by === uid || h.by === friendHost) ? 1 : 0) >= tournament.maxEntries;
   const projectedN = Math.max(field, tournament.minEntries);
   const projectedPool = tournament.entryFeeCents * projectedN;
   const oneMatch = tournament.maxEntries === 2;
@@ -367,6 +371,7 @@ export function TournamentDetailPage() {
     try {
       const res = await enterTournament({
         tournamentId: id,
+        ...(inviteId ? { inviteId } : {}),
         ...(teamSize > 1
           ? { partnerId: reg.partnerId, teamName: reg.teamName || undefined }
           : {}),
@@ -424,13 +429,13 @@ export function TournamentDetailPage() {
         ← Tournaments
       </button>
 
-      {inviteId && <div className="mb-6"><AcceptInvite inviteId={inviteId} eventName={tournament.name} /></div>}
+      {inviteId && <div className="mb-6"><AcceptInvite inviteId={inviteId} tournament={tournament} /></div>}
 
       <div className="flex items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl">{tournament.name}</h1>
           <p className="mt-1 text-sm text-ink-faint">
-            <Num>{field}</Num> of <Num>{tournament.maxEntries}</Num> {teamSize > 1 ? 'teams' : 'players'} in
+            <Num>{field}</Num> of <Num>{tournament.maxEntries}</Num> {teamSize > 1 ? 'teams' : 'players'} in{held.length > 0 && `, ${held.length} held for ${held.length === 1 ? 'a friend' : 'friends'}`}
             {tournament.minEntries < tournament.maxEntries && (
               <>
 {', runs with '}<Num>{tournament.minEntries}</Num> or more
@@ -488,6 +493,8 @@ export function TournamentDetailPage() {
           {free ? 'Enter free' : `Enter for ${formatCents(item.chargeCents)}`}
         </Button>
       )}
+
+      <HostNote tournament={tournament} host={creator[tournament.createdBy]} />
 
       {/* When and where — for an instant game the creator already booked the
           tee time; the field needs to see it before they commit. */}
@@ -975,6 +982,9 @@ export function TournamentDetailPage() {
               </>
             )}
           </div>
+          {uid && teamSize === 1 && tournament.status === 'open' && !tournament.isInstant && !hosting && !oneMatch && (
+            <HoldForFriend tournament={tournament} uid={uid} />
+          )}
           {tournament.status === 'open' && (
             <Button variant="ghost" className="w-full" disabled={busy} onClick={onWithdraw}>
               {busy ? '…' : 'Withdraw entry'}
@@ -1051,6 +1061,7 @@ export function TournamentDetailPage() {
                 teamName={reg.teamName}
                 free={free}
                 invite={myInvite}
+                heldUntil={held.find((h) => h.by === uid)?.until ?? null}
               />
             </RegistrationForm>
           )}

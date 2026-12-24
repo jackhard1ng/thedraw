@@ -412,7 +412,7 @@ function scenarios(TEMPLATES) {
       add(`${t.name}, one no-show`, { ...g, absent: team > 1 ? [2, 3] : [1], want: 'complete', within: 30 });
       add(`${t.name}, no-show disputed`, { ...g, absent: team > 1 ? [2, 3] : [1], disputes: 'noShow', rulings: 1, want: 'complete' });
       add(`${t.name}, extra holes`, { ...g, extraHoles: true, want: 'complete', within: 8 });
-      add(`${t.name}, loser goes quiet`, { ...g, silent: true, want: 'complete', within: 30 });
+      add(`${t.name}, loser goes quiet`, { ...g, silent: true, want: 'complete', within: 32 });
       add(`${t.name}, winner types it in`, { ...g, typedIn: 'winner', silent: true, want: 'complete', within: 42 });
       add(`${t.name}, loser types it in`, { ...g, typedIn: 'loser', want: 'complete', within: 8 });
       add(`${t.name}, disputed`, { ...g, typedIn: 'winner', disputes: 'card', rulings: 1, want: 'complete' });

@@ -6,7 +6,7 @@ import { coursesText, useCourseNames } from '@/features/courses/CourseNames';
 import { useCourseName } from '@/features/courses/useCourseName';
 import { useUsers, type MatchWithId } from '@/features/tournaments/useTournaments';
 import { formatTeeTime } from '@/lib/format';
-import { daysText } from '@/lib/roundWhen';
+import { daysText, giveText } from '@/lib/roundWhen';
 
 function Plan({ when, where, next, people, link, kind }: { when: string; where: string; next: string; people: string[]; link: string; kind: string }) {
   const users = useUsers(people);
@@ -48,7 +48,7 @@ export function RoundChatPlan({ post }: { post: PostWithId }) {
     <Plan
       kind="round"
       link={`/post/${post.id}`}
-      when={post.timing.fixedTime ? formatTeeTime(post.timing.fixedTime) : daysText(post.timing.flexibleDays)}
+      when={post.timing.fixedTime ? `${formatTeeTime(post.timing.fixedTime)}${post.booking !== 'booked' && post.timing.giveMinutes ? ` ± ${giveText(post.timing.giveMinutes)}` : ''}` : daysText(post.timing.flexibleDays)}
       where={coursesText(names)}
       next={nextStep(post)}
       people={[post.createdBy, ...post.joinedUserIds]}

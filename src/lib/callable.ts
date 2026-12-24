@@ -37,12 +37,12 @@ export const leaveRound = httpsCallable<{ postId: string }, { status: string }>(
   'leaveRound',
 );
 /** Settling the course and time with the group. */
-export const suggestTeeTime = httpsCallable<{ postId: string; placeId: string; teeTime: number }, { ok: boolean }>(functions, 'suggestTeeTime');
+export const suggestTeeTime = httpsCallable<{ postId: string; placeId: string; teeTime: number; give: number }, { ok: boolean }>(functions, 'suggestTeeTime');
 export const answerTeeTime = httpsCallable<
   { postId: string; suggestionId: string; answer: 'yes' | 'no' | 'drop' | 'settle' },
   { settled: boolean }
 >(functions, 'answerTeeTime');
-export const markRoundBooked = httpsCallable<{ postId: string }, { ok: boolean }>(functions, 'markRoundBooked');
+export const markRoundBooked = httpsCallable<{ postId: string; teeTime: number; photo: string | null }, { ok: boolean }>(functions, 'markRoundBooked');
 export const cancelRound = httpsCallable<{ postId: string }, { ok: boolean }>(functions, 'cancelRound');
 export const editRound = httpsCallable<
   {
@@ -98,6 +98,7 @@ export interface CreateTournamentInput {
   placeId?: string | null;
   startsAt?: number | null; // one-day event: players confirm before it
   hostPurse?: number[] | null; // cents by place, put up by the host
+  hostNote?: string | null;
   handicapGroups?: [number, number][] | null;
   strokes?: 'full' | 'none';
 }
@@ -116,7 +117,7 @@ export const cancelTournament = httpsCallable<{ tournamentId: string }, { ok: bo
 
 // Enter: singles or a team (partnerId for a one-off, teamId for a persistent team).
 export const enterTournament = httpsCallable<
-  { tournamentId: string; partnerId?: string; teamId?: string; teamName?: string },
+  { tournamentId: string; partnerId?: string; teamId?: string; teamName?: string; inviteId?: string },
   {
     /** Null when a free team is waiting for the partner to accept (`invited`). */
     entryId: string | null;
@@ -178,7 +179,7 @@ export const disputeResult = httpsCallable<
   { ok: boolean }
 >(functions, 'disputeResult');
 export const markTeeBooked = httpsCallable<
-  { matchId: string; booked: boolean },
+  { matchId: string; booked: boolean; teeTime?: number; photo?: string | null },
   { ok: boolean }
 >(functions, 'markTeeBooked');
 
@@ -222,6 +223,7 @@ export const saveMatchHole = httpsCallable<
   { matchId: string; hole: number; scores: Record<string, number>; wonBy?: string | null },
   { ok: boolean }
 >(functions, 'saveMatchHole');
+export const checkMatchHoles = httpsCallable<{ matchId: string; wrongHole?: number | null; rightHole?: number | null }, { ok: boolean }>(functions, 'checkMatchHoles');
 export const finalizeMatchScores = httpsCallable<
   { matchId: string },
   { ok: boolean; margin: string; final: boolean }
@@ -465,6 +467,13 @@ export const createPartnerInvite = httpsCallable<{ tournamentId: string; teamNam
   functions,
   'createPartnerInvite',
 );
+/** Keep a spot for a friend, or let it go. The invite id makes the link that uses it. */
+export const holdSpot = httpsCallable<{ tournamentId: string; release?: boolean }, { inviteId: string | null; until: number | null }>(
+  functions,
+  'holdSpot',
+);
+/** Rain, dark, someone hurt: ask to stop, or answer the other side. */
+export const stopMatch = httpsCallable<{ matchId: string; answer?: 'yes' | 'no' }, { stopped: boolean }>(functions, 'stopMatch');
 export const acceptPartnerInvite = httpsCallable<{ inviteId: string }, { entered: boolean }>(
   functions,
   'acceptPartnerInvite',

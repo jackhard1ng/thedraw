@@ -14,8 +14,6 @@ export const AVAILABILITY_WINDOW_HOURS = 48;
 export const EXTENSION_DAYS = 3;
 /** A score typed in after the round: the other side gets a day to look at it. */
 export const RESULT_CONFIRM_HOURS = 24;
-/** A match scored hole by hole in the app, where both sides watched it happen. */
-export const LIVE_CONFIRM_HOURS = 2;
 export const MIN_DATES = 3;
 /** Two offered times this close together count as the same tee time. */
 export const OVERLAP_MS = 60 * 60_000;

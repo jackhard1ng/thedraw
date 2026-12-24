@@ -567,6 +567,22 @@ async function main() {
   const liveMatch = (await db.doc(`matches/${lm}_r1_m0`).get()).data();
   check('the rules lock at the first score', await refused(call(fns.proposeMatchRules, 'p2', { matchId: lmId, strokes: 'full', gimmes: 'none', lie: 'down', tees: '' })));
   check('match holes land live (5 entered)', Array.isArray(liveMatch.result.holes) && liveMatch.result.holes.length === 5);
+  check('an outsider cannot check the holes', await refused(call(fns.checkMatchHoles, 'p3', { matchId: lmId })));
+  await call(fns.checkMatchHoles, 'p1', { matchId: lmId });
+  check('checking your own holes does nothing', (await db.doc(`matches/${lmId}`).get()).data().result.holes.every((h) => !h.check));
+  await call(fns.checkMatchHoles, 'p2', { matchId: lmId, wrongHole: 3 });
+  check('a hole the other side calls wrong stops the winner finishing', await refused(call(fns.finalizeMatchScores, 'p1', { matchId: lmId })));
+  await call(fns.checkMatchHoles, 'p2', { matchId: lmId });
+  const holeOf = async (n) => (await db.doc(`matches/${lmId}`).get()).data().result.holes.find((h) => h.hole === n);
+  check('a yes to the rest leaves the wrong one wrong', (await holeOf(3)).check === 'wrong' && (await holeOf(4)).check === 'ok');
+  await call(fns.checkMatchHoles, 'p2', { matchId: lmId, rightHole: 3 });
+  check('a wrong tapped by mistake can be taken back', (await holeOf(3)).check === 'ok');
+  await call(fns.checkMatchHoles, 'p2', { matchId: lmId, wrongHole: 3 });
+  await call(fns.saveMatchHole, 'p1', { matchId: lmId, hole: 4, scores: { [lme1]: 4, [lme2]: 6 } });
+  check('saving the same score keeps the yes', (await holeOf(4)).check === 'ok');
+  await call(fns.saveMatchHole, 'p1', { matchId: lmId, hole: 4, scores: { [lme1]: 3, [lme2]: 6 } });
+  check('changing it needs a new one', !(await holeOf(4)).check);
+  await call(fns.saveMatchHole, 'p1', { matchId: lmId, hole: 3, scores: { [lme1]: 4, [lme2]: 5 } });
   const finRes = await call(fns.finalizeMatchScores, 'p1', { matchId: `${lm}_r1_m0` });
   const afterFin = (await db.doc(`matches/${lm}_r1_m0`).get()).data();
   check('finalize derives a net winner + margin, awaits confirmation', afterFin.status === 'awaitingConfirmation' && afterFin.result.winnerEntryId === lme1 && !!afterFin.result.margin, { s: afterFin.status, w: afterFin.result.winnerEntryId, m: afterFin.result.margin });
@@ -633,6 +649,15 @@ async function main() {
   check('a non-player cannot mark the tee time booked', bookNonPlayer);
   await call(fns.markTeeBooked, 'uu1', { matchId: `${rt}_r1_m0`, booked: true });
   check('a player marks the tee time booked', (await db.doc(`matches/${rt}_r1_m0`).get()).data().teeBooked?.by === 'uu1');
+  {
+    const mref = db.doc(`matches/${rt}_r1_m0`);
+    const t0 = (await mref.get()).data().scheduling.agreedTime.toMillis();
+    const book = (d) => call(fns.markTeeBooked, 'uu1', { matchId: mref.id, booked: true, teeTime: t0 + d * 60000 });
+    await book(52);
+    check('a match takes the exact time the course gave', (await mref.get()).data().scheduling.agreedTime.toMillis() === t0 + 52 * 60000);
+    check('booking again cannot creep further away', await refused(book(104)));
+    await book(0);
+  }
   await call(fns.markTeeBooked, 'uu1', { matchId: `${rt}_r1_m0`, booked: false });
   check('booking can be undone', !(await db.doc(`matches/${rt}_r1_m0`).get()).data().teeBooked);
 
@@ -1400,7 +1425,7 @@ async function main() {
   for (let h = 1; h <= 10; h++) await call(fns.saveMatchHole, 'ab1', { matchId: b3.mid, hole: h, scores: {}, wonBy: b3.ea });
   const live3 = await call(fns.finalizeMatchScores, 'ab1', { matchId: b3.mid });
   check('conceded holes count: 10 up with 8 to play', live3.margin === '10&8', live3);
-  check('a match scored in the app gives 2 hours', live3.final === false && hoursLeft(await mdoc(b3.mid)) > 1.9 && hoursLeft(await mdoc(b3.mid)) <= 2);
+  check('holes the other side never checked give them 24 hours', live3.final === false && hoursLeft(await mdoc(b3.mid)) > 23.9 && hoursLeft(await mdoc(b3.mid)) <= 24);
   await call(fns.disputeResult, 'ab2', { matchId: b3.mid, note: 'No' });
   await autoConfirmResults(Date.now() + 100 * H1);
   check('a disputed result waits for a ruling', (await mdoc(b3.mid)).status === 'awaitingConfirmation');
@@ -2169,10 +2194,18 @@ async function main() {
     const duel = db.doc('roundPosts/plan2');
     await duel.set({ ...base, format: 'singlesMatch', slotsTotal: 2, slotsFilled: 1 });
     await call(fns.joinRound, 'pl3', { postId: 'plan2' });
-    await call(fns.suggestTeeTime, 'pl3', { postId: 'plan2', placeId: 'swopeTest', teeTime: at });
+    await call(fns.suggestTeeTime, 'pl3', { postId: 'plan2', placeId: 'swopeTest', teeTime: at, give: 30 });
     const s2 = (await db.doc('roundPlans/plan2').get()).data().suggestions[0];
     await call(fns.answerTeeTime, 'pl1', { postId: 'plan2', suggestionId: s2.id, answer: 'yes' });
     const game = { templateId: 'headsUp', placeId: 'swopeTest', startsAt: at, entryFeeCents: 2000, payoutShape: 'winnerTakeAll', roundPostId: 'plan2' };
+    check('the game waits for a booked tee time', /Book the tee time first/.test(await said(call(fns.createInstantEvent, 'pl1', game))));
+    const min = 60000;
+    check('the exact time has to be near what they agreed', /You agreed on/.test(await said(call(fns.markRoundBooked, 'pl1', { postId: 'plan2', teeTime: at + 31 * min }))));
+    check('only a picture can be the confirmation', !!(await said(call(fns.markRoundBooked, 'pl1', { postId: 'plan2', teeTime: at + 7 * min, photo: 'data:text/html;base64,AAAA' }))));
+    await call(fns.markRoundBooked, 'pl1', { postId: 'plan2', teeTime: at + 7 * min, photo: 'data:image/jpeg;base64,AAAA' });
+    const now = (await duel.get()).data();
+    check('booking puts the exact time on the round', now.timing.fixedTime.toMillis() === at + 7 * min && now.timing.giveMinutes === null && (await db.doc('bookingPhotos/plan2').get()).exists);
+    game.startsAt = at + 7 * min;
     const outsider = await said(call(fns.createInstantEvent, 'pl4', game));
     check('someone outside the round cannot start its game', !!outsider, outsider);
     const started = await said(call(fns.createInstantEvent, 'pl1', game).then((r) => duel.get().then((d) => { if (d.data().gameId !== r.tournamentId) throw new Error('not linked'); })));
@@ -2191,7 +2224,11 @@ async function main() {
     check('a bracket cannot hold them', await refused(make({ formatId: 'singlesMatch', structure: 'bracket' })));
     const id = (await make()).tournamentId;
     await call(fns.publishTournament, 'org1', { tournamentId: id });
-    const field = { hg1: [3, 74], hg2: [8, 80], hg3: [12, 85], hg4: [18, 90], hg5: [22, 96], hg6: [30, 104] };
+    const field = {
+      hg1: [3, 74], hg2: [8, 80], hg7: [6, 79], hg8: [9, 82],
+      hg3: [12, 85], hg4: [18, 90], hg9: [14, 88], hg10: [16, 89],
+      hg5: [22, 96], hg6: [30, 104], hg11: [25, 99], hg12: [27, 101],
+    };
     const ent = {};
     for (const [u, [i]] of Object.entries(field)) { await makeUser(u, `Group ${u}`, i); ent[u] = (await call(fns.enterTournament, u, { tournamentId: id })).entryId; }
     await call(fns.closeRegistration, 'org1', { tournamentId: id });
@@ -2203,6 +2240,92 @@ async function main() {
     const won = (await db.collection('awards').where('tournamentId', '==', id).where('placement', '==', 'champion').get()).docs.map((d) => d.data());
     check('each group has its own winner', won.map((w) => w.userId).sort().join() === 'hg1,hg3,hg5', won.map((w) => [w.userId, w.placement, w.flight]));
     check('and each winner gets the full prize', won.every((w) => w.amountCents === 10000), won.map((w) => w.amountCents));
+  }
+
+  // ================= Holding a spot for a friend =================
+  {
+    console.log('\nHolding a spot for a friend');
+    const said = async (p) => { try { await p; return ''; } catch (x) { return x.message; } };
+    const { groupFriends, mergeSmallGroups } = require(path + '/lib/lib/holds.js');
+    const { holdSweep } = require(path + '/lib/holds.js');
+    const at = Date.now() + 12 * 86400000;
+    const make = async (over = {}) => {
+      const { tournamentId } = await call(fns.createTournament, 'org1', { formatId: 'grossFoursome', name: 'Bring A Friend', description: '', entryFeeCents: 0, adminFeePercent: 0, payoutTable: [], divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'sponsoredPrizes', minEntries: 2, maxEntries: 4, registrationOpens: Date.now() - 1000, registrationCloses: at - 86400000, structure: 'singleRound', roundDeadlineDays: 1, startsAt: at, hostPurse: [10000], hostNote: ' I am a regular golfer. ', ...over });
+      await call(fns.publishTournament, 'org1', { tournamentId });
+      return tournamentId;
+    };
+    for (let i = 1; i <= 8; i++) await makeUser(`hf${i}`, `Holder ${i}`, 4 + i * 2);
+    const id = await make();
+    const ref = db.doc(`tournaments/${id}`);
+    const ev = async () => (await ref.get()).data();
+    const enter = (u, inviteId) => call(fns.enterTournament, u, { tournamentId: id, ...(inviteId ? { inviteId } : {}) });
+    check('the host\'s own words are kept with the event', (await ev()).hostNote === 'I am a regular golfer.');
+    check('you have to be in to hold a spot', /Enter first/.test(await said(call(fns.holdSpot, 'hf1', { tournamentId: id }))));
+    await enter('hf1');
+    const h = await call(fns.holdSpot, 'hf1', { tournamentId: id });
+    check('a hold lasts two days at most', h.until > Date.now() + 47 * 3600000 && h.until <= Date.now() + 48 * 3600000);
+    check('asking again gives the same link', (await call(fns.holdSpot, 'hf1', { tournamentId: id })).inviteId === h.inviteId && (await ev()).holds.length === 1);
+    await enter('hf2');
+    check('only a quarter of the field can be held', /Too many spots/.test(await said(call(fns.holdSpot, 'hf2', { tournamentId: id }))));
+    await enter('hf3');
+    check('nobody else gets the held spot', /being held/.test(await said(enter('hf4'))));
+    check('not even with a made-up link', /being held/.test(await said(enter('hf4', 'nope'))));
+    await call(fns.joinWaitlist, 'hf5', { tournamentId: id });
+    await db.doc('blocks/hf6_hf1').set({ blockerId: 'hf6', blockedId: 'hf1' });
+    check('nor someone they blocked', /being held/.test(await said(enter('hf6', h.inviteId))));
+    await enter('hf4', h.inviteId);
+    check('the friend takes it', (await ev()).entryIds.length === 4 && (await ev()).holds[0].over === true);
+    check('and one link brings in one friend', !!(await said(enter('hf7', h.inviteId))));
+
+    const later = at + 7 * 86400000;
+    const id2 = await make({ startsAt: later, registrationCloses: later - 86400000 });
+    const ref2 = db.doc(`tournaments/${id2}`);
+    for (const u of ['hf1', 'hf2', 'hf3']) await call(fns.enterTournament, u, { tournamentId: id2 });
+    await call(fns.holdSpot, 'hf1', { tournamentId: id2 });
+    await call(fns.joinWaitlist, 'hf5', { tournamentId: id2 });
+    await holdSweep(Date.now());
+    check('the waitlist waits while a spot is held', (await ref2.get()).data().entryIds.length === 3);
+    const old = (await ref2.get()).data().holds.map((x) => ({ ...x, until: Timestamp.fromMillis(Date.now() - 1000) }));
+    await ref2.update({ holds: old });
+    await holdSweep(Date.now());
+    check('a hold that runs out goes to the waitlist', (await ref2.get()).data().entryIds.length === 4 && (await ref2.get()).data().waitlist.length === 0);
+    check('and cannot be taken out again', /already held/.test(await said(call(fns.holdSpot, 'hf1', { tournamentId: id2 }))));
+
+    const g = (n) => ({ id: `e${n}`, userIds: [`u${n}`] });
+    const together = groupFriends([[1, 2, 3, 4].map(g), [5, 6, 7, 8].map(g)], [['u1', 'u8'], ['u5', 'u6']]);
+    check('friends land in the same group and sizes hold', together.every((x) => x.length === 4) && together.some((x) => ['u1', 'u8'].every((u) => x.some((e) => e.userIds[0] === u))) && together.some((x) => ['u5', 'u6'].every((u) => x.some((e) => e.userIds[0] === u))), together.map((x) => x.map((e) => e.id)));
+    const three = [{ min: -10, max: 9.9 }, { min: 10, max: 18.9 }, { min: 19, max: 54 }];
+    const merged = mergeSmallGroups(three, [5, 11, 12, 13, 14, 20, 21, 22, 23]);
+    check('one low handicap alone plays with the next group', merged.length === 2 && merged[0].min === -10 && merged[0].max === 18.9, merged);
+    check('a short high group joins the one below', JSON.stringify(mergeSmallGroups(three, [1, 2, 3, 4, 11, 12, 13, 14, 25]).map((x) => x.max)) === '[9.9,54]');
+    check('a tiny field is one group', mergeSmallGroups(three, [5, 12, 30]).length === 1);
+  }
+
+  // ================= A match that can't be finished =================
+  {
+    console.log('\nStopping a match');
+    const past = Timestamp.fromMillis(Date.now() - 3 * 3600000);
+    const setUp = async (id, maxEntries) => {
+      await db.doc(`tournaments/${id}`).set({ marketId: 'kc', name: 'Rainy Day', formatId: 'singlesMatch', entryFeeCents: 0, adminFeePercent: 0, maxEntries, entryIds: [`${id}a`, `${id}b`], status: 'inProgress' });
+      for (const [s, u] of [['a', 'hf1'], ['b', 'hf2']]) await db.doc(`entries/${id}${s}`).set({ tournamentId: id, userIds: [u], captainId: u, displayNames: [u], status: 'active', paymentStatus: 'captured' });
+      await db.doc(`matches/${id}_m`).set({ tournamentId: id, round: 1, entryIds: [`${id}a`, `${id}b`], status: 'scheduled', scheduling: { agreedTime: past, availabilityLog: [] }, result: { holes: [{ hole: 1, scores: {}, winnerEntryId: `${id}a` }] } });
+      return async () => (await db.doc(`matches/${id}_m`).get()).data();
+    };
+    const one = await setUp('stop1', 2);
+    const stop = (u, id, answer) => call(fns.stopMatch, u, { matchId: `${id}_m`, answer });
+    check('an outsider cannot stop it', await refused(stop('hf3', 'stop1')));
+    await stop('hf1', 'stop1');
+    check('one side alone cannot call it off', (await one()).status === 'scheduled' && (await refused(stop('hf1', 'stop1', 'yes'))));
+    await stop('hf2', 'stop1', 'no');
+    check('a no keeps it going', (await one()).status === 'scheduled' && (await one()).stopAskedBy === null);
+    await stop('hf1', 'stop1');
+    await stop('hf2', 'stop1', 'yes');
+    check('both agreeing calls a single match off', (await one()).status === 'voided');
+    const two = await setUp('stop2', 8);
+    await stop('hf1', 'stop2');
+    await stop('hf2', 'stop2', 'yes');
+    const m2 = await two();
+    check('a bracket match picks a new day and keeps its holes', m2.status === 'scheduling' && m2.scheduling.agreedTime === null && m2.result.holes.length === 1 && m2.scheduling.deadline.toMillis() > Date.now() + 6 * 86400000, m2);
   }
 
   // ================= Asking golfers you know into a round =================
@@ -2229,7 +2352,7 @@ async function main() {
     const lines = (await db.collection('threads/inv1/messages').orderBy('createdAt').get()).docs.map((d) => d.data());
     check('the chat says who was invited, joined and left', lines.map((l) => l.text).join('|') === 'Inviter 1 invited Inviter 2.|Inviter 2 joined.|Inviter 2 left.' && lines.every((l) => l.kind === 'update'), lines);
     const planLines = (await db.collection('threads/plan1/messages').orderBy('createdAt').get()).docs.map((d) => d.data().text);
-    check('and when a time is suggested, agreed and booked', /suggested/.test(planLines.join()) && planLines.some((t) => t.startsWith('Everyone agreed on')) && planLines.at(-1).endsWith('booked the tee time.'), planLines);
+    check('and when a time is suggested, agreed and booked', /suggested/.test(planLines.join()) && planLines.some((t) => t.startsWith('Everyone agreed on')) && /booked/.test(planLines.at(-1)), planLines);
   }
 
   console.log(`\n========== ${pass} passed, ${fail} failed ==========`);

@@ -51,6 +51,7 @@ export async function boardSweep(now: number) {
       guests?: Record<string, number>;
     };
     await d.ref.update({ status: 'completed' });
+    await db.doc(`bookingPhotos/${d.id}`).delete(); // the confirmation has done its job
 
     // Nudge the group to log scores, only if anyone actually joined. Attendance
     // isn't touched here: the round counts when a groupmate vouches for it.

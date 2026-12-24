@@ -8,6 +8,7 @@ import { Button, Field, Num } from '@/components/ui';
 import { CourseSearch } from '@/features/courses/CourseSearch';
 import { createTournament, publishTournament } from '@/lib/callable';
 import { WHY_MATCH_PLAY } from '@/lib/games';
+import { useAuth } from '@/context/AuthContext';
 import { formatCents } from '@/lib/money';
 import { HandicapGroups, useHandicapGroups } from './HandicapGroups';
 import { HandicapRange, useHandicapRange } from './HandicapRange';
@@ -24,6 +25,7 @@ export function HostEventForm() {
   const [game, setGame] = useState(GAMES[0]);
   const [name, setName] = useState('');
   const [note, setNote] = useState('');
+  const { profile } = useAuth();
   const [course, setCourse] = useState<{ placeId: string; name: string } | null>(null);
   const [when, setWhen] = useState('');
   const [spots, setSpots] = useState('24');
@@ -32,6 +34,15 @@ export function HostEventForm() {
   const [limited, setLimited] = useState(false);
   const range = limited ? who.range : null;
   const groups = limited ? null : split.groups;
+  // Starts written for whoever runs The Draw. Another host says it their own way.
+  const [ownWhy, setWhy] = useState<string | null>(null);
+  const why =
+    ownWhy ??
+    (profile?.role === 'admin'
+      ? `I'm a regular golfer here in Kansas City, putting up the prizes myself so people try The Draw.${
+          groups || range ? " Most golfers aren't scratch, so you play against people with a handicap close to yours." : ''
+        }`
+      : '');
   const cashRisksStatus = !!groups || (range !== null && range[0] > -10);
   const [prizes, setPrizes] = useState(['', '', '']);
   const [busy, setBusy] = useState(false);
@@ -70,6 +81,7 @@ export function HostEventForm() {
         placeId: course.placeId,
         startsAt,
         hostPurse: purse,
+        hostNote: purse.length ? why.trim() || null : null,
         strokes: 'none',
         handicapGroups: groups,
         ...(range ? { eligibility: { indexRange: range, requiresGhinVerified: who.verifiedOnly } } : {}),
@@ -163,6 +175,12 @@ export function HostEventForm() {
             You pay winners yourself. The Draw takes nothing and tracks what you still owe.
           </p>
         </div>
+
+        {total > 0 && (
+          <Field label="Why you're doing this" hint="Shown at the top of the event, with your name and photo.">
+            <textarea className="field-input min-h-20" maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} />
+          </Field>
+        )}
 
         <Field label="Anything players should know (optional)">
           <textarea className="field-input min-h-20" maxLength={600} placeholder="Green fee, carts, where to meet" value={note} onChange={(e) => setNote(e.target.value)} />

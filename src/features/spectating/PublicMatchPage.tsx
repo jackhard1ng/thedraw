@@ -5,7 +5,10 @@
  * either player from here (spec §5). This is a read-only view; no actions that
  * change the match.
  */
+import { useEffect, useState } from 'react';
+import { doc, getDoc } from 'firebase/firestore';
 import { useParams } from 'react-router-dom';
+import { db } from '@/lib/firebase';
 import { flightLabel, formatIndex } from '@/lib/handicap';
 import { Badge, Card, Num, Rule, Spinner } from '@/components/ui';
 import { roundLabel } from '@/lib/education';
@@ -20,7 +23,8 @@ import {
   useUsers,
   type EntryWithId,
 } from '@/features/tournaments/useTournaments';
-import type { MatchStatus, User } from '@/types/models';
+import { MatchLiveScore } from '@/features/matches/MatchLiveScore';
+import type { Course, MatchStatus, User } from '@/types/models';
 import { EntryLinks } from '@/components/PlayerLink';
 import { FollowButton } from './FollowButton';
 
@@ -69,6 +73,16 @@ export function PublicMatchPage() {
   const entryList = useTournamentEntries(match?.tournamentId);
   const users = useUsers((entryList ?? []).flatMap((e) => e.userIds));
 
+  const placeId = match?.scheduling.placeId;
+  const [course, setCourse] = useState<Course | null>(null);
+  useEffect(() => {
+    if (!placeId) return;
+    getDoc(doc(db, 'courses', placeId)).then(
+      (s) => setCourse(s.exists() ? (s.data() as Course) : null),
+      () => setCourse(null),
+    );
+  }, [placeId]);
+
   if (loading) return <Spinner />;
   if (!match) {
     return (
@@ -86,6 +100,9 @@ export function PublicMatchPage() {
   const winner = match.result.winnerEntryId;
   const winnerEntry = twoEntries.find((e) => e.id === winner); // undefined until the entries load
 
+  const live = match.status === 'scheduled' && (match.result.holes ?? []).length > 0 && twoEntries.length === 2;
+  const names = Object.fromEntries(twoEntries.map((e) => [e.id, entryDisplay(e, users).name]));
+
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
       <div className="text-center">
@@ -94,6 +111,12 @@ export function PublicMatchPage() {
         </p>
         <h1 className="mt-1 text-2xl text-tournament">{roundLabel(remaining)}</h1>
       </div>
+
+      {live && (
+        <div className="mt-6">
+          <MatchLiveScore match={match} entries={twoEntries} course={course} nameOf={(e) => names[e] ?? ''} />
+        </div>
+      )}
 
       <Card className="mt-6 p-5">
         <div className="flex items-start gap-3">
@@ -113,7 +136,7 @@ export function PublicMatchPage() {
           </p>
         ) : match.status === 'scheduled' ? (
           <p className="text-center text-sm text-ink-soft">
-            Tees off {formatTeeTime(match.scheduling.agreedTime)}
+            {live ? 'Teed off' : 'Tees off'} {formatTeeTime(match.scheduling.agreedTime)}
           </p>
         ) : match.status === 'scheduling' ? (
           <p className="text-center text-sm text-ink-soft">

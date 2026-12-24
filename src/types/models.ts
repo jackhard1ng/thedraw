@@ -233,6 +233,10 @@ export interface RoundPost {
     flexibleDays: string[] | null; // e.g. ["saturday"]
     /** Times of day that work, from lib/roundWhen. Absent or empty = any. */
     partsOfDay?: string[] | null;
+    /** The time they'd like, "09:00", before a day is picked. */
+    around?: string | null;
+    /** Minutes either side that work too. Cleared once a tee time is booked. */
+    giveMinutes?: number | null;
   };
   course: {
     mode: CourseSelectMode;
@@ -396,6 +400,10 @@ export interface Tournament {
   /** Players must confirm before the tee time or lose the spot. */
   confirmRequired?: boolean;
   waitlist?: string[];
+  /** Spots kept for friends, one per player. */
+  holds?: { by: string; byName: string; until: Ts; over?: boolean }[];
+  /** Why the host put up prizes, in their own words. */
+  hostNote?: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -516,6 +524,8 @@ export interface Match {
     availabilityLog: { entryId: string; dates: Ts[]; submittedAt: Ts }[];
     extensionsUsed: Record<string, boolean>;
     agreedTime: Ts | null;
+    /** What they agreed on, before the course's exact time replaced it. */
+    agreedAround?: Ts | null;
     /** The round's set tee time, played unless both agree on another by `playBy`. */
     defaultTime?: Ts | null;
     playBy?: Ts | null;
@@ -546,6 +556,8 @@ export interface Match {
   scorekeeperUid?: string | null;
   /** The explicit "I booked the tee time at the course" handoff (#3). */
   teeBooked?: { by: string; at: Ts } | null;
+  /** The side that asked to stop a match that can't be finished. */
+  stopAskedBy?: string | null;
   /**
    * Present ONLY when the booker prepaid and opted to split (§5). Default is
    * green fees paid individually at the course — no money through the app.
@@ -564,6 +576,9 @@ export interface HoleResult {
   hole: number;
   scores: Record<string, number>; // entryId -> strokes
   winnerEntryId: string | null;
+  /** The side that typed it in, and whether the other side agrees. */
+  by?: string;
+  check?: 'ok' | 'wrong' | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -757,6 +772,7 @@ export interface TeeSuggestion {
   by: string;
   placeId: string;
   at: Ts;
+  give?: number;
   okBy: string[];
 }
 export interface ChatMessage {

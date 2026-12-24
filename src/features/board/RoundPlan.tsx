@@ -8,11 +8,13 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { answerTeeTime, confirmTeeTime, markRoundBooked, suggestTeeTime } from '@/lib/callable';
 import { formatTeeTime, toLocalInput } from '@/lib/format';
-import { Button, Field } from '@/components/ui';
+import { Button, Choice, Field } from '@/components/ui';
 import { PlayerLink } from '@/components/PlayerLink';
 import { CourseSearch } from '@/features/courses/CourseSearch';
 import { useCourseNames } from '@/features/courses/CourseNames';
 import { shortCourse, useCourseName } from '@/features/courses/useCourseName';
+import { GIVES, giveText, USUAL_GIVE } from '@/lib/roundWhen';
+import { BookIt } from './BookIt';
 import type { TeeSuggestion, User } from '@/types/models';
 import type { PostWithId } from './useRoundPosts';
 
@@ -39,12 +41,13 @@ function useCall() {
   };
 }
 
-function PickTime({ post, label, onPick, onCancel }: { post: PostWithId; label: string; onPick: (placeId: string, at: number) => Promise<boolean>; onCancel: () => void }) {
+function PickTime({ post, label, exact = false, onPick, onCancel }: { post: PostWithId; label: string; exact?: boolean; onPick: (placeId: string, at: number, give: number) => Promise<boolean>; onCancel: () => void }) {
   const wanted = post.course.placeId ? [post.course.placeId] : (post.course.preferredPlaceIds ?? []);
   const names = useCourseNames(wanted);
   const [course, setCourse] = useState<{ id: string; name: string } | null>(null);
   const [other, setOther] = useState(false);
   const [when, setWhen] = useState('');
+  const [give, setGive] = useState<number>(post.timing.giveMinutes ?? USUAL_GIVE);
   const [busy, setBusy] = useState(false);
   const at = when ? new Date(when).getTime() : 0;
   const past = !!at && at <= Date.now();
@@ -76,17 +79,22 @@ function PickTime({ post, label, onPick, onCancel }: { post: PostWithId; label: 
         {(other || wanted.length === 0) && <CourseSearch onSelect={(c) => setCourse({ id: c.placeId, name: c.name })} />}
         {other && course && <p className="mt-1 text-sm">{course.name}</p>}
       </Field>
-      <Field label="Tee time">
+      <Field label={exact ? 'Exact tee time' : 'Around when?'}>
         <input type="datetime-local" className="field-input tnum" min={toLocalInput(Date.now())} value={when} onChange={(e) => setWhen(e.target.value)} />
       </Field>
       {past && <p className="text-sm text-error">That time has already passed.</p>}
+      {!exact && (
+        <Field label="Give or take" group>
+          <Choice options={GIVES.map((g) => ({ value: g as number, label: giveText(g) }))} value={give} onPick={setGive} />
+        </Field>
+      )}
       <div className="flex gap-2">
         <Button
           className="flex-1"
           disabled={!placeId || !at || past || busy}
           onClick={async () => {
             setBusy(true);
-            if (!(await onPick(placeId!, at))) setBusy(false);
+            if (!(await onPick(placeId!, at, give))) setBusy(false);
           }}
         >
           {busy ? 'Saving…' : label}
@@ -109,7 +117,7 @@ function SuggestionRow({ s, post, uid, users, call }: { s: TeeSuggestion; post: 
   const past = s.at.toMillis() <= Date.now();
   return (
     <li className="border-t-[3px] border-ink py-4">
-      <p className="font-display text-lg font-bold leading-tight">{formatTeeTime(s.at)}</p>
+      <p className="font-display text-lg font-bold leading-tight">{formatTeeTime(s.at)} ± {giveText(s.give ?? USUAL_GIVE)}</p>
       <p className="mt-0.5 font-semibold">{course ? shortCourse(course) : ''}</p>
       <p className="mt-0.5 text-sm text-ink-soft">
         {s.by === uid ? 'You suggested this' : <>Suggested by <PlayerLink uid={s.by} name={users[s.by]?.displayName ?? 'a player'} /></>}
@@ -165,19 +173,23 @@ export function RoundPlan({ post, uid, users }: { post: PostWithId; uid: string;
     <section className="mt-8">
       <h2 className="text-2xl">{agreed ? 'Book the tee time' : 'Pick a course and time'}</h2>
       {agreed ? (
+        <>
         <div className="mt-3 bg-ink p-4 text-white">
-          <p className="font-display text-xl font-bold leading-tight">{formatTeeTime(post.timing.fixedTime)}</p>
+          <p className="font-display text-xl font-bold leading-tight">{formatTeeTime(post.timing.fixedTime)} ± {giveText(post.timing.giveMinutes ?? USUAL_GIVE)}</p>
           <p className="font-semibold">{course ?? ''}</p>
-          <p className="mt-2 text-sm">One of you calls or books online for the group. Say so here once it's done.</p>
-          <Button className="mt-3 w-full !bg-white !text-ink" disabled={call.busy} onClick={() => call.run(() => markRoundBooked({ postId: post.id }))}>
-            I booked it
-          </Button>
+          <p className="mt-2 text-sm">One of you books it with the course.</p>
         </div>
+        <BookIt
+          agreed={post.timing.fixedTime!.toMillis()}
+          give={post.timing.giveMinutes ?? USUAL_GIVE}
+          onBook={(teeTime, photo) => markRoundBooked({ postId: post.id, teeTime, photo })}
+        />
+        </>
       ) : (
         <p className="mt-1 text-sm text-ink-soft">
           {alone
-            ? 'Nobody has joined yet. When someone does, you settle this together here.'
-            : 'Suggest one. When everyone says it works, it’s set and one of you books it.'}
+            ? 'You settle this together once someone joins.'
+            : 'Once everyone says yes, one of you books it.'}
         </p>
       )}
 
@@ -193,11 +205,12 @@ export function RoundPlan({ post, uid, users }: { post: PostWithId; uid: string;
       {form ? (
         <PickTime
           post={post}
+          exact={form === 'set'}
           label={form === 'set' ? 'Set the tee time' : 'Suggest it'}
           onCancel={() => setForm(null)}
-          onPick={async (placeId, at) => {
+          onPick={async (placeId, at, give) => {
             const ok = await call.run(() =>
-              form === 'set' ? confirmTeeTime({ postId: post.id, teeTime: at, placeId, courseName: null }) : suggestTeeTime({ postId: post.id, placeId, teeTime: at }),
+              form === 'set' ? confirmTeeTime({ postId: post.id, teeTime: at, placeId, courseName: null }) : suggestTeeTime({ postId: post.id, placeId, teeTime: at, give }),
             );
             if (ok) setForm(null);
             return ok;

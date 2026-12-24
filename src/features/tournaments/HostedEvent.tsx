@@ -3,9 +3,11 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Button, Card, Num, SectionHeader } from '@/components/ui';
 import { confirmAttendance, hostPrizes, joinWaitlist, markHostPrizePaid, markNoShow, type HostPrize } from '@/lib/callable';
+import { Avatar } from '@/features/photos/Avatar';
 import { formatCents } from '@/lib/money';
 import { formatTeeTime } from '@/lib/format';
 import type { Entry, Tournament } from '@/types/models';
+import { spotsTaken } from './spots';
 import { useTournamentsAnywhere } from './useTournaments';
 
 const HOUR = 3_600_000;
@@ -44,7 +46,7 @@ export function FeaturedEvent() {
     .filter((t) => t.status === 'open' && purseTotal(t) > 0)
     .sort((a, b) => (a.startsAt?.toMillis() ?? Infinity) - (b.startsAt?.toMillis() ?? Infinity))[0];
   if (!next) return null;
-  const left = next.maxEntries - next.entryIds.length;
+  const left = next.maxEntries - spotsTaken(next);
   return (
     <Link to={`/tournaments/${next.id}`} className="mb-6 block bg-ink p-5 text-white hover:bg-tournament-soft">
       <span className="block font-display text-2xl font-extrabold leading-tight">{next.name}</span>
@@ -59,11 +61,30 @@ export function FeaturedEvent() {
   );
 }
 
+/** Free entry with real prizes makes people look for the catch, so the host says why. */
+export function HostNote({ tournament, host }: { tournament: Tournament; host?: { displayName: string } }) {
+  if (!tournament.hostNote) return null;
+  return (
+    <div className="mt-4 flex items-start gap-3 border-[3px] border-ink bg-white p-4">
+      <Avatar uid={tournament.createdBy} name={host?.displayName ?? tournament.creatorName} />
+      <div className="min-w-0">
+        <p className="font-display text-lg font-bold">Why it's free</p>
+        <p className="mt-1 whitespace-pre-line">{tournament.hostNote}</p>
+        {host && (
+          <Link to={`/players/${tournament.createdBy}`} className="mt-1 inline-flex min-h-11 items-center text-sm font-bold underline underline-offset-4">
+            {host.displayName}
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export function Purse({ tournament }: { tournament: Tournament }) {
   if (!purseTotal(tournament)) return null;
   return (
     <div className="divide-y divide-rule">
-      {tournament.handicapGroups && <p className="py-2 font-semibold">In each group</p>}
+      {tournament.handicapGroups && <p className="py-2 font-semibold">In each group. A group with fewer than four plays with the next one.</p>}
       {tournament.hostPurse!.map((c, i) => (
         <div key={i} className="flex justify-between py-2">
           <span className="text-ink">{['1st', '2nd', '3rd'][i] ?? `${i + 1}th`}</span>

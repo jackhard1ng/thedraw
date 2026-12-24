@@ -66,6 +66,7 @@ export {
   postGroupTotals,
   saveMatchHole,
   finalizeMatchScores,
+  checkMatchHoles,
 } from './live';
 
 export {
@@ -116,3 +117,5 @@ export { ratePlayer } from './feedback';
 export { setTeeCost, markTeeShare } from './teecost';
 
 export { tick, confirmTick } from './scheduled';
+export { holdSpot } from './holds';
+export { stopMatch } from './stoppage';

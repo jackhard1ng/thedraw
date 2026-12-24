@@ -18,7 +18,7 @@ import { db, Timestamp, requireAuth, requireActive } from './shared';
 import { notify } from './lib/notify';
 import type { SidePots } from './engine/holegames';
 import { netMatchState, type HoleEntry } from './engine/scoring';
-import { EARLY_START_MS, LIVE_CONFIRM_HOURS, RESULT_CONFIRM_HOURS } from './engine/scheduling';
+import { EARLY_START_MS, RESULT_CONFIRM_HOURS } from './engine/scheduling';
 import { askToConfirm, finalizeMatch } from './matches';
 import { isHoleGameEvent } from './tournaments';
 import { maybeCompleteTournament } from './completion';
@@ -332,13 +332,67 @@ export const saveMatchHole = onCall<{ matchId: string; hole: number; scores: Rec
   if (!wonBy && Object.keys(scores).length < 2) {
     throw new HttpsError('invalid-argument', 'Enter both scores, or mark the hole as conceded.');
   }
+  const mySide = await entryOf(uid, m.entryIds);
+  if (!mySide) throw new HttpsError('permission-denied', 'Only a player in this match can enter scores.');
   // In a transaction: two quick saves on a slow signal must not drop a hole.
   await db.runTransaction(async (tx) => {
     const cur = (await tx.get(ref)).data() as { status: string; result: { holes?: HoleEntry[] | null } };
     if (cur.status !== 'scheduled') throw new HttpsError('failed-precondition', 'The result is already in.');
-    const holes = (cur.result?.holes ?? []).filter((h) => h.hole !== hole);
-    tx.update(ref, { 'result.holes': [...holes, { hole, scores, winnerEntryId: wonBy }] });
+    const holes = cur.result?.holes ?? [];
+    const was = holes.find((h) => h.hole === hole);
+    // Saving the same thing again keeps the other side's yes. Anything else needs a new one.
+    const same = !!was && (was.winnerEntryId ?? null) === wonBy && m.entryIds.every((id) => was.scores[id] === scores[id]);
+    if (same && was.by === mySide) return;
+    tx.update(ref, {
+      'result.holes': [
+        ...holes.filter((h) => h.hole !== hole),
+        // Typing in what the other side already had is agreeing with it.
+        { hole, scores, winnerEntryId: wonBy, by: same && was.by ? was.by : mySide, check: same && was.by ? 'ok' : null },
+      ],
+    });
   });
+  return { ok: true };
+});
+
+/**
+ * The side that didn't type the scores in says whether they're right: every
+ * hole so far, or one that's wrong. With only two people there, this is what
+ * stands in for a witness, so it's asked while both still remember the hole.
+ */
+export const checkMatchHoles = onCall<{ matchId: string; wrongHole?: number | null; rightHole?: number | null }>(async (req) => {
+  const uid = requireAuth(req.auth);
+  await requireActive(uid);
+  const ref = db.doc(`matches/${req.data.matchId}`);
+  const m = (await ref.get()).data() as { entryIds: [string, string] } | undefined;
+  if (!m) throw new HttpsError('not-found', 'Match not found.');
+  const mySide = await entryOf(uid, m.entryIds);
+  if (!mySide) throw new HttpsError('permission-denied', 'You are not in this match.');
+  const wrong = req.data.wrongHole ?? null;
+  const right = req.data.rightHole ?? null; // taking back a "wrong"
+  const by = await db.runTransaction(async (tx) => {
+    const cur = (await tx.get(ref)).data() as { status: string; scorekeeperUid?: string | null; result: { holes?: HoleEntry[] | null } };
+    if (cur.status !== 'scheduled') throw new HttpsError('failed-precondition', 'The result is already in.');
+    const holes = cur.result?.holes ?? [];
+    const theirs = (h: HoleEntry) => !!h.by && h.by !== mySide;
+    if (wrong !== null && !holes.some((h) => h.hole === wrong && theirs(h))) {
+      throw new HttpsError('failed-precondition', 'The other side hasn’t entered that hole.');
+    }
+    tx.update(ref, {
+      'result.holes': holes.map((h) =>
+        !theirs(h) ? h : wrong !== null ? (h.hole === wrong ? { ...h, check: 'wrong' } : h) : h.check === 'wrong' && h.hole !== right ? h : { ...h, check: 'ok' },
+      ),
+    });
+    return cur.scorekeeperUid;
+  });
+  if (wrong !== null && by && by !== uid) {
+    await notify({
+      userId: by,
+      title: `Hole ${wrong} doesn’t match`,
+      body: 'Your opponent has a different score. Sort it out now and save the hole again.',
+      deadlineCritical: true,
+      link: `/matches/${req.data.matchId}`,
+    });
+  }
   return { ok: true };
 });
 
@@ -398,6 +452,13 @@ export const finalizeMatchScores = onCall<{ matchId: string }>(async (req) => {
   const keeperEntry = await entryOf(uid, m.entryIds);
   if (!keeperEntry) throw new HttpsError('permission-denied', 'Only a player in this match can finish it.');
   const { margin, winnerEntryId } = state;
+  const winning = winnerEntryId === keeperEntry;
+  const off = holes.find((h) => h.check === 'wrong');
+  if (winning && off) {
+    throw new HttpsError('failed-precondition', `Your opponent says hole ${off.hole} is wrong. Fix it together, or report the result with a photo of the card.`);
+  }
+  // Every hole has a yes from the other side, so there's nothing left to ask.
+  const allAgreed = holes.every((h) => (h.by === keeperEntry ? h.check === 'ok' : !!h.by));
   await db.runTransaction(async (tx) => {
     const cur = (await tx.get(ref)).data() as { status: string };
     if (cur.status !== 'scheduled') throw new HttpsError('failed-precondition', 'The result is already in.');
@@ -406,15 +467,19 @@ export const finalizeMatchScores = onCall<{ matchId: string }>(async (req) => {
       'result.submittedAt': Timestamp.now(),
       'result.winnerEntryId': winnerEntryId,
       'result.margin': margin,
-      'result.confirmDeadline': Timestamp.fromMillis(Date.now() + LIVE_CONFIRM_HOURS * 3_600_000),
+      'result.confirmDeadline': Timestamp.fromMillis(Date.now() + RESULT_CONFIRM_HOURS * 3_600_000),
       status: 'awaitingConfirmation',
     });
   });
   // A scorekeeper posting their own loss has already confirmed it.
-  if (winnerEntryId !== keeperEntry) {
+  if (!winning) {
     await finalizeMatch(req.data.matchId, keeperEntry);
     return { ok: true, margin, final: true };
   }
-  await askToConfirm(m, keeperEntry, req.data.matchId, margin, LIVE_CONFIRM_HOURS);
+  if (allAgreed) {
+    await finalizeMatch(req.data.matchId, winnerEntryId === m.entryIds[0] ? m.entryIds[1] : m.entryIds[0]);
+    return { ok: true, margin, final: true };
+  }
+  await askToConfirm(m, keeperEntry, req.data.matchId, margin, RESULT_CONFIRM_HOURS);
   return { ok: true, margin, final: false };
 });

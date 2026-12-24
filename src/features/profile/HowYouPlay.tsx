@@ -12,7 +12,7 @@ import type { CoursePick } from '@/features/courses/CourseSearch';
 import type { AboutGolfer, User } from '@/types/models';
 
 const MAX_LINE = 160;
-const GETS = { walk: 'Walks', ride: 'Rides', either: 'Walks or rides' };
+const GETS = { ride: 'Cart', walk: 'Walks', either: 'Cart or walking' };
 const PLAYS = { fun: 'For fun', money: 'For a stake', either: 'For fun or a stake' };
 
 export const hasAbout = (a: AboutGolfer | null | undefined) =>
@@ -54,7 +54,7 @@ export function ProfileNudge({ user }: { user: User }) {
     <div className="mb-6 border-[3px] border-ink bg-white p-4 sm:flex sm:items-center sm:justify-between sm:gap-6">
       <div>
         <p className="font-display text-lg font-bold">Tell people how you play</p>
-        <p className="mt-1 text-sm text-ink-soft">Your home course, the days you're free, walking or riding. It helps someone decide to join you.</p>
+        <p className="mt-1 text-sm text-ink-soft">Your home course, the days you're free, what you play for.</p>
       </div>
       <div className="mt-3 flex shrink-0 gap-2 sm:mt-0">
         <Link to="/me?edit=play" className="btn-primary">
@@ -130,11 +130,11 @@ export function EditHowYouPlay({ userId, about, onDone }: { userId: string; abou
       <Field label="Times you're usually free" group>
         <Several options={PARTS} value={parts} onChange={setParts} />
       </Field>
-      <Field label="Walk or ride?" group>
+      <Field label="Cart or walking?" group>
         <Choice
           options={[
+            { value: 'ride', label: 'Cart' },
             { value: 'walk', label: 'Walk' },
-            { value: 'ride', label: 'Ride' },
             { value: 'either', label: 'Either' },
           ]}
           value={gets}

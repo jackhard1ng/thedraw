@@ -102,8 +102,7 @@ export function TeeCost({ scope, id, uid }: { scope: 'match' | 'post'; id: strin
       ) : !tab ? (
         <>
           <p className="mt-1 text-sm text-ink-soft">
-            Does the course want everything paid up front? Post the price here first, so everyone agrees to their share
-            before you book.
+            Does one of you have to pay for everyone? Get a yes on the price first.
           </p>
           <Button variant="ghost" className="mt-3 w-full" onClick={() => setForm({ price: '', payTo: '' })}>
             I'm paying up front
@@ -165,7 +164,7 @@ export function TeeCost({ scope, id, uid }: { scope: 'match' | 'post'; id: strin
           )}
         </>
       )}
-      <p className="mt-3 text-xs text-ink-soft">Everyone pays for their own tee time. If one player has to pay the course up front, this keeps track of who owes them. The Draw never handles green fees. If plans change, the course's refund policy applies.</p>
+      <p className="mt-3 text-xs text-ink-soft">The Draw only keeps track. It never handles green fees.</p>
       {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </Card>
   );

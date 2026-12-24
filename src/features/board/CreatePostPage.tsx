@@ -9,7 +9,7 @@ import { addDoc, collection, serverTimestamp, Timestamp } from 'firebase/firesto
 import { db, DEFAULT_MARKET_ID } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { toLocalInput } from '@/lib/format';
-import { DAYS, PARTS } from '@/lib/roundWhen';
+import { DAYS, GIVES, giveText, USUAL_GIVE } from '@/lib/roundWhen';
 import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import { WHY_MATCH_PLAY } from '@/lib/games';
 import { usePaidOpen } from '@/lib/usePaidOpen';
@@ -44,7 +44,8 @@ export function CreatePostPage() {
   const [booked, setBooked] = useState(false);
   const [courses, setCourses] = useState<CoursePick[]>([]);
   const [days, setDays] = useState<string[]>([]);
-  const [parts, setParts] = useState<string[]>([]);
+  const [around, setAround] = useState('');
+  const [give, setGive] = useState<number>(USUAL_GIVE);
   const [course, setCourse] = useState<CoursePick | null>(null);
   const [terms, setTerms] = useState<HostTerms>(NO_TERMS);
   const [teeTime, setTeeTime] = useState(''); // datetime-local string
@@ -119,7 +120,8 @@ export function CreatePostPage() {
           windowStart: null,
           windowEnd: null,
           flexibleDays: booked ? null : DAYS.filter((d) => days.includes(d)),
-          partsOfDay: booked || !parts.length ? null : parts,
+          around: booked || !around ? null : around,
+          giveMinutes: booked || !around ? null : give,
         },
         course: {
           mode: booked ? 'specific' : 'flexible',
@@ -157,7 +159,7 @@ export function CreatePostPage() {
   return (
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-6">
       <h1 className="text-3xl">Post a round</h1>
-      <p className="mt-2 text-ink-soft">Say what you want to play. You don't need a tee time yet.</p>
+      <p className="mt-2 text-ink-soft">You don't need a tee time yet.</p>
       {invited && <p className="mt-4 bg-ink p-4 font-semibold text-white">We'll invite {invited.displayName} as soon as you post it.</p>}
 
       <div className="mt-6 space-y-7">
@@ -175,7 +177,7 @@ export function CreatePostPage() {
               </button>
             ))}
           </div>
-          {(duel || game.pairs) && <p className="mt-2 text-sm text-ink-soft">Match play, hole by hole. {WHY_MATCH_PLAY}</p>}
+          {(duel || game.pairs) && <p className="mt-2 text-sm text-ink-soft">Match play. {WHY_MATCH_PLAY}</p>}
         </Field>
 
         {game.pairs ? (
@@ -243,27 +245,27 @@ export function CreatePostPage() {
           </>
         ) : (
           <>
-            <Field label="Courses you'd like to play" hint="Up to five. Leave it empty if you'll play anywhere." group>
+            <Field label="Courses you'd like to play" hint="Up to five, or leave it empty for any." group>
               <CourseListPicker value={courses} onChange={setCourses} />
             </Field>
             <Field label="Days that work" group>
               <Several options={DAYS.map((d) => ({ id: d, label: d[0].toUpperCase() + d.slice(1, 3) }))} value={days} onChange={setDays} />
             </Field>
-            <Field label="Times that work" hint="Leave it empty if any time is fine." group>
-              <Several options={PARTS} value={parts} onChange={setParts} />
+            <Field label="Tee time you'd like" hint={around ? undefined : 'Leave it empty for any time.'}>
+              <input type="time" className="field-input tnum" value={around} onChange={(e) => setAround(e.target.value)} />
             </Field>
-            <p className="border-l-[3px] border-ink pl-3 text-sm">
-              When someone joins, you pick the exact course and time together on the round's page. Then one of you books it.
-            </p>
+            {around && (
+              <Field label="Give or take" group>
+                <Choice options={GIVES.map((g) => ({ value: g as number, label: giveText(g) }))} value={give} onPick={setGive} />
+              </Field>
+            )}
           </>
         )}
 
         {paidOpen && game.id !== 'justGolf' && (
           <div>
             <StakePicker label="What would you play for, each?" value={stake} onPick={(c) => setStake(c === stake ? 0 : c)} />
-            <p className="mt-1 text-sm text-ink-soft">
-              {stake ? 'Nobody pays yet. Once your time is set, you start the game from the round page and everyone puts in their stake.' : 'Leave it blank to play for fun.'}
-            </p>
+            {stake > 0 && <p className="mt-1 text-sm text-ink-soft">Nobody pays until the tee time is booked.</p>}
           </div>
         )}
 
@@ -279,7 +281,7 @@ export function CreatePostPage() {
         </Field>
 
         <Field label="Anything they should know? (optional)">
-          <textarea className="field-input min-h-20" maxLength={1000} placeholder="We walk, and we play from the whites" value={notes} onChange={(e) => setNotes(e.target.value)} />
+          <textarea className="field-input min-h-20" maxLength={1000} placeholder="We play from the whites" value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
 
         {showMore ? (

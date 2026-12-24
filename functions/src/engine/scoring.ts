@@ -64,6 +64,9 @@ export interface HoleEntry {
   hole: number;
   scores: Record<string, number>;
   winnerEntryId?: string | null;
+  /** The side that typed it in, and whether the other side agrees. */
+  by?: string;
+  check?: 'ok' | 'wrong' | null;
 }
 
 export interface MatchState {

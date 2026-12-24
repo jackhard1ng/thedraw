@@ -1,5 +1,5 @@
 import { toDate } from '@/lib/format';
-import { partsText } from '@/lib/roundWhen';
+import { giveText, wantedTime } from '@/lib/roundWhen';
 import type { User } from '@/types/models';
 import type { PostWithId } from './useRoundPosts';
 
@@ -56,11 +56,12 @@ export function whenOf(p: PostWithId): { big: string; small: string } {
   const at = toDate(mode === 'fixed' ? fixedTime : mode === 'window' ? windowStart : null);
   if (at) {
     const [time, half] = clock(at);
-    return { big: time, small: mode === 'window' ? `${half} or later, ${day(at)}` : `${half}, ${day(at)}` };
+    const give = p.booking !== 'booked' && p.timing.giveMinutes ? ` ± ${giveText(p.timing.giveMinutes)}` : '';
+    return { big: time, small: mode === 'window' ? `${half} or later, ${day(at)}` : `${half}${give}, ${day(at)}` };
   }
   if (flexibleDays?.length) {
     const names = flexibleDays.map((d) => d[0].toUpperCase() + d.slice(1, 3));
-    return { big: names[0], small: [names.length > 1 && `or ${names.slice(1).join(', ')}`, partsText(p.timing.partsOfDay) ?? 'any time'].filter(Boolean).join(', ') };
+    return { big: names[0], small: [names.length > 1 && `or ${names.slice(1).join(', ')}`, wantedTime(p.timing) ?? 'any time'].filter(Boolean).join(', ') };
   }
   return { big: 'Any', small: 'Pick a day together' };
 }

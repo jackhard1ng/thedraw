@@ -36,7 +36,7 @@ export function InviteGolfers({ post, uid }: { post: PostWithId; uid: string }) 
   return (
     <section className="mt-8">
       <h2 className="text-2xl">Invite golfers you know</h2>
-      <p className="mb-3 mt-1 text-sm text-ink-soft">They get a notice and can join if it suits them. The first to join gets the spot.</p>
+      <p className="mb-3 mt-1 text-sm text-ink-soft">The first to join gets the spot.</p>
       <ul className="border-y-[3px] border-ink">
         {shown.map((g) => (
           <GolferRow key={g.uid} g={g} user={users[g.uid]}>

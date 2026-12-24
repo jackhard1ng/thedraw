@@ -159,6 +159,7 @@ service cloud.firestore {
         && request.resource.data.get('gameId', null) == null
         && (request.resource.data.course.get('preferredPlaceIds', null) == null
             || request.resource.data.course.preferredPlaceIds.size() <= 5)
+        && request.resource.data.timing.get('giveMinutes', null) in [null, 15, 30, 60, 120]
         && request.resource.data.status == 'open'
         && (request.resource.data.timing.fixedTime == null
             || request.resource.data.timing.fixedTime > request.time);
@@ -277,6 +278,11 @@ service cloud.firestore {
     match /scoreGroups/{id}        { allow read: if true; allow write: if false; }
     // The card a winner photographs. It can show names and signatures, so only
     // the people in the match and that market's organizers see it.
+    // A screenshot of the course's confirmation, for the people in that chat.
+    match /bookingPhotos/{id} {
+      allow get: if isSignedIn() && (resource == null || request.auth.uid in get(/databases/$(database)/documents/threads/$(id)).data.memberIds);
+      allow list, write: if false;
+    }
     match /scorecardPhotos/{id} {
       allow get: if isSignedIn()
         && (request.auth.uid in resource.data.memberIds || isOrganizerOf(resource.data.marketId));

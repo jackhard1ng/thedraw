@@ -18,6 +18,7 @@ import {
   removeThreadMembers,
   writeReputation,
 } from './shared';
+import { spotsUsed, type Hold } from './lib/holds';
 import { enterFor } from './tournaments';
 import { maybeCompleteTournament } from './completion';
 import { notify } from './lib/notify';
@@ -38,6 +39,7 @@ interface EventDoc {
   entryIds: string[];
   maxEntries: number;
   waitlist?: string[];
+  holds?: Hold[];
   confirmRequired?: boolean;
   startsAt?: Timestamp;
 }
@@ -74,7 +76,7 @@ export const joinWaitlist = onCall<{ tournamentId: string; leave?: boolean }>(as
   if (t.entryFeeCents > 0) throw new HttpsError('failed-precondition', 'Paid events don’t have a waitlist.');
   const f = (await db.doc(`formats/${t.formatId}`).get()).data() as { teamSize: number } | undefined;
   if ((f?.teamSize ?? 1) > 1) throw new HttpsError('failed-precondition', 'Team events don’t have a waitlist.');
-  if (t.entryIds.length < t.maxEntries) throw new HttpsError('failed-precondition', 'There’s a spot open. Enter now.');
+  if (spotsUsed(t, Date.now()) < t.maxEntries) throw new HttpsError('failed-precondition', 'There’s a spot open. Enter now.');
   await ref.update({ waitlist: FieldValue.arrayUnion(uid) });
   return { ok: true };
 });
@@ -85,7 +87,7 @@ export async function fillFromWaitlist(tournamentId: string) {
   for (let guard = 0; guard < 200; guard++) {
     const t = (await ref.get()).data() as EventDoc | undefined;
     const next = t?.waitlist?.[0];
-    if (!t || !next || t.status !== 'open' || t.entryIds.length >= t.maxEntries) return;
+    if (!t || !next || t.status !== 'open' || spotsUsed(t, Date.now()) >= t.maxEntries) return;
     await ref.update({ waitlist: FieldValue.arrayRemove(next) });
     try {
       await enterFor(next, { tournamentId });

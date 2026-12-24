@@ -378,6 +378,7 @@ export const deleteAccount = onCall<Record<string, never>>(async (req) => {
   batch.delete(db.doc(`playerTrust/${uid}`));
   batch.delete(db.doc(`handicapFlags/${uid}`));
   batch.delete(db.doc(`photos/${uid}`));
+  for (const d of (await db.collection('bookingPhotos').where('by', '==', uid).get()).docs) batch.delete(d.ref);
   for (const s of roundInvites) for (const d of s.docs) batch.delete(d.ref);
   batch.delete(db.doc(`users/${uid}/private/data`)); // PII goes with the account
   batch.delete(db.doc(`users/${uid}/private/rough`));

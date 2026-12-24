@@ -29,7 +29,7 @@ const dayOf = (ms: number) => (DAY.format(ms) === DAY.format(Date.now()) ? 'Toda
 
 const HOUR = 3_600_000;
 const NO_TIME = ['What days work for you?', 'Which course do you like?', 'I can book it'];
-const BEFORE = ['Which tees are we playing?', 'Are we walking or riding?', 'Where should we meet?'];
+const BEFORE = ['Which tees are we playing?', 'Want to share a cart?', 'Where should we meet?'];
 const ON_THE_DAY = ['On my way', 'Running 10 minutes late', "I'm at the first tee", "I'm wearing "];
 
 /** What golfers type most, for a game with this tee time. Nothing once it's long over. */

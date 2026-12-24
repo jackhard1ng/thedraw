@@ -75,9 +75,10 @@ interface CourseLite {
 /** The others in a posted round, when this player is in it and it has no game yet. */
 async function roundGroup(round: FirebaseFirestore.DocumentReference | null, uid: string): Promise<string[]> {
   if (!round) return [];
-  const p = (await round.get()).data() as { createdBy: string; joinedUserIds: string[]; gameId?: string | null } | undefined;
+  const p = (await round.get()).data() as { createdBy: string; joinedUserIds: string[]; booking: string; gameId?: string | null } | undefined;
   const all = p ? [p.createdBy, ...p.joinedUserIds] : [];
   if (!all.includes(uid)) throw new HttpsError('permission-denied', 'Join the round first.');
+  if (p!.booking !== 'booked') throw new HttpsError('failed-precondition', 'Book the tee time first, so the game starts at the right time.');
   const old = p!.gameId ? (await db.doc(`tournaments/${p!.gameId}`).get()).data()?.status : null;
   if (old && old !== 'cancelled') throw new HttpsError('failed-precondition', 'Someone in your group already set up the game. It’s on the round page.');
   return all.filter((u) => u !== uid);

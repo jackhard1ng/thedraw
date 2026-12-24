@@ -51,6 +51,8 @@ import {
   type PayableEntry,
   type Share,
 } from './entrypay';
+import { dropHold } from './holds';
+import { groupFriends, mergeSmallGroups, spotsUsed, type Hold } from './lib/holds';
 import { fillFromWaitlist } from './attendance';
 import { notify } from './lib/notify';
 import { teeText } from './lib/when';
@@ -168,6 +170,8 @@ export const createTournament = onCall(async (req) => {
     firstRoundAt?: number | null;
     /** Cash the host puts up, in cents, by place. Only for a free event. */
     hostPurse?: number[] | null;
+    /** Why the host is putting up prizes, in their own words. */
+    hostNote?: string | null;
     /** Split a free lowest-score event by handicap. Each group has its own winner and prizes. */
     handicapGroups?: [number, number][] | null;
   };
@@ -321,6 +325,7 @@ export const createTournament = onCall(async (req) => {
     ...(d.startsAt != null ? { startsAt: Timestamp.fromMillis(d.startsAt), confirmRequired: true } : {}),
     ...(d.firstRoundAt != null ? { firstRoundAt: Timestamp.fromMillis(d.firstRoundAt) } : {}),
     ...(hostPurse.length > 0 ? { hostPurse } : {}),
+    ...(hostPurse.length > 0 && String(d.hostNote ?? '').trim() ? { hostNote: String(d.hostNote).trim().slice(0, 300) } : {}),
     // Firestore can't hold a list inside a list.
     ...(groups.length > 0 ? { handicapGroups: groups.map(([min, max]) => ({ min, max })) } : {}),
     status: 'draft',
@@ -373,6 +378,8 @@ interface EntryRequest {
   partnerId?: string;
   teamId?: string;
   teamName?: string;
+  /** A friend's link, which carries the spot they held. */
+  inviteId?: string;
 }
 
 export const enterTournament = onCall<EntryRequest>(async (req) => {
@@ -425,8 +432,20 @@ export async function entryProblems(id: string, u: UserDoc, t: { eligibility: El
   ).reasons;
 }
 
+const FULL = 'Every spot is taken or being held for someone’s friend.';
+
+/** Whose friend this link brings in. One link is one person. */
+async function friendInvite(inviteId: string, tournamentId: string, uid: string): Promise<string | null> {
+  const ref = db.doc(`partnerInvites/${inviteId}`);
+  const inv = (await ref.get()).data() as { friend?: boolean; tournamentId: string; captainId: string; partnerId?: string | null } | undefined;
+  if (!inv?.friend || inv.tournamentId !== tournamentId || inv.captainId === uid) return null;
+  if (inv.partnerId && inv.partnerId !== uid) return null;
+  const [x, y] = await Promise.all([db.doc(`blocks/${uid}_${inv.captainId}`).get(), db.doc(`blocks/${inv.captainId}_${uid}`).get()]);
+  return x.exists || y.exists ? null : inv.captainId;
+}
+
 /** Enter `uid` as captain. Also used when a partner accepts an invite to a free event. */
-export async function enterFor(uid: string, { tournamentId, partnerId, teamId, teamName }: EntryRequest) {
+export async function enterFor(uid: string, { tournamentId, partnerId, teamId, teamName, inviteId }: EntryRequest) {
   const user = await requireActive(uid);
 
   const tRef = db.doc(`tournaments/${tournamentId}`);
@@ -453,7 +472,10 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
   if (now < t.registrationOpens.toMillis() || now > t.registrationCloses.toMillis()) {
     throw new HttpsError('failed-precondition', 'Outside the registration window.');
   }
-  if (t.entryIds.length >= t.maxEntries) throw new HttpsError('failed-precondition', 'Field is full.');
+  // A team uses the spot its captain held; a friend uses the one on their link.
+  const friendOf = inviteId ? await friendInvite(inviteId, tournamentId, uid) : null;
+  const holder = friendOf ?? uid;
+  if (spotsUsed(t, now, holder) >= t.maxEntries) throw new HttpsError('failed-precondition', FULL);
 
   // §7.4 — an organizer may not compete in an event THEY take a fee from.
   // Instant events are exempt (addendum §2): the template is the organizer's
@@ -523,9 +545,9 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
   // lock a player out of the game for good.
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(tRef);
-    const cur = snap.data() as { entryIds: string[]; maxEntries: number; status: string };
+    const cur = snap.data() as { entryIds: string[]; holds?: Hold[]; maxEntries: number; status: string };
     if (cur.status !== 'open') throw new HttpsError('failed-precondition', 'Registration is not open.');
-    if (cur.entryIds.length >= cur.maxEntries) throw new HttpsError('failed-precondition', 'Field is full.');
+    if (spotsUsed(cur, now, holder) >= cur.maxEntries) throw new HttpsError('failed-precondition', FULL);
     for (const p of players) {
       const dup = await tx.get(
         db.collection('entries').where('tournamentId', '==', tournamentId).where('userIds', 'array-contains', p),
@@ -552,9 +574,15 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
         ? { shares: Object.fromEntries(players.map((p) => [p, { paymentStatus: 'pending' }])) }
         : {}),
       status: 'active',
+      // Friends who came together play in the same group.
+      ...(friendOf ? { friendOf } : {}),
       createdAt: Timestamp.now(),
     });
-    tx.update(tRef, { entryIds: FieldValue.arrayUnion(entryRef.id) });
+    const usesHold = (friendOf || players.length > 1) && (cur.holds ?? []).some((h) => h.by === holder);
+    tx.update(tRef, {
+      entryIds: FieldValue.arrayUnion(entryRef.id),
+      ...(usesHold ? { holds: cur.holds!.map((h) => (h.by === holder ? { ...h, over: true } : h)) } : {}),
+    });
   });
 
   // Payment setup — only when payments are live. Two modes (§4 entries):
@@ -601,6 +629,16 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
   await addThreadMembers(tournamentId, userIds);
   const seriesId = (t as { seriesId?: string }).seriesId;
   if (seriesId) await addThreadMembers(seriesId, userIds);
+
+  if (friendOf) {
+    await db.doc(`partnerInvites/${inviteId}`).update({ status: 'accepted', partnerId: uid, partnerName: user.displayName });
+    await notify({
+      userId: friendOf,
+      title: `${user.displayName} took the spot you held`,
+      body: `You're both in ${(t as { name?: string }).name ?? 'the event'}.`,
+      link: `/tournaments/${tournamentId}`,
+    });
+  }
 
   // Reputation: committing to an event you entered.
   await maybeLockWhenFull(tournamentId); // free events fill right here (#2)
@@ -723,6 +761,7 @@ export const withdrawEntry = onCall<{ entryId: string }>(async (req) => {
   if (t?.status !== 'open') throw new HttpsError('failed-precondition', 'Too late to withdraw.');
 
   await releaseEntry(req.data.entryId, e, {});
+  if (e.captainId === uid) await dropHold(e.tournamentId, uid);
   const paid = Object.values(e.shares ?? {}).some((s) => READY.includes(s.paymentStatus));
   for (const other of e.userIds.filter((u) => u !== uid)) {
     // A partner who was never asked yet has nothing to hear about.
@@ -947,10 +986,12 @@ export async function runClose(tournamentId: string) {
     const stop = (await db.doc(`tourStops/${tournamentId}`).get()).data() as
       | { flights?: { min: number; max: number }[] }
       | undefined;
-    const groups = (t as { handicapGroups?: { min: number; max: number }[] }).handicapGroups;
-    if (groups?.length) {
+    const planned = (t as { handicapGroups?: { min: number; max: number }[] }).handicapGroups;
+    if (planned?.length) {
       // A pair goes by the average of the two.
       const size = format?.teamSize ?? 1;
+      const groups = mergeSmallGroups(planned, entries.map((e) => e.combinedIndex / size));
+      if (groups.length < planned.length) await tRef.update({ handicapGroups: groups });
       bands = groups.map((g) => ({ name: rangeLabel([g.min, g.max]), min: g.min * size, max: g.max * size + 0.05 * size }));
     } else if (stop?.flights?.length) {
       bands = stop.flights.map((f, i) => ({
@@ -1014,14 +1055,21 @@ export async function runClose(tournamentId: string) {
     const gBatch = db.batch();
     // Even groups, so five players go 3 and 2 and nobody keeps their own score.
     const groupCount = Math.ceil(entries.length / groupSize);
-    for (let gi = 0; gi < groupCount; gi++) {
-      const slice = entries.slice(
-        Math.ceil((gi * entries.length) / groupCount),
-        Math.ceil(((gi + 1) * entries.length) / groupCount),
-      );
+    const pairs = entries.filter((e) => e.friendOf).map((e) => [e.friendOf, e.captainId] as [string, string]);
+    const teeGroups = groupFriends(
+      Array.from({ length: groupCount }, (_, gi) =>
+        entries.slice(Math.ceil((gi * entries.length) / groupCount), Math.ceil(((gi + 1) * entries.length) / groupCount)),
+      ),
+      pairs,
+    );
+    for (const [gi, slice] of teeGroups.entries()) {
       // Default scorekeeper = the group member with the most rounds played on
       // the app (reliability with the flow, never handicap). One-tap claimable.
-      const keeper = (await mostPlayed(slice.map((e) => e.userIds[0]))) ?? slice[0].userIds[0];
+      // Someone who didn't come with a friend, when there is one, so nobody writes down their friend's score.
+      const paired = new Set(pairs.filter((p) => p.every((u) => slice.some((e) => e.userIds.includes(u)))).flat());
+      const neutral = slice.filter((e) => !e.userIds.some((u: string) => paired.has(u)));
+      const from = neutral.length ? neutral : slice;
+      const keeper = (await mostPlayed(from.map((e) => e.userIds[0]))) ?? from[0].userIds[0];
       gBatch.set(db.doc(`scoreGroups/${tournamentId}_g${gi}`), {
         tournamentId,
         groupIndex: gi,

@@ -32,6 +32,8 @@ import { formatTeeTime } from '@/lib/format';
 import { cancelScheduledMatch, markTeeBooked, reportNoShow } from '@/lib/callable';
 import { EntryLinks } from '@/components/PlayerLink';
 import { Avatar } from '@/features/photos/Avatar';
+import { BookIt, Confirmation } from '@/features/board/BookIt';
+import { USUAL_GIVE } from '@/lib/roundWhen';
 import { ChatThread } from '@/features/chat/ChatThread';
 import {
   bracketSize,
@@ -44,12 +46,12 @@ import {
   useUsers,
 } from '@/features/tournaments/useTournaments';
 import type { Course } from '@/types/models';
+import { StopMatch } from './StopMatch';
 import { MatchLiveScore } from './MatchLiveScore';
 import { ConfirmDispute, ResultForm, ScorecardPhoto } from './MatchResult';
 import { MatchCourse, MatchTimes } from './MatchTimes';
 import { MatchRulesCard } from './MatchRulesCard';
 import { formatCents } from '@/lib/money';
-import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import { PayoutNudge } from '@/features/payments/PayoutNudge';
 import { TeeCost } from '@/features/payments/TeeCost';
 import { RatePlayers } from '@/features/moderation/RatePlayers';
@@ -154,6 +156,8 @@ export function MatchPage() {
   const myExtensionUsed = (myEntry as { extensionUsed?: boolean } | undefined)?.extensionUsed ?? false;
   const teedOff = (match.scheduling.agreedTime?.toMillis() ?? Infinity) <= Date.now();
   const started = (match.result.holes ?? []).length > 0;
+  // On the course, the score comes first and everything about getting there is out of the way.
+  const playing = match.status === 'scheduled' && teedOff && bothAgreed(match);
   const stake = tournament?.entryFeeCents ?? 0;
   // What each winner gets, when this match alone decides the pot.
   const potShare = stake > 0 && tournament?.maxEntries === 2 ? (stake * 2) / (myEntry?.userIds.length ?? 1) : 0;
@@ -201,6 +205,11 @@ export function MatchPage() {
     />
   );
 
+  const stop = myEntry && oppEntry && (
+    <StopMatch match={match} mySide={myEntry.id} opponent={opp.name} single={tournament?.maxEntries === 2} paid={stake > 0} />
+  );
+  const liveScore = <MatchLiveScore match={match} entries={twoEntries} course={course} nameOf={entryName} />;
+
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
       <button onClick={() => nav(`/tournaments/${match.tournamentId}`)} className="btn-quiet mb-4 px-0">
@@ -240,9 +249,21 @@ export function MatchPage() {
         </p>
         <p className="mt-2 text-ink">{card.strokes}</p>
         {card.strokeHoles && <p className="mt-1 text-sm text-ink-soft">{card.strokeHoles}</p>}
-        <Rule className="my-3" />
-        <p className="text-sm text-ink-soft">{card.primer}</p>
+        {!playing && (
+          <>
+            <Rule className="my-3" />
+            <p className="text-sm text-ink-soft">{card.primer}</p>
+          </>
+        )}
       </Card>
+      )}
+
+      {playing && (
+        <div className="mt-4 space-y-2">
+          {match.stopAskedBy && stop}
+          {liveScore}
+          {!match.stopAskedBy && stop}
+        </div>
       )}
 
       <div className="mt-4 flex items-center justify-between">
@@ -301,18 +322,20 @@ export function MatchPage() {
             </div>
 
             {/* Book the tee time (#3) — the one step the app can't do for you. */}
+            {!playing && (
             <div className="rounded-sm border border-rule p-3">
               <p className="font-semibold text-sm text-ink-soft">
                 Book the tee time
               </p>
               {match.teeBooked ? (
-                <p className="mt-1 text-sm text-pine">
-                  ✓ Booked by {users[match.teeBooked.by]?.displayName ?? 'a player'}. You're set.
-                </p>
+                <>
+                  <p className="mt-1 text-sm">Booked by {users[match.teeBooked.by]?.displayName ?? 'a player'}. You're set.</p>
+                  {myEntry && <Confirmation id={match.id} />}
+                </>
               ) : (
                 <>
                   <p className="mt-1 text-xs text-ink-faint">
-                    One of you reserves the slot at {course?.name ?? 'the course'}. {TEE_TIME_NOTE}
+                    One of you books it. The exact time can be up to an hour either side.
                   </p>
                   {course?.bookingUrl ? (
                     <a
@@ -330,24 +353,32 @@ export function MatchPage() {
                   )}
                 </>
               )}
-              {myEntry && (
+              {myEntry && match.teeBooked && (
                 <button
-                  className="mt-2 block text-xs text-ink-faint underline underline-offset-2 hover:text-tournament"
+                  className="min-h-11 text-sm underline underline-offset-4"
                   onClick={async () => {
                     setError(null);
                     try {
-                      await markTeeBooked({ matchId: match.id, booked: !match.teeBooked });
+                      await markTeeBooked({ matchId: match.id, booked: false });
                     } catch (e) {
                       setError((e as Error).message);
                     }
                   }}
                 >
-                  {match.teeBooked ? 'Mark as not booked' : 'I booked it ✓'}
+                  It's not booked after all
                 </button>
               )}
+              {myEntry && !match.teeBooked && match.scheduling.agreedTime && !teedOff && (
+                <BookIt
+                  agreed={(match.scheduling.agreedAround ?? match.scheduling.agreedTime).toMillis()}
+                  give={USUAL_GIVE}
+                  onBook={(teeTime, photo) => markTeeBooked({ matchId: match.id, booked: true, teeTime, photo })}
+                />
+              )}
             </div>
+            )}
 
-            <MatchLiveScore match={match} entries={twoEntries} course={course} nameOf={entryName} />
+            {!playing && liveScore}
             {myEntry && (
               <>
                 {teedOff && oppEntry && (
@@ -367,6 +398,7 @@ export function MatchPage() {
                     />
                   </Card>
                 )}
+                {teedOff && !playing && stop}
                 {!started && oppEntry && (match.scheduling.agreedTime?.toMillis() ?? Infinity) + 15 * 60_000 <= Date.now() && (
                   <Button
                     variant="ghost"
@@ -386,6 +418,7 @@ export function MatchPage() {
                   </Button>
                 )}
                 {/* The published cancellation ladder (§5) — deterministic. */}
+                {!playing && (
                 <button
                   className="w-full py-2 text-center text-xs text-ink-faint underline underline-offset-2 hover:text-tournament"
                   onClick={async () => {
@@ -405,6 +438,7 @@ export function MatchPage() {
                 >
                   Need to cancel?
                 </button>
+                )}
               </>
             )}
           </div>

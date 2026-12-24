@@ -8,6 +8,18 @@ export const PARTS = [
   { id: 'evening', label: 'Evening', hint: 'after 5' },
 ];
 
+/** How far either side of a time still works, in minutes. */
+export const GIVES = [15, 30, 60, 120] as const;
+export const USUAL_GIVE = 60;
+export const giveText = (minutes: number) => (minutes < 60 ? `${minutes} min` : minutes === 60 ? '1 hour' : `${minutes / 60} hours`);
+
+/** "9:00 AM ± 30 min" for a time someone would like, or the times of day on older posts. */
+export function wantedTime(t: { around?: string | null; giveMinutes?: number | null; partsOfDay?: string[] | null }): string | null {
+  if (!t.around) return partsText(t.partsOfDay);
+  const [h, m] = t.around.split(':').map(Number);
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'} ± ${giveText(t.giveMinutes ?? USUAL_GIVE)}`;
+}
+
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** "Saturday or Sunday", "Monday, Tuesday or Friday" */

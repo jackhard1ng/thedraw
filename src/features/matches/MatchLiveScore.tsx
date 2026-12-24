@@ -7,7 +7,7 @@ import { useMemo, useState } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Card, Field, Num } from '@/components/ui';
 import { useFormat, useTournament, type EntryWithId } from '@/features/tournaments/useTournaments';
-import { claimScorekeeper, saveMatchHole, finalizeMatchScores } from '@/lib/callable';
+import { claimScorekeeper, checkMatchHoles, saveMatchHole, finalizeMatchScores } from '@/lib/callable';
 import { matchStrokes, netMatchState } from '@/lib/matchplay';
 import { bothAgreed, matchHandicaps, rulesOf, teesInPlay } from '@/lib/matchRules';
 import type { Course, Match } from '@/types/models';
@@ -58,6 +58,12 @@ export function MatchLiveScore({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const mySide = entries.find((e) => uid && e.userIds.includes(uid))?.id;
+  const keeperIsOurs = !!entries.find((e) => e.id === mySide)?.userIds.includes(match.scorekeeperUid ?? '');
+  const flagged = holes.filter((h) => h.check === 'wrong');
+  // What the other side typed in and we haven't answered.
+  const toCheck = mySide ? holes.filter((h) => h.by && h.by !== mySide && h.check !== 'ok').sort((x, y) => x.hole - y.hole) : [];
+  const notChecked = state.winnerEntryId === mySide && holes.some((h) => h.by === mySide && h.check !== 'ok');
   const saved = holes.find((h) => h.hole === hole);
   const valueOf = (eid: string) => draft[eid] ?? (saved?.scores[eid] != null ? String(saved.scores[eid]) : '');
   const strokesHere = given.holes[(hole - 1) % totalHoles] ?? 0;
@@ -115,7 +121,45 @@ export function MatchLiveScore({
         )}
       </div>
 
-      <p className="mt-1 text-lg text-ink">{leadLine}</p>
+      <p className="mt-1 font-display text-2xl font-bold leading-tight">{leadLine}</p>
+
+      {inMatch && flagged.length > 0 && (
+        <p className="mt-3 border-l-[3px] border-ink pl-3 font-semibold">
+          {flagged.map((h) => `Hole ${h.hole}`).join(', ')} {flagged.length === 1 ? "doesn't" : "don't"} match. Sort it out before you play on.
+        </p>
+      )}
+      {match.status === 'scheduled' && toCheck.length > 0 && (
+        <div className="mt-4 border-[3px] border-ink bg-white p-4">
+          <p className="font-display text-lg font-bold">Are these right?</p>
+          <ul className="mt-2 border-b-2 border-ink">
+            {toCheck.map((h) => (
+              <li key={h.hole} className="flex items-center justify-between gap-3 border-t-2 border-ink py-1 text-sm">
+                <span className="min-w-0">
+                  <span className="font-bold">Hole {h.hole}</span>{' '}
+                  {h.winnerEntryId ? `given to ${nameOf(h.winnerEntryId)}` : match.entryIds.map((id) => `${id === mySide ? 'You' : nameOf(id)} ${h.scores[id]}`).join(', ')}
+                </span>
+                {h.check === 'wrong' ? (
+                  <span className="flex shrink-0 items-center gap-3">
+                    <span className="font-bold">Wrong</span>
+                    <button type="button" className="min-h-11 underline underline-offset-4" disabled={busy} onClick={() => run(() => checkMatchHoles({ matchId: match.id, rightHole: h.hole }))}>
+                      Undo
+                    </button>
+                  </span>
+                ) : (
+                  <button type="button" className="min-h-11 shrink-0 underline underline-offset-4" disabled={busy} onClick={() => run(() => checkMatchHoles({ matchId: match.id, wrongHole: h.hole }))}>
+                    Wrong
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+          {toCheck.some((h) => h.check !== 'wrong') && (
+            <Button className="mt-3 w-full" disabled={busy} onClick={() => run(() => checkMatchHoles({ matchId: match.id }))}>
+              {flagged.length ? 'The rest are right' : toCheck.length === 1 ? "Yes, that's right" : 'Yes, all right'}
+            </Button>
+          )}
+        </div>
+      )}
 
       {isKeeper && !agreed && (
         <p className="mt-3 border-t border-rule pt-3 text-sm text-ink-soft">
@@ -189,17 +233,19 @@ export function MatchLiveScore({
                 Finish: {nameOf(state.winnerEntryId)} won {state.margin}
               </Button>
               <p className="mt-2 text-sm text-ink-soft">
-                If you lost, this is final right away. If you won, your opponent gets 2 hours to confirm it.
+                {notChecked ? 'Ask your opponent to check the holes on their phone first. Then it’s final right away. Otherwise they get 24 hours.' : 'This is final right away.'}
               </p>
             </div>
           )}
         </div>
       )}
-      {!isKeeper && (
+      {!isKeeper && inMatch && (
         <p className="mt-3 border-t border-rule pt-3 text-sm text-ink-soft">
           {match.scorekeeperUid
             ? (match.result.holes ?? []).length > 0
-              ? 'Someone else in the match is keeping score. This updates as they save.'
+              ? keeperIsOurs
+                ? 'Your partner is keeping score.'
+                : 'Your opponent is keeping score. Check each hole as they save it.'
               : 'Someone else in the match is set to keep score. Tap Keep score if you want to do it.'
             : 'Nobody is keeping score yet.'}
         </p>

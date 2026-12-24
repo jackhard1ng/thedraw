@@ -10,6 +10,7 @@ import { db, Timestamp, requireAuth, requireActive, threadLabel, postUpdate } fr
 import { assertOpenCourse, type Hosting } from './hosting';
 import { notify } from './lib/notify';
 import { teeText } from './lib/when';
+import { bookedTime, checkPhoto, GIVES, giveText, saveConfirmation, USUAL_GIVE } from './lib/booking';
 
 const MAX_EACH = 3;
 const MAX_DAYS_OUT = 60;
@@ -20,7 +21,7 @@ interface Post {
   status: string;
   booking: string;
   hosting: Hosting | null;
-  timing: { fixedTime: Timestamp | null };
+  timing: { fixedTime: Timestamp | null; giveMinutes?: number | null };
   course: { placeId: string | null };
 }
 export interface Suggestion {
@@ -28,6 +29,8 @@ export interface Suggestion {
   by: string;
   placeId: string;
   at: Timestamp;
+  /** Minutes either side that work too. */
+  give?: number;
   /** Everyone it works for, the one who suggested it included. */
   okBy: string[];
 }
@@ -53,10 +56,12 @@ const courseName = async (placeId: string) =>
 const tell = (uids: string[], postId: string, title: string, body: string) =>
   Promise.all(uids.map((userId) => notify({ userId, title, body, deadlineCritical: true, link: `/post/${postId}` })));
 
-export const suggestTeeTime = onCall<{ postId: string; placeId: string; teeTime: number }>(async (req) => {
+export const suggestTeeTime = onCall<{ postId: string; placeId: string; teeTime: number; give?: number }>(async (req) => {
   const uid = requireAuth(req.auth);
   const me = await requireActive(uid);
   const { postId, placeId, teeTime } = req.data;
+  const give = req.data.give ?? USUAL_GIVE;
+  if (!GIVES.includes(give)) throw new HttpsError('invalid-argument', 'Say how much earlier or later works.');
   if (!postId || !placeId) throw new HttpsError('invalid-argument', 'Pick a course.');
   if (!Number.isFinite(teeTime) || teeTime <= Date.now() || teeTime > Date.now() + MAX_DAYS_OUT * 86_400_000) {
     throw new HttpsError('invalid-argument', `Pick a time in the next ${MAX_DAYS_OUT} days.`);
@@ -76,14 +81,14 @@ export const suggestTeeTime = onCall<{ postId: string; placeId: string; teeTime:
       throw new HttpsError('failed-precondition', `You have ${MAX_EACH} suggestions up. Take one down first.`);
     }
     const id = `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    tx.set(planRef(postId), { suggestions: [...suggestions, { id, by: uid, placeId, at: Timestamp.fromMillis(teeTime), okBy: [uid] }] });
+    tx.set(planRef(postId), { suggestions: [...suggestions, { id, by: uid, placeId, at: Timestamp.fromMillis(teeTime), give, okBy: [uid] }] });
   });
-  await postUpdate(postId, uid, me.displayName, `${me.displayName} suggested ${name}, ${teeText(teeTime)}.`);
+  await postUpdate(postId, uid, me.displayName, `${me.displayName} suggested ${name}, ${teeText(teeTime)}, give or take ${giveText(give)}.`);
   await tell(
     groupOf(post).filter((u) => u !== uid),
     postId,
     `${me.displayName} suggested a tee time`,
-    `${name}, ${teeText(teeTime)}. Say if it works, or suggest another.`,
+    `${name}, ${teeText(teeTime)}, give or take ${giveText(give)}. Say if it works, or suggest another.`,
   );
   return { ok: true };
 });
@@ -126,6 +131,7 @@ export const answerTeeTime = onCall<{ postId: string; suggestionId: string; answ
       tx.update(postRef(postId), {
         'timing.mode': 'fixed',
         'timing.fixedTime': s.at,
+        'timing.giveMinutes': s.give ?? USUAL_GIVE,
         'course.placeId': s.placeId,
         'course.mode': 'specific',
         bookerNudgeSent: false,
@@ -135,7 +141,7 @@ export const answerTeeTime = onCall<{ postId: string; suggestionId: string; answ
     if (settled) {
       await relabel(postId);
       const course = await courseName(settled.s.placeId);
-      const when = teeText(settled.s.at.toMillis());
+      const when = `${teeText(settled.s.at.toMillis())}, give or take ${giveText(settled.s.give ?? USUAL_GIVE)}`;
       await postUpdate(postId, uid, me.displayName, answer === 'settle' ? `${me.displayName} went with ${course}, ${when}.` : `Everyone agreed on ${course}, ${when}.`);
       await tell(
         settled.group.filter((u) => u !== uid),
@@ -148,24 +154,28 @@ export const answerTeeTime = onCall<{ postId: string; suggestionId: string; answ
   },
 );
 
-/** Whoever called the course says so, and the round is on. */
-export const markRoundBooked = onCall<{ postId: string }>(async (req) => {
+/** Whoever booked enters the tee time the course gave them, and the round is on. */
+export const markRoundBooked = onCall<{ postId: string; teeTime?: number; photo?: string | null }>(async (req) => {
   const uid = requireAuth(req.auth);
   const me = await requireActive(uid);
-  const { postId } = req.data;
-  const post = await db.runTransaction(async (tx) => {
+  const { postId, photo } = req.data;
+  checkPhoto(photo);
+  const { post, at } = await db.runTransaction(async (tx) => {
     const p = checkOpen((await tx.get(postRef(postId))).data() as Post | undefined, uid);
     if (!p.timing.fixedTime || !p.course.placeId) throw new HttpsError('failed-precondition', 'Agree on a course and time first.');
-    if (p.timing.fixedTime.toMillis() <= Date.now()) throw new HttpsError('failed-precondition', 'That time has passed.');
-    tx.update(postRef(postId), { booking: 'booked', bookedBy: uid });
-    return p;
+    const at = bookedTime(req.data.teeTime, p.timing.fixedTime.toMillis(), p.timing.giveMinutes ?? USUAL_GIVE);
+    if (at <= Date.now()) throw new HttpsError('failed-precondition', 'That time has passed.');
+    tx.update(postRef(postId), { booking: 'booked', bookedBy: uid, 'timing.fixedTime': Timestamp.fromMillis(at), 'timing.giveMinutes': null });
+    return { post: p, at };
   });
-  await postUpdate(postId, uid, me.displayName, `${me.displayName} booked the tee time.`);
+  await postUpdate(postId, uid, me.displayName, `${me.displayName} booked ${teeText(at)}.`);
+  await saveConfirmation(postId, uid, photo);
+  await relabel(postId);
   await tell(
     groupOf(post).filter((u) => u !== uid),
     postId,
     `${me.displayName} booked the tee time`,
-    `${await courseName(post.course.placeId!)}, ${teeText(post.timing.fixedTime!.toMillis())}. You’re set.`,
+    `${await courseName(post.course.placeId!)}, ${teeText(at)}. You’re set.`,
   );
   return { ok: true };
 });

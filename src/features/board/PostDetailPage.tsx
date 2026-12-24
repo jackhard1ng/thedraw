@@ -23,8 +23,9 @@ import type { Round, User } from '@/types/models';
 import { coursesText, useCourseNames } from '@/features/courses/CourseNames';
 import { Avatar } from '@/features/photos/Avatar';
 import { ageNow } from '@/lib/age';
-import { daysText, partsText } from '@/lib/roundWhen';
+import { daysText, giveText, wantedTime } from '@/lib/roundWhen';
 import { formatCents } from '@/lib/money';
+import { Confirmation } from './BookIt';
 import { RoundPlan } from './RoundPlan';
 import { InviteGolfers } from '@/features/golfers/InviteGolfers';
 import { useMyInvites } from '@/features/golfers/invites';
@@ -172,7 +173,7 @@ function Roster({ post, users, meId }: { post: PostWithId; users: Record<string,
 /** "Swope Memorial or Minor Park. Saturday or Sunday, morning." */
 function Wanted({ post }: { post: PostWithId }) {
   const courses = useCourseNames(post.course.placeId ? [post.course.placeId] : post.course.preferredPlaceIds);
-  const parts = partsText(post.timing.partsOfDay);
+  const time = wantedTime(post.timing);
   return (
     <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
       <dt className="text-ink-soft">Where</dt>
@@ -180,7 +181,7 @@ function Wanted({ post }: { post: PostWithId }) {
       <dt className="text-ink-soft">When</dt>
       <dd className="font-semibold">
         {daysText(post.timing.flexibleDays)}
-        {parts ? `, ${parts}` : ', any time'}
+        {time ? `, ${time}` : ', any time'}
       </dd>
     </dl>
   );
@@ -258,7 +259,7 @@ export function PostDetailPage() {
 
   const timing =
     post.timing.mode === 'fixed'
-      ? formatTeeTime(post.timing.fixedTime)
+      ? `${formatTeeTime(post.timing.fixedTime)}${post.booking !== 'booked' && post.timing.giveMinutes ? ` ± ${giveText(post.timing.giveMinutes)}` : ''}`
       : post.timing.mode === 'window'
         ? `Any time after ${formatTeeTime(post.timing.windowStart)}`
         : post.format === 'open' ? 'Looking for a round' : FORMAT_LABEL[post.format];
@@ -396,6 +397,7 @@ export function PostDetailPage() {
 
       {isOwner && uid && post.hosting?.hostMustApprove && !closed && !full && <HostRequests scope="post" id={post.id} uid={uid} />}
 
+      {uid && (isJoined || isOwner) && !closed && post.booking === 'booked' && <Confirmation id={post.id} className="mt-3" />}
       {uid && (isJoined || isOwner) && !closed && <RoundPlan post={post} uid={uid} users={users} />}
       {uid && (isJoined || isOwner) && !closed && <RoundStake post={post} />}
 
@@ -463,7 +465,7 @@ export function PostDetailPage() {
 
 /** The stake the poster wanted: a link to the game once it's started, or the way to start it. */
 function RoundStake({ post }: { post: PostWithId }) {
-  const settled = post.timing.mode === 'fixed' && !!post.timing.fixedTime && !!post.course.placeId;
+  const settled = post.booking === 'booked' && post.timing.mode === 'fixed' && !!post.timing.fixedTime && !!post.course.placeId;
   const game = useTournament(post.gameId ?? undefined).tournament;
   const live = post.gameId && game?.status !== 'cancelled';
   if (!live && (!post.wantsStakeCents || !post.joinedUserIds.length || !settled)) return null;
@@ -481,7 +483,7 @@ function RoundStake({ post }: { post: PostWithId }) {
         <>
           <p className="font-display text-lg font-bold">Playing for {formatCents(post.wantsStakeCents!)} each?</p>
           <p className="mt-1 text-sm">
-            One of you starts the game with this course and time. The others get a link to put in their stake, and the winner is paid through The Draw.
+            One of you starts the game and everyone puts in their stake.
           </p>
           <Link to={`/tournaments/new-game?round=${post.id}`} className="btn-primary mt-3 w-full">
             Start the game

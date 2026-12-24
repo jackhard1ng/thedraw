@@ -187,7 +187,7 @@ function DisputeCard({
         onClick={async () => {
           if (
             !window.confirm(
-              'Void this match? Use this only when it was never played. Any captured stakes are refunded in full and the event is cancelled.',
+              "Refund both sides? Use this when it was never played, or when you can't tell who's right. Stakes and fees go back in full and nothing goes on either record.",
             )
           )
             return;
@@ -195,7 +195,7 @@ function DisputeCard({
           setErr(null);
           try {
             await voidUnplayedMatch({ matchId });
-            setDone('Match voided, stakes refunded.');
+            setDone('Refunded both sides.');
           } catch (e) {
             setErr((e as Error).message);
           } finally {
@@ -203,7 +203,7 @@ function DisputeCard({
           }
         }}
       >
-        Void &amp; refund (never played)
+        Refund both sides
       </Button>
       <ActionResult msg={done} />
       {err && <p className="mt-2 text-sm text-error">{err}</p>}

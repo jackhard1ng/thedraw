@@ -27,6 +27,7 @@ import { strokesOf } from './GameChoices';
 import { PlayerLink } from '@/components/PlayerLink';
 import { LeagueRows } from '@/features/tour/LeagueRows';
 import { purseTotal } from './HostedEvent';
+import { spotsTaken } from './spots';
 
 type Tab = 'open' | 'live' | 'past';
 
@@ -67,7 +68,7 @@ function TournamentCard({
   const what = t.isInstant ? (t.gameName && t.gameName !== t.name ? t.gameName : null) : formatName;
   const field = t.entryIds?.length ?? 0;
   const free = t.entryFeeCents === 0;
-  const isFull = t.status === 'filled' || (t.status === 'open' && field >= t.maxEntries);
+  const isFull = t.status === 'filled' || (t.status === 'open' && spotsTaken(t) >= t.maxEntries);
   const price = itemizeEntry(stake, t.adminFeePercent, { teamSize: 1, maxEntries: t.maxEntries }).chargeCents;
   return (
     <Card className="relative p-4">
