@@ -28,6 +28,7 @@ import { InboxPage } from '@/features/notifications/InboxPage';
 import { Bell } from '@/features/notifications/Bell';
 import { featureRoutes } from '@/features/routes';
 import { CoursesPage } from '@/features/courses/CoursesPage';
+import { RoughHandicapPage } from '@/features/handicap/RoughHandicapPage';
 import { TournamentDetailPage } from '@/features/tournaments/TournamentDetailPage';
 import { TournamentBracketPage } from '@/features/tournaments/TournamentBracketPage';
 import { TournamentLeaderboardPage } from '@/features/tournaments/TournamentLeaderboardPage';
@@ -127,6 +128,7 @@ function Shell() {
         ))}
         <Route path="/tournaments" element={<PublicShell><TournamentListPage /></PublicShell>} />
         <Route path="/courses" element={<PublicShell><CoursesPage /></PublicShell>} />
+        <Route path="/handicap" element={<PublicShell><RoughHandicapPage /></PublicShell>} />
         <Route path="/tour" element={<PublicShell><TourPage /></PublicShell>} />
         <Route path="/post/:postId" element={<PublicShell><PostDetailPage /></PublicShell>} />
         <Route path="/tournaments/:id" element={<PublicShell><TournamentDetailPage /></PublicShell>} />

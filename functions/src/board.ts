@@ -359,6 +359,7 @@ export const deleteAccount = onCall<Record<string, never>>(async (req) => {
   batch.delete(db.doc(`playerTrust/${uid}`));
   batch.delete(db.doc(`handicapFlags/${uid}`));
   batch.delete(db.doc(`users/${uid}/private/data`)); // PII goes with the account
+  batch.delete(db.doc(`users/${uid}/private/rough`));
   batch.delete(db.doc(`users/${uid}`));
   await batch.commit();
 

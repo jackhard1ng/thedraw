@@ -55,9 +55,9 @@ service cloud.firestore {
       // onboarding state are written by Cloud Functions alone.
       match /private/{docId} {
         allow read: if isSelf(userId);
-        allow create: if isSelf(userId)
+        allow create: if isSelf(userId) && docId == 'data'
           && request.resource.data.keys().hasOnly(['phone', 'fcmTokens', 'age']);
-        allow update: if isSelf(userId)
+        allow update: if isSelf(userId) && docId == 'data'
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone', 'fcmTokens', 'age']);
         allow delete: if false;
       }
@@ -69,6 +69,8 @@ service cloud.firestore {
         // self-asserted at signup — a client may claim a source but not a badge.
         && request.resource.data.handicap.verifiedAt == null
         && request.resource.data.handicap.verifiedBy == null
+        // "Estimated from 8 scores" is only true when our function worked it out.
+        && request.resource.data.handicap.get('rough', null) == null
         // The committee Tour Index is an organizer's call, never self-set.
         && request.resource.data.get('tourIndex', null) == null;
       allow update: if isSelf(userId)
@@ -84,7 +86,8 @@ service cloud.firestore {
         && request.resource.data.createdAt == resource.data.createdAt
         // handicap.verifiedBy / verifiedAt are set by organizers via functions;
         // a self-declared source is the only thing a client may set here.
-        && (request.resource.data.handicap.source == 'self'
+        && ((request.resource.data.handicap.source == 'self'
+              && request.resource.data.handicap.get('rough', null) == null)
             || request.resource.data.handicap == resource.data.handicap);
       allow delete: if false; // deletion is a Cloud Function (anonymize + retain ledger)
     }

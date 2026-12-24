@@ -677,6 +677,34 @@ async function main() {
   check('an out-of-range index is rejected', badMyIndex);
 
 
+  // A rough handicap from a player's own scores.
+  {
+    const no = async (p) => { try { await p; return ''; } catch (e) { return e.message; } };
+    await db.doc('courses/rhMuni').set({
+      placeId: 'rhMuni', marketId: 'kc', name: 'RH Muni', address: '', location: null, tier: 'listed', accessType: 'public', roundCount: 0, holePars: null, holeHandicapOrder: null, teesChecked: true,
+      teeSets: [{ name: 'Blue', yardage: 6300, rating: 71, slope: 113, par: 72 }], womensTees: [{ name: 'Blue', yardage: 6300, rating: 77, slope: 113, par: 72 }],
+    });
+    const blue = (score, over = {}) => ({ placeId: 'rhMuni', tee: 'Blue', women: false, par: 72, score, ...over });
+    const save = (uid, rounds) => call(fns.saveRoughHandicap, uid, { rounds });
+    check('two scores are not enough', /3 to 20/.test(await no(save('ix3', [blue(90), blue(91)]))));
+    check('a verified handicap is not replaced', /verified/.test(await no(save('ix2', [blue(90), blue(91), blue(92)]))));
+    check('tees have to be on file', /Pick a course and tees/.test(await no(save('ix3', [blue(90), blue(91), blue(92, { tee: 'Gold' })]))));
+    check('a score has to make sense', /50 to 200/.test(await no(save('ix3', [blue(90), blue(91), blue(20)]))));
+    const three = await save('ix3', [blue(90), blue(95), blue(99)]);
+    check('three scores: the best, less 2', three.index === 17, three.index);
+    const eight = await save('ix3', [90, 92, 94, 96, 98, 99, 100, 101].map((n) => blue(n)));
+    check('eight scores: the best two', eight.index === 20, eight.index);
+    const twenty = await save('ix3', Array.from({ length: 20 }, (_, i) => blue(81 + i)));
+    check('twenty scores: the best eight', twenty.index === 13.5, twenty.index);
+    const mixed = await save('ix3', [blue(97, { women: true }), blue(120), { placeId: null, tee: null, women: false, par: 70, score: 110 }]);
+    check("women's ratings and unlisted courses work", mixed.index === 18, mixed.index);
+    const rh = (await db.doc('users/ix3').get()).data().handicap;
+    check('it is marked rough and never verified', rh.rough === 3 && rh.source === 'self' && rh.verifiedAt === null);
+    check('the scores are kept privately', (await db.doc('users/ix3/private/rough').get()).data().rounds.length === 3);
+    await call(fns.updateMyIndex, 'ix3', { index: 18.5 });
+    check('typing a number drops the rough label', (await db.doc('users/ix3').get()).data().handicap.rough === null);
+  }
+
   // ================= FLOW T — audit fixes: money/state safety ===============
   console.log('\nFLOW T — re-entry, single close, sudden death, void & refund, abandoned seats, forfeit final');
   const hu = async (creator) =>

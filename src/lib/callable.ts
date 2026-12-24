@@ -5,6 +5,7 @@
  * clients never write those documents (§3). This file is the full callable
  * surface across all phases — the authoritative contract the UI builds against.
  */
+import type { RoughRound } from '@/lib/roughHandicap';
 import type { SidePots } from '@/lib/holegames';
 import type { MatchRuleChoices } from '@/types/models';
 import { httpsCallable } from 'firebase/functions';
@@ -393,6 +394,11 @@ export const updateMyIndex = httpsCallable<
   { index: number },
   { ok: boolean; index: number; reverify: boolean }
 >(functions, 'updateMyIndex');
+
+export const saveRoughHandicap = httpsCallable<{ rounds: RoughRound[] }, { ok: boolean; index: number }>(
+  functions,
+  'saveRoughHandicap',
+);
 
 export const setHandicapSource = httpsCallable<
   { source: HandicapSource; ghinNumber?: string; sourceUrl?: string },

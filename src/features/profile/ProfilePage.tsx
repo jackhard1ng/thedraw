@@ -608,6 +608,11 @@ export function ProfilePage() {
           </div>
         </div>
         <HandicapRecord handicap={profile.handicap} />
+        {!profile.handicap.verifiedAt && (
+          <Link to="/handicap" className="mt-3 block border-t border-rule pt-3 text-sm text-tournament underline underline-offset-2">
+            {profile.handicap.rough ? 'Add a score to your rough handicap' : 'No GHIN? Get a rough handicap from your scores'}
+          </Link>
+        )}
         <UpdateIndex current={profile.handicap.index} verified={!!profile.handicap.verifiedAt} />
         {!profile.handicap.verifiedAt && (
           <VerificationRequest

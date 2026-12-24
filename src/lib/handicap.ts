@@ -99,12 +99,15 @@ export interface SourceBadge {
  * "verified". `handicap` may be passed as just its source for the self case.
  */
 export function sourceBadge(
-  handicap: HandicapSource | Pick<Handicap, 'source' | 'verifiedAt'>,
+  handicap: HandicapSource | Pick<Handicap, 'source' | 'verifiedAt' | 'rough'>,
 ): SourceBadge {
   const source = typeof handicap === 'string' ? handicap : handicap.source;
   const verifiedAt = typeof handicap === 'string' ? null : handicap.verifiedAt;
 
-  if (source === 'self') return { label: 'Self-declared', tone: 'expired' };
+  if (source === 'self') {
+    const rough = typeof handicap !== 'string' && handicap.rough;
+    return { label: rough ? 'Rough estimate' : 'Self-declared', tone: 'expired' };
+  }
   if (!verifiedAt) {
     return {
       label: source === 'ghin' ? 'GHIN pending' : 'Link pending',
@@ -170,7 +173,9 @@ export function indexLine(handicap: Handicap, tourIndex?: number | null): string
       ? 'GHIN'
       : handicap.source === 'thirdParty'
         ? 'Linked'
-        : 'Self';
+        : handicap.rough
+          ? 'Rough'
+          : 'Self';
   const base = `Index ${formatIndex(handicap.index)} (${src})`;
   return tourIndex != null ? `${base} · Tour Index ${formatIndex(tourIndex)}` : base;
 }

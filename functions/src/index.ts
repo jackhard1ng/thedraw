@@ -83,7 +83,7 @@ export { reportNoShow } from './noshow';
 export { hostPrizes, markHostPrizePaid } from './hostprizes';
 export { followUser, unfollowUser, requestEvent, searchPlayers, onUserNamed } from './social';
 
-export { updateMyIndex, setHandicapSource } from './profile';
+export { updateMyIndex, setHandicapSource, saveRoughHandicap } from './profile';
 
 export { createInstantEvent } from './instant';
 

@@ -52,6 +52,8 @@ export interface Handicap {
   verifiedBy: string | null; // organizer userId
   /** When the player last changed the number (updateMyIndex). Absent = since joining. */
   updatedAt?: Ts | null;
+  /** Worked out from this many scores the player entered (saveRoughHandicap). Never a real handicap. */
+  rough?: number | null;
 }
 
 export interface User {

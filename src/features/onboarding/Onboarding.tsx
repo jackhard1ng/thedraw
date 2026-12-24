@@ -12,6 +12,9 @@ import { db, DEFAULT_MARKET_ID } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Field, SectionHeader } from '@/components/ui';
 import { estimateIndex, formatIndex, parseIndex } from '@/lib/handicap';
+import { saveRoughHandicap } from '@/lib/callable';
+import { forgetLines, RoughHandicap } from '@/features/handicap/RoughHandicap';
+import type { RoughRound } from '@/lib/roughHandicap';
 import type { HandicapSource } from '@/types/models';
 
 /** "816-555-0123" → "+18165550123"; already-E.164 input passes through. */
@@ -32,6 +35,8 @@ export function Onboarding() {
   const [index, setIndex] = useState('');
   const [phone, setPhone] = useState('');
   const [usual, setUsual] = useState<string | null>(null); // open when they have no handicap
+  const [scores, setScores] = useState(() => !!localStorage.getItem('thedraw.roughRounds')); // they started the calculator as a visitor
+  const [rough, setRough] = useState<{ index: string; rounds: RoughRound[] } | null>(null);
   const [source, setSource] = useState<HandicapSource>('self');
   const [ghinNumber, setGhinNumber] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
@@ -84,6 +89,10 @@ export function Onboarding() {
         // every league drop is measurable.
         referralSource: localStorage.getItem('thedraw.src') ?? null,
       });
+      // Their scores back up the number, if they didn't type over it.
+      if (scores && rough && rough.index === index && source === 'self') {
+        saveRoughHandicap({ rounds: rough.rounds }).then(forgetLines, () => undefined);
+      }
       const phoneE164 = fbUser.phoneNumber ?? normalizePhone(phone);
       await setDoc(
         doc(db, 'users', fbUser.uid, 'private', 'data'),
@@ -136,7 +145,28 @@ export function Onboarding() {
           </Field>
         </div>
 
-        {usual === null ? (
+        {scores ? (
+          <div>
+            <p className="mb-2 text-sm text-ink-soft">
+              Enter at least three 18-hole scores. This gives you a rough handicap, not an official one.
+            </p>
+            <RoughHandicap
+              onChange={(i, rounds) => {
+                if (i === null) return setRough(null);
+                setRough({ index: formatIndex(i), rounds });
+                setIndex(formatIndex(i));
+                setSource('self');
+              }}
+            />
+            <button
+              type="button"
+              className="mt-3 text-sm text-tournament underline underline-offset-2"
+              onClick={() => setScores(false)}
+            >
+              Skip the scores
+            </button>
+          </div>
+        ) : usual === null ? (
           <button
             type="button"
             className="-mt-2 block text-sm text-tournament underline underline-offset-2"
@@ -145,6 +175,7 @@ export function Onboarding() {
             I don't have a handicap
           </button>
         ) : (
+          <div>
           <Field
             label="What do you usually shoot for 18 holes?"
             hint="We'll start you with an estimate from this. You can change it any time on the Me page."
@@ -164,6 +195,14 @@ export function Onboarding() {
               }}
             />
           </Field>
+          <button
+            type="button"
+            className="mt-2 text-sm text-tournament underline underline-offset-2"
+            onClick={() => setScores(true)}
+          >
+            Enter a few recent scores for a closer number
+          </button>
+          </div>
         )}
 
         {!fbUser?.phoneNumber && (

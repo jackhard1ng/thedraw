@@ -195,7 +195,7 @@ export function PrivacyPage() {
       <div className="space-y-2">
         <H>What we collect</H>
         <p>
-          Your name, phone number, age confirmation (to verify you’re 18+), handicap
+          Your name, phone number, age confirmation (to verify you’re 18+), handicap (and any scores you enter to estimate it)
           and its source, your market and course preferences, competition results,
           and, for paid events, payment details handled by Stripe. If you enable
           notifications we store a device token to send them.

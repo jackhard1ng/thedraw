@@ -105,7 +105,13 @@ export function CoursesPage() {
             ))}
             {list.length === 0 && <p className="py-4 text-sm text-ink-soft">No course by that name here.</p>}
           </div>
-          <p className="mt-6 text-xs text-ink-soft">
+          <p className="mt-6 text-sm text-ink-soft">
+            No handicap?{' '}
+            <Link to="/handicap" className="text-tournament underline underline-offset-2">
+              Get a rough one from your scores
+            </Link>
+          </p>
+          <p className="mt-4 text-xs text-ink-soft">
             Tee ratings are from the{' '}
             <a href="https://ncrdb.usga.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">
               USGA
