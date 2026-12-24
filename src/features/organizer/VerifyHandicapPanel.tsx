@@ -8,7 +8,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { collection, getDocs, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Card, Field, Num, SectionHeader } from '@/components/ui';
@@ -26,6 +26,7 @@ import {
   useTournamentEntries,
   useUsers,
 } from '@/features/tournaments/useTournaments';
+import { isHoleGame } from '@/lib/holegames';
 import type { HandicapSource, Match, UserStatus } from '@/types/models';
 
 function ActionResult({ msg }: { msg: string | null }) {
@@ -112,11 +113,14 @@ function DisputeCard({
   tournamentId,
   entryIds,
   unreported,
+  noShowBy,
 }: {
   matchId: string;
   tournamentId: string;
   entryIds: string[];
   unreported: boolean;
+  /** The side that says the other never came. */
+  noShowBy: string | null;
 }) {
   const entries = useTournamentEntries(tournamentId);
   const two = (entries ?? []).filter((e) => entryIds.includes(e.id));
@@ -131,7 +135,11 @@ function DisputeCard({
     <Card className="p-3">
       <p className="text-xs text-ink-faint">
         Match {matchId.slice(0, 8)} ·{' '}
-        {unreported ? 'No result 72h after the agreed time' : 'Result disputed'}
+        {noShowBy
+          ? `${two.find((e) => e.id === noShowBy) ? entryDisplay(two.find((e) => e.id === noShowBy)!, users).name : 'One side'} says the other didn't show up, and they disagree`
+          : unreported
+            ? 'No result, or no shared time, after 3 days'
+            : 'Result disputed'}
       </p>
       <div className="mt-2 grid grid-cols-2 gap-2">
         {two.map((e) => (
@@ -145,16 +153,18 @@ function DisputeCard({
           </button>
         ))}
       </div>
-      <input
-        className="field-input tnum mt-2"
-        placeholder='Margin, e.g. "2&1"'
-        value={margin}
-        onChange={(e) => setMargin(e.target.value)}
-      />
+      {(!noShowBy || winner !== noShowBy) && (
+        <input
+          className="field-input tnum mt-2"
+          placeholder='Margin, e.g. "2&1"'
+          value={margin}
+          onChange={(e) => setMargin(e.target.value)}
+        />
+      )}
       <Button
         variant="primary"
         className="mt-2 w-full"
-        disabled={busy || !winner || !margin}
+        disabled={busy || !winner || (!margin && winner !== noShowBy)}
         onClick={async () => {
           setBusy(true);
           setErr(null);
@@ -229,7 +239,7 @@ export function VerifyHandicapPanel() {
 
   // Disputed matches
   const [disputes, setDisputes] = useState<
-    { id: string; tournamentId: string; entryIds: string[]; unreported: boolean }[] | null
+    { id: string; tournamentId: string; entryIds: string[]; unreported: boolean; noShowBy: string | null }[] | null
   >(null);
   const tKey = (tournaments ?? []).map((t) => t.id).sort().join(',');
   useEffect(() => {
@@ -240,7 +250,7 @@ export function VerifyHandicapPanel() {
     }
     let cancelled = false;
     (async () => {
-      const out: { id: string; tournamentId: string; entryIds: string[]; unreported: boolean }[] = [];
+      const out: { id: string; tournamentId: string; entryIds: string[]; unreported: boolean; noShowBy: string | null }[] = [];
       for (let i = 0; i < idList.length; i += 30) {
         const snap = await getDocs(
           query(collection(db, 'matches'), where('tournamentId', 'in', idList.slice(i, i + 30))),
@@ -254,6 +264,7 @@ export function VerifyHandicapPanel() {
               tournamentId: m.tournamentId,
               entryIds: [...m.entryIds],
               unreported: !m.result?.disputed && !!m.unreported,
+              noShowBy: m.result?.noShow ? m.result.submittedBy : null,
             });
           }
         });
@@ -408,6 +419,7 @@ export function VerifyHandicapPanel() {
                 tournamentId={d.tournamentId}
                 entryIds={d.entryIds}
                 unreported={d.unreported}
+                noShowBy={d.noShowBy}
               />
             ))}
           </div>
@@ -472,46 +484,84 @@ function ScoreDisputeCard({
   context: string | null;
 }) {
   const [gross, setGross] = useState('');
+  const [card, setCard] = useState<{ holes: number[] | null; noShow?: boolean; tournamentId: string } | null>(null);
+  const [holes, setHoles] = useState<string[] | null>(null);
+  const [byHole, setByHole] = useState(false);
+  useEffect(() => {
+    let gone = false;
+    void (async () => {
+      const c = (await getDoc(doc(db, 'scorecards', scorecardId))).data() as NonNullable<typeof card> | undefined;
+      if (!c) return;
+      const t = (await getDoc(doc(db, 'tournaments', c.tournamentId))).data() as { formatId: string } | undefined;
+      const f = t ? ((await getDoc(doc(db, 'formats', t.formatId))).data() as { scoring: string; holes?: number } | undefined) : undefined;
+      if (gone) return;
+      setCard(c);
+      if (f && isHoleGame(f.scoring)) {
+        setByHole(true);
+        setHoles(Array.from({ length: f.holes ?? 18 }, (_, i) => (c.holes?.[i] ? String(c.holes[i]) : '')));
+      }
+    })().catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [scorecardId]);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [done, setDone] = useState(false);
   if (done) return null;
+  async function rule(ruling: { gross?: number; holes?: number[]; noShow?: boolean }) {
+    setBusy(true);
+    setMsg(null);
+    try {
+      await resolveScoreDispute({ scorecardId, ...ruling });
+      setDone(true);
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <Card className="p-4">
       <p className="text-sm text-ink">{reason}</p>
       {context && <p className="mt-1 text-xs text-ink-faint">{context}</p>}
-      <div className="mt-3 flex items-end gap-2">
+      {byHole && holes ? (
+        <div className="mt-3">
+          <p className="mb-2 text-sm text-ink-soft">
+            This game is decided hole by hole, so fix the holes. Leave one blank if they picked up.
+          </p>
+          <div className="grid grid-cols-6 gap-2 sm:grid-cols-9">
+            {holes.map((h, i) => (
+              <label key={i} className="text-center text-xs text-ink-soft">
+                {i + 1}
+                <input
+                  className="field-input tnum mt-1 px-1 text-center"
+                  inputMode="numeric"
+                  value={h}
+                  onChange={(e) => setHoles(holes.map((x, j) => (j === i ? e.target.value : x)))}
+                />
+              </label>
+            ))}
+          </div>
+        </div>
+      ) : (
         <Field label="Ruled gross">
-          <input
-            className="field-input tnum w-24"
-            inputMode="numeric"
-            value={gross}
-            onChange={(e) => setGross(e.target.value)}
-          />
+          <input className="field-input tnum w-24" inputMode="numeric" value={gross} onChange={(e) => setGross(e.target.value)} />
         </Field>
+      )}
+      <div className="mt-3 flex flex-wrap gap-2">
         <Button
           variant="primary"
-          disabled={busy || !gross.trim()}
-          onClick={async () => {
-            const g = Number(gross);
-            if (!Number.isInteger(g) || g <= 0) {
-              setMsg('Enter a whole-number gross.');
-              return;
-            }
-            setBusy(true);
-            setMsg(null);
-            try {
-              await resolveScoreDispute({ scorecardId, gross: g });
-              setDone(true);
-            } catch (e) {
-              setMsg((e as Error).message);
-            } finally {
-              setBusy(false);
-            }
-          }}
+          disabled={busy || !card || (byHole ? !holes?.some(Boolean) : !gross.trim())}
+          onClick={() => rule(byHole ? { holes: holes!.map(Number) } : { gross: Number(gross) })}
         >
-          {busy ? 'Ruling…' : 'Rule card'}
+          {busy ? 'Ruling…' : card?.noShow ? 'They were there, use this score' : 'Rule card'}
         </Button>
+        {card?.noShow && (
+          <Button variant="ghost" disabled={busy} onClick={() => rule({ noShow: true })}>
+            They didn't show up
+          </Button>
+        )}
       </div>
       {msg && <p className="mt-2 text-sm text-tournament">{msg}</p>}
     </Card>

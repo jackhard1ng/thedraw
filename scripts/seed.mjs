@@ -430,14 +430,27 @@ for (const t of TEMPLATES) await db.doc(`eventTemplates/${t.id}`).set(t, { merge
 console.log(`Seeded ${TEMPLATES.length} instant-event templates`);
 
 // Every Kansas City area course in the list, so the server knows which are
-// private before anyone picks one. A course already on file keeps what an
-// organizer entered, and only learns that it's private.
+// private before anyone picks one, with the scorecard where we have one. A
+// course already on file keeps what an organizer entered: this only fills gaps
+// and corrects who can play there. Tee ratings start unchecked, so they decide
+// nothing until an organizer compares them with the USGA's.
+const CARDS = JSON.parse(readFileSync(new URL('../public/scorecards-kc.json', import.meta.url), 'utf8')).courses;
+const teeDocs = (rows) => rows?.map(([name, yardage, rating, slope, par]) => ({ name, yardage, rating, slope, par })) ?? null;
 const COURSES = JSON.parse(readFileSync(new URL('../public/courses-us.json', import.meta.url), 'utf8')).filter((r) => r[6]);
 for (const [placeId, name, city, state, lat, lng, accessType] of COURSES) {
   const ref = db.doc(`courses/${placeId}`);
   const have = (await ref.get()).data();
+  const card = CARDS[placeId] ?? {};
+  const scorecard = {
+    holePars: card.pars ?? null,
+    holeHandicapOrder: card.hcp ?? null,
+    teeSets: teeDocs(card.tees),
+    womensTees: teeDocs(card.women),
+  };
   if (have) {
-    if (accessType === 'private' && have.accessType === 'public') await ref.update({ accessType });
+    const patch = Object.fromEntries(Object.entries(scorecard).filter(([k, v]) => v && !have[k]));
+    if (have.accessType !== accessType && have.accessType !== 'dailyFee') patch.accessType = accessType;
+    if (Object.keys(patch).length) await ref.update(patch);
     continue;
   }
   await ref.set({
@@ -453,9 +466,8 @@ for (const [placeId, name, city, state, lat, lng, accessType] of COURSES) {
     bookingUrl: null,
     bookingWindowDays: null,
     bookingOpensAtLocal: null,
-    holeHandicapOrder: null,
-    holePars: null,
-    teeSets: null,
+    ...scorecard,
+    teesChecked: false,
     roundCount: 0,
   });
 }

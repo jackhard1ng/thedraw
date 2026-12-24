@@ -115,6 +115,7 @@ export function CourseSearch({
                 <span className="block text-xs text-ink-faint">
                   {c.place}
                   {c.access === 'private' && ', private club'}
+                  {c.access === 'semiPrivate' && ', semi-private'}
                 </span>
               </button>
             </li>

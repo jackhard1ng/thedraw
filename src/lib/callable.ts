@@ -195,9 +195,10 @@ export const saveStrokeHole = httpsCallable<
   { ok: boolean }
 >(functions, 'saveStrokeHole');
 export const finalizeGroup = httpsCallable<
-  { groupId: string; pickedUp?: string[]; closestUnknown?: boolean },
+  { groupId: string; pickedUp?: string[]; noShow?: string[]; closestUnknown?: boolean },
   { ok: boolean }
 >(functions, 'finalizeGroup');
+export const reportNoShow = httpsCallable<{ matchId: string }, { ok: boolean }>(functions, 'reportNoShow');
 export const setClosest = httpsCallable<{ tournamentId: string; entryId: string | null }, { ok: boolean }>(
   functions,
   'setClosest',
@@ -267,6 +268,7 @@ export const updateCourseData = httpsCallable<
     teeSets?: { name: string; yardage: number; rating: number; slope: number; par: number }[];
     holeHandicapOrder?: number[];
     holePars?: number[];
+    teesChecked?: boolean;
     accessType?: 'public' | 'dailyFee' | 'semiPrivate' | 'private';
     bookingPlatform?: string | null;
     bookingUrl?: string | null;
@@ -304,7 +306,7 @@ export const voidUnplayedMatch = httpsCallable<
   { ok: boolean }
 >(functions, 'voidUnplayedMatch');
 export const resolveScoreDispute = httpsCallable<
-  { scorecardId: string; gross: number },
+  { scorecardId: string; gross?: number; holes?: number[]; noShow?: boolean },
   { ok: boolean }
 >(functions, 'resolveScoreDispute');
 export const restrictUser = httpsCallable<
@@ -452,7 +454,7 @@ export const acceptPartnerInvite = httpsCallable<{ inviteId: string }, { entered
 );
 
 // ---- Match rules both sides agree to ----
-export const proposeMatchRules = httpsCallable<{ matchId: string } & MatchRuleChoices, { ok: boolean }>(
+export const proposeMatchRules = httpsCallable<{ matchId: string; teePicks?: Record<string, { name: string; women?: boolean }> | null } & MatchRuleChoices, { ok: boolean }>(
   functions,
   'proposeMatchRules',
 );

@@ -12,11 +12,26 @@ import { isGhinVerified } from './tournaments';
 import { notify } from './lib/notify';
 
 export type StrokeRule = 'full' | 'half' | 'none';
+/** A tee as it was rated when the two sides agreed, so later edits to the course change nothing. */
+export interface TeePick {
+  name: string;
+  yardage: number;
+  rating: number;
+  slope: number;
+  women: boolean;
+}
+export interface TeePicks {
+  /** The course they were picked at. A match moved elsewhere goes back to the same tees. */
+  placeId: string;
+  byEntry: Record<string, TeePick>;
+}
 export interface MatchRules {
   strokes: StrokeRule;
   gimmes: 'conceded' | 'leather' | 'none';
   lie: 'down' | 'up';
   tees: string;
+  /** Each side's own tee, when they play different ones to even out a gap. */
+  teePicks?: TeePicks | null;
   /** Entry ids that have agreed to exactly this version. */
   agreed: string[];
   version: number;
@@ -36,11 +51,42 @@ interface MatchDoc {
   rules?: MatchRules;
   /** What the event was created with; the starting point before the two sides agree. */
   eventStrokes?: 'full' | 'none';
+  scheduling?: { placeId?: string | null };
   result?: { holes?: unknown[] | null };
 }
 
 export const bothAgreed = (m: { entryIds: string[]; rules?: MatchRules }) =>
   !!m.rules && m.entryIds.every((e) => m.rules!.agreed.includes(e));
+
+export const teesInPlay = (m: { rules?: MatchRules; scheduling?: { placeId?: string | null } }) =>
+  m.rules?.teePicks && m.rules.teePicks.placeId === m.scheduling?.placeId ? m.rules.teePicks.byEntry : null;
+
+type Rated = Omit<TeePick, 'women'>;
+
+/** Turn "Blue for them, White for me" into rated tees, or say why it can't be done. */
+async function rateTees(m: MatchDoc, asked: Record<string, { name: string; women?: boolean }>): Promise<TeePicks> {
+  const t = (await db.doc(`tournaments/${m.tournamentId}`).get()).data() as { maxEntries: number } | undefined;
+  const sides = await Promise.all(m.entryIds.map(async (id) => (await db.doc(`entries/${id}`).get()).data() as { userIds: string[] }));
+  if (t?.maxEntries !== 2 || sides.some((s) => s.userIds.length !== 1)) {
+    throw new HttpsError('failed-precondition', 'Picking a tee for each player only works in a one on one match.');
+  }
+  const placeId = m.scheduling?.placeId;
+  if (!placeId) throw new HttpsError('failed-precondition', 'Agree on a course before you pick tees.');
+  const course = (await db.doc(`courses/${placeId}`).get()).data() as
+    | { teesChecked?: boolean; teeSets: Rated[] | null; womensTees?: Rated[] | null }
+    | undefined;
+  if (!course?.teesChecked) {
+    throw new HttpsError('failed-precondition', 'The tee ratings for this course haven’t been checked yet, so they can’t decide strokes.');
+  }
+  const byEntry: Record<string, TeePick> = {};
+  for (const id of m.entryIds) {
+    const women = asked[id]?.women === true;
+    const tee = ((women ? course.womensTees : course.teeSets) ?? []).find((x) => x.name === asked[id]?.name);
+    if (!tee) throw new HttpsError('invalid-argument', 'Pick a tee for both players.');
+    byEntry[id] = { name: tee.name, yardage: tee.yardage, rating: tee.rating, slope: tee.slope, women };
+  }
+  return { placeId, byEntry };
+}
 
 async function sideOf(uid: string, m: MatchDoc) {
   for (const id of m.entryIds) {
@@ -74,6 +120,7 @@ export const proposeMatchRules = onCall<{
   gimmes: MatchRules['gimmes'];
   lie: MatchRules['lie'];
   tees: string;
+  teePicks?: Record<string, { name: string; women?: boolean }> | null;
 }>(async (req) => {
   const uid = requireAuth(req.auth);
   await requireActive(uid);
@@ -99,6 +146,9 @@ export const proposeMatchRules = onCall<{
     if (!t || t.maxEntries > 2) {
       throw new HttpsError('failed-precondition', 'Strokes are set by the event, the same for everyone in it.');
     }
+    if (strokes !== 'none' && t.entryFeeCents === 0) {
+      throw new HttpsError('failed-precondition', 'Free events are played without strokes.');
+    }
     if (strokes !== 'none' && t.entryFeeCents > 0) {
       const sides = await Promise.all(first.entryIds.map(async (id) => (await db.doc(`entries/${id}`).get()).data() as { userIds: string[] }));
       const players = await Promise.all(sides.flatMap((s) => s.userIds).map((u) => getUser(u)));
@@ -107,11 +157,15 @@ export const proposeMatchRules = onCall<{
       }
     }
   }
+  const teePicks = req.data.teePicks ? await rateTees(first, req.data.teePicks) : null;
   await db.runTransaction(async (tx) => {
     const m = (await tx.get(ref)).data() as MatchDoc;
     assertOpen(m);
+    if (teePicks && m.scheduling?.placeId !== teePicks.placeId) {
+      throw new HttpsError('failed-precondition', 'The course just changed. Pick your tees again.');
+    }
     tx.update(ref, {
-      rules: { strokes, gimmes, lie, tees, agreed: [mine], version: (m.rules?.version ?? 0) + 1 },
+      rules: { strokes, gimmes, lie, tees, teePicks, agreed: [mine], version: (m.rules?.version ?? 0) + 1 },
     });
   });
   await tellOther(first, mine, matchId, 'Agree on your match rules', 'Your opponent picked the rules. Look them over and agree, or suggest a change.');
@@ -159,14 +213,19 @@ export function matchHandicaps(
   sides: { id: string; combinedIndex: number; indexes?: number[] }[],
   allowance: { type?: string; low?: number; high?: number } | null | undefined,
   strokes: StrokeRule,
+  tees?: Record<string, { rating: number; slope: number }> | null,
 ): Record<string, number> {
   const off = allowance?.type === 'none' || strokes === 'none';
+  const level = !!tees && sides.every((s) => tees[s.id]);
   const raw = sides.map((s) => {
     if (off) return 0;
     if (allowance?.type === 'scramble2') {
       const pair = s.indexes?.length === 2 ? [...s.indexes].sort((a, b) => a - b) : [s.combinedIndex / 2, s.combinedIndex / 2];
       return (allowance.low ?? 0.35) * pair[0] + (allowance.high ?? 0.15) * pair[1];
     }
+    // From different tees the longer, harder set is worth more, so compare what
+    // each side should shoot: their course handicap plus the course rating.
+    if (level) return ((s.combinedIndex ?? 0) * tees![s.id].slope) / 113 + tees![s.id].rating;
     return s.combinedIndex ?? 0;
   });
   const low = Math.min(...raw);

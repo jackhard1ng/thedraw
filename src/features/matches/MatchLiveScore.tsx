@@ -9,7 +9,7 @@ import { Button, Card, Field, Num } from '@/components/ui';
 import { useFormat, useTournament, type EntryWithId } from '@/features/tournaments/useTournaments';
 import { claimScorekeeper, saveMatchHole, finalizeMatchScores } from '@/lib/callable';
 import { matchStrokes, netMatchState } from '@/lib/matchplay';
-import { bothAgreed, matchHandicaps, rulesOf } from '@/lib/matchRules';
+import { bothAgreed, matchHandicaps, rulesOf, teesInPlay } from '@/lib/matchRules';
 import type { Course, Match } from '@/types/models';
 
 type MatchWithId = Match & { id: string };
@@ -33,9 +33,10 @@ export function MatchLiveScore({
   const [a, b] = match.entryIds;
   const totalHoles = format?.holes ?? course?.holePars?.length ?? 18;
   const strokes = rulesOf(match).strokes;
+  const tees = teesInPlay(match);
   const chByEntry = useMemo(
-    () => matchHandicaps(entries, format?.handicapAllowance as { type?: string } | null, strokes),
-    [entries, format, strokes],
+    () => matchHandicaps(entries, format?.handicapAllowance as { type?: string } | null, strokes, tees),
+    [entries, format, strokes, tees],
   );
 
   const holes = match.result?.holes ?? [];

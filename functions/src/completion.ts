@@ -62,7 +62,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
   let game: Settled | null = null;
   const awardsToWrite: { entryId: string; placement: string; flight: string | null; path: any[] }[] = [];
 
-  if (format?.scoring === 'matchPlay') {
+  if (format?.scoring === 'matchPlay' && t.structure !== 'pods') {
     const done = await completeBracket(tournamentId, t.bracketRounds, entries);
     if (!done) return; // final not in yet
     standings = done.standings;
@@ -334,7 +334,7 @@ async function writePlayerResults(
 
   type Outcome = 'won' | 'lost' | 'placed' | 'dnf';
   const rows = new Map<string, { outcome: Outcome; label: string; opp: EntryLite[]; gross: number | null }>();
-  const isMatch = format?.scoring === 'matchPlay';
+  const isMatch = format?.scoring === 'matchPlay' && t.structure !== 'pods';
   const isPods = !isMatch && (t.structure === 'pods' || format?.advancement === 'roundRobin');
 
   if (isMatch || isPods) {
@@ -412,6 +412,15 @@ async function writePlayerResults(
         opp: [],
         gross: mine,
       });
+    }
+  }
+
+  if (!isMatch && !isPods) {
+    const cards = await db.collection('scorecards').where('tournamentId', '==', tournamentId).get();
+    for (const d of cards.docs) {
+      const c = d.data() as { entryId: string; noShow?: boolean; walkover?: boolean };
+      if (c.noShow) rows.set(c.entryId, { outcome: 'dnf', label: 'Didn’t show up', opp: [], gross: null });
+      if (c.walkover) rows.set(c.entryId, { outcome: 'won', label: 'Won, nobody else showed up', opp: [], gross: null });
     }
   }
 
@@ -518,6 +527,17 @@ async function completePods(tournamentId: string, entries: EntryLite[]) {
   return { standings: { gross: winners, net: [] } as Standings, awards };
 }
 
+/**
+ * One player turned up and everyone else was a no-show: they win without
+ * playing. If an organizer then finds someone else was there after all, there
+ * was no game to settle and everyone gets their money back.
+ */
+function onlyOneThere(cards: { entryId: string; status: string; walkover?: boolean }[]): string | null {
+  const there = cards.find((c) => c.walkover);
+  if (!there) return null;
+  return cards.some((c) => c.status === 'complete' && !c.walkover) ? 'unplayed' : there.entryId;
+}
+
 // --- games settled hole by hole ----------------------------------------------
 async function completeHoleGame(
   tournamentId: string,
@@ -527,9 +547,15 @@ async function completeHoleGame(
   totalHoles: number,
 ) {
   const snap = await db.collection('scorecards').where('tournamentId', '==', tournamentId).get();
-  const cards = snap.docs.map((d) => d.data() as { entryId: string; status: string; holes: number[] | null; courseHandicap: number | null });
+  const cards = snap.docs.map((d) => d.data() as { entryId: string; status: string; holes: number[] | null; courseHandicap: number | null; walkover?: boolean });
   const finished = cards.filter((c) => c.status === 'complete' || c.status === 'dnf').length;
   if (finished < entries.filter((e) => e.status !== 'withdrawn').length) return null;
+  const only = onlyOneThere(cards);
+  if (only) {
+    if (only === 'unplayed') return { settled: null, standings: { gross: [], net: [] } as Standings, awards: [] };
+    const settled: Settled = { pots: [{ key: 'winner', percent: 100, winners: new Map([[only, 1]]) }], ladder: [[only]], score: new Map() };
+    return { settled, standings: { gross: [only], net: [] } as Standings, awards: [{ entryId: only, placement: 'champion', flight: null, path: [] as any[] }] };
+  }
 
   const course = t.placeId ? ((await db.doc(`courses/${t.placeId}`).get()).data() as { holeHandicapOrder: number[] | null } | undefined) : undefined;
   const played = cards.filter((c) => c.status === 'complete').map((c) => ({ entryId: c.entryId, holes: c.holes ?? [], courseHandicap: c.courseHandicap }));
@@ -571,6 +597,11 @@ async function completeStrokePlay(tournamentId: string, entries: EntryLite[], ro
   // total and takes no place.
   const settled = complete.length + cards.filter((c) => c.status === 'dnf').length;
   if (settled < expected) return null; // still waiting on scorecards
+  const only = onlyOneThere(cards);
+  if (only) {
+    if (only === 'unplayed') return { standings: { gross: [], net: [] } as Standings, awards: [] };
+    return { standings: { gross: [only], net: [] } as Standings, awards: [{ entryId: only, placement: 'champion', flight: null, path: [] as any[] }] };
+  }
   const dnfEntries = new Set(cards.filter((c) => c.status === 'dnf').map((c) => c.entryId));
 
   const grossByEntry = new Map<string, number>();

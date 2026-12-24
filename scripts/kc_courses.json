@@ -21,28 +21,44 @@
     "gc-35cef53607e2": "Lake of the Forest Golf Course",
     "gc-8f0dda8c8f5a": "Blue Hills Country Club",
     "gc-cfe962f38e1e": "Country Club of Leawood",
-    "gc-c63e091e1e31": "Shawnee Golf Course & Country Club",
     "gc-e3285ee24b4c": "Nicklaus Golf Club at LionsGate",
     "gc-c712fdedb2e6": "Country Club at Loch Lloyd",
     "gc-4d54d9d8043c": "Falcon Ridge Golf Course",
     "gc-fe34d96242cc": "Shadow Glen Golf Club",
     "gc-1d25734edaca": "Leavenworth Golf Club",
     "gc-6039423caa6b": "Wolf Creek Golf",
-    "gc-04a962a4c93e": "Twin Pines Country Club",
     "gc-252632379e9d": "Lawrence Country Club",
     "gc-e9e9f0cc696d": "The Jayhawk Club",
-    "gc-63415601ee8c": "Paola Golf Club"
+    "gc-63415601ee8c": "Paola Golf Club",
+    "gc-f661d5ba2f6e": "Moila Country Club"
+  },
+  "semiPrivate": {
+    "gc-ee4b7b7fed9d": "Canyon Farms Golf Club",
+    "gc-82a31e3e1851": "Creekmoor Golf Club",
+    "gc-342a20086262": "Tiffany Greens Golf Club",
+    "gc-3e79028efcbe": "Drumm Farm Golf Club",
+    "gc-32a08249dc7c": "Grand Summit Golf & Country Club",
+    "gc-f07ceb2eb3a4": "Shamrock Hills Golf Club",
+    "gc-70bd20f63d08": "Shirkey Golf Course",
+    "gc-604c8178eec8": "Higginsville Country Club",
+    "gc-7fb99ac6708b": "Atchison Golf Club at Bellevue",
+    "gc-66e031a7ec23": "Pineview Country Club",
+    "gc-e2e3b313c517": "The Unity Village Golf Course",
+    "gc-d6add3d09c78": "Baldwin Golf Course",
+    "gc-04a962a4c93e": "Twin Pines Country Club",
+    "gc-c63e091e1e31": "Shawnee Golf Course & Country Club"
   },
   "remove": {
     "gc-c08809f28502": "Hillcrest: torn up for a rebuild, work stopped, no reopening date (Fried Egg Golf, Feb 2026)",
     "gc-5c0619e300ca": "Golf Ranch Shoal Creek: a practice range, not a course",
     "gc-5b2505230c9a": "Paradise Point: listed twice",
-    "gc-4d6994b678f5": "Westlinks: one of the nines at Sykes/Lady Overland Park"
+    "gc-4d6994b678f5": "Westlinks: one of the nines at Sykes/Lady Overland Park",
+    "gc-ee07e52d42ea": "Metcalf Ridge: closed August 2019 (GolfPass), and the city turned down running it (Louisburg council minutes, Oct 7 2019)"
   },
   "rename": {
     "gc-85ed914dab5a": "Fred Arbanas Par 3 Course",
-    "gc-73b06cfde888": "Sykes/Lady Overland Park Golf Club",
-    "gc-29a8aae60a57": "Paradise Pointe Golf Complex (Outlaw and Posse)"
+    "gc-73b06cfde888": "Sykes/Lady Overland Park, South and West",
+    "gc-29a8aae60a57": "Paradise Pointe, The Outlaw"
   },
   "add": [
     [
@@ -52,6 +68,30 @@
       "MO",
       38.7656,
       -93.7302
+    ],
+    [
+      "gc-paradiseposs",
+      "Paradise Pointe, The Posse",
+      "Smithville",
+      "MO",
+      39.423,
+      -94.5485
+    ],
+    [
+      "gc-sykesnorthsou",
+      "Sykes/Lady Overland Park, North and South",
+      "Overland Park",
+      "KS",
+      38.9034,
+      -94.7191
+    ],
+    [
+      "gc-sykeswestnort",
+      "Sykes/Lady Overland Park, West and North",
+      "Overland Park",
+      "KS",
+      38.9034,
+      -94.7191
     ]
   ]
 }

@@ -71,7 +71,7 @@ export function StrokePlayScoreCard({
     () =>
       (cards ?? []).filter((c) => {
         if (c.status !== 'awaitingConfirmation' || !uid || c.submittedBy === uid) return false;
-        if (c.entryId !== myEntryId) return true;
+        if (c.entryId !== myEntryId) return !c.noShow; // they answer for themselves
         const by = c.submittedBy as string | null | undefined;
         return !!by && by !== 'auto' && !myTeam.includes(by);
       }),
@@ -151,6 +151,16 @@ export function StrokePlayScoreCard({
               {busy ? 'Submitting…' : 'Submit my score'}
             </Button>
           </div>
+        ) : myCard.noShow || myCard.walkover ? (
+          <p className="text-sm text-ink">
+            {myCard.walkover
+              ? "You were the only one there, so you win without playing. It's final once the others have had 24 hours to answer."
+              : myCard.status === 'dnf'
+                ? "You were marked as a no-show, so your stake stayed in the pot."
+                : myCard.status === 'disputed'
+                  ? 'You said you were there. An organizer is deciding.'
+                  : "Your group says you didn't show up. Answer below."}
+          </p>
         ) : (
           <div className="space-y-1 text-sm">
             <div className="flex justify-between">
@@ -187,6 +197,7 @@ export function StrokePlayScoreCard({
                 scorecardId={`${c.tournamentId}_${c.entryId}_${c.round}`}
                 playerName={nameForEntry(c.entryId)}
                 gross={c.gross}
+                noShow={!!c.noShow}
                 round={c.round}
                 rounds={rounds}
                 deadline={c.confirmDeadline?.toMillis() ?? null}
@@ -203,6 +214,7 @@ function ConfirmRow({
   scorecardId,
   playerName,
   gross,
+  noShow,
   round,
   rounds,
   deadline,
@@ -210,6 +222,7 @@ function ConfirmRow({
   scorecardId: string;
   playerName: string;
   gross: number;
+  noShow: boolean;
   round: number;
   rounds: number;
   deadline: number | null;
@@ -223,7 +236,7 @@ function ConfirmRow({
       <div className="flex items-center justify-between">
         <div className="text-sm">
           <span className="text-ink">
-            {playerName}, <Num>{gross}</Num>
+            {noShow ? "You didn't show up" : <>{playerName}, <Num>{gross}</Num></>}
             {rounds > 1 && ` (round ${round})`}
           </span>
           {deadline && (
@@ -238,7 +251,7 @@ function ConfirmRow({
             className="text-xs text-ink-faint underline underline-offset-2"
             onClick={() => setDisputing((d) => !d)}
           >
-            {disputing ? 'Cancel' : 'Dispute'}
+            {disputing ? 'Cancel' : noShow ? 'I was there' : 'Dispute'}
           </button>
           <Button
             variant="ghost"
@@ -255,7 +268,7 @@ function ConfirmRow({
               }
             }}
           >
-            Confirm
+            {noShow ? "That's right" : 'Confirm'}
           </Button>
         </div>
       </div>
@@ -266,7 +279,7 @@ function ConfirmRow({
           </p>
           <input
             className="field-input text-sm"
-            placeholder="I had them at 6 on the 9th, not 5"
+            placeholder={noShow ? 'I played the round and shot 88' : 'I had them at 6 on the 9th, not 5'}
             value={note}
             onChange={(e) => setNote(e.target.value)}
           />

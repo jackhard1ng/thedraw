@@ -1225,7 +1225,7 @@ async function main() {
   } catch { badIndex = true; }
   check('invalid stroke index rejected', badIndex);
   // full data promotes
-  const promo = await call(fns.updateCourseData, 'org1', {
+  const promo0 = await call(fns.updateCourseData, 'org1', {
     placeId: 'promoteMe',
     teeSets: [
       { name: 'Blue', yardage: 6400, rating: 71.2, slope: 126, par: 71 },
@@ -1233,6 +1233,8 @@ async function main() {
     ],
     holeHandicapOrder: [7,1,13,5,17,9,3,15,11,2,14,6,18,10,4,16,12,8],
   });
+  check('ratings nobody has checked do not count', promo0.promoted === false && (await db.doc('courses/promoteMe').get()).data().teesChecked === false);
+  const promo = await call(fns.updateCourseData, 'org1', { placeId: 'promoteMe', teesChecked: true });
   check('full data promotes to supported', promo.promoted === true);
   const promoted = (await db.doc('courses/promoteMe').get()).data();
   check('tier is supported with 2 tee sets', promoted.tier === 'supported' && promoted.teeSets.length === 2);
@@ -1424,9 +1426,13 @@ async function main() {
     allowedPayoutShapes: ['skins'], adminFeePercent: 6, netCapable: true, netAllowancePercent: 1, active: true,
   });
   await makeUser('sk1', 'Skin One', 0); await makeUser('sk2', 'Skin Two', 9); await makeUser('sk3', 'Skin Three', 18);
+  // Free games never have strokes and Stripe is off here, so a game with strokes
+  // starts free and is given what a paid one is created with.
+  const giveStrokes = (id) => db.doc(`tournaments/${id}`).update({ strokes: 'full', divisionMode: 'netOnly', handicapAllowanceOverride: { percent: 1, ratinglessOk: true } });
   // Everyone makes 4 except where `low` says otherwise.
   const playSkins = async (strokes, low) => {
     const id = (await freeGame('sk1', { templateId: 'skinsFree', placeId: 'swopeTest', startsAt: ownDay(), entryFeeCents: 0, payoutShape: 'skins', strokes })).tournamentId;
+    if (strokes === 'full') await giveStrokes(id);
     const e = {};
     for (const u of ['sk1', 'sk2', 'sk3']) e[u] = (await call(fns.enterTournament, u, { tournamentId: id })).entryId;
     await call(fns.closeRegistration, 'org1', { tournamentId: id });
@@ -1912,6 +1918,8 @@ async function main() {
     check('Nassau: front and total won, back nine pushed', nd.status === 'complete' && sum(nd.won) === 4000 && nd.won.aj2 >= 600 && nd.won.aj2 <= 700 && (await rec(nas, 'aj1')).label === 'Nassau, won 2 of 3 bets', nd.won);
 
     const sx = (await freeGame('aj1', start({ templateId: 'splitSixes', payoutShape: 'game', strokes: 'full' }))).tournamentId;
+    check('a free game never has strokes, even when asked', (await db.doc(`tournaments/${sx}`).get()).data().strokes === 'none');
+    await giveStrokes(sx);
     const sg = await lock(sx, ['aj1', 'aj2', 'aj9']);
     await score(sg.groups[0], () => 4);
     await call(fns.finalizeGroup, sg.groups[0].scorekeeperUid, { groupId: sg.groups[0].id });
@@ -1952,6 +1960,72 @@ async function main() {
     check('an open round cannot be moved to a private club', /private club/.test(await deny(call(fns.editRound, 'aj1', { postId: 'aj_pub', placeId: 'clubTest' }))));
     await db.doc('roundPosts/aj_club').update({ status: 'completed' });
     check('a guest cannot re-run a round at the club', /only the member/.test(await deny(call(fns.rerunPost, 'aj4', { postId: 'aj_club' }))));
+  }
+
+  // ================= FLOW AK: tees, handicap ranges and no-shows =============
+  {
+    console.log('\nFLOW AK: evening out a match with tees, free events by handicap, no-shows');
+    const deny = (p) => p.then(() => '', (e) => e.message);
+    const at = Timestamp.now().toMillis();
+    await makeUser('ak4', 'Four', 4); await makeUser('ak10', 'Ten', 10); await makeUser('ak18', 'Eighteen', 18);
+    await db.doc('courses/akTees').set({
+      placeId: 'akTees', marketId: 'kc', name: 'AK Muni', address: '', location: null, tier: 'listed', accessType: 'semiPrivate',
+      holeHandicapOrder: null, holePars: null, roundCount: 0, teesChecked: false, womensTees: [{ name: 'Red', yardage: 4500, rating: 67, slope: 117, par: 72 }],
+      teeSets: [{ name: 'Blue', yardage: 6800, rating: 73.1, slope: 131, par: 72 }, { name: 'Red', yardage: 4500, rating: 61.5, slope: 103, par: 72 }],
+    });
+    const mk = async (id, over = {}, maxEntries = 2) => {
+      await db.doc(`tournaments/${id}`).set({ marketId: 'kc', name: id, formatId: 'singlesMatch', status: 'inProgress', createdBy: 'org1', maxEntries, entryFeeCents: 2000, entryIds: [`${id}_a`, `${id}_b`] });
+      await db.doc(`entries/${id}_a`).set({ tournamentId: id, userIds: ['ak4'], displayNames: ['Four'], combinedIndex: 4, status: 'active' });
+      await db.doc(`entries/${id}_b`).set({ tournamentId: id, userIds: ['ak18'], displayNames: ['Eighteen'], combinedIndex: 18, status: 'active' });
+      await db.doc(`matches/${id}`).set({
+        tournamentId: id, round: 1, entryIds: [`${id}_a`, `${id}_b`], status: 'scheduled', eventStrokes: 'full',
+        scheduling: { placeId: 'akTees', agreedTime: Timestamp.fromMillis(at + 3600000), availabilityLog: [] }, result: { holes: [], winnerEntryId: null, margin: null }, ...over,
+      });
+    };
+    await mk('akm');
+    const rules = { strokes: 'full', gimmes: 'none', lie: 'down', tees: '' };
+    const picks = { akm_a: { name: 'Blue' }, akm_b: { name: 'Red' } };
+    const propose = (over = {}, id = 'akm') => call(fns.proposeMatchRules, 'ak4', { matchId: id, ...rules, teePicks: picks, ...over });
+    check('ratings nobody checked cannot decide strokes', /haven’t been checked/.test(await deny(propose())));
+    await db.doc('courses/akTees').update({ teesChecked: true });
+    check('both players need a tee', /both players/.test(await deny(propose({ teePicks: { akm_a: { name: 'Blue' } } }))));
+    await propose();
+    const m = (await db.doc('matches/akm').get()).data();
+    const { matchHandicaps, teesInPlay } = require(path + '/lib/matchrules.js');
+    const sides = [{ id: 'akm_a', combinedIndex: 4 }, { id: 'akm_b', combinedIndex: 18 }];
+    const hcp = (rule, t) => { const h = matchHandicaps(sides, null, rule, t); return h.akm_b - h.akm_a; };
+    // 4 x 131/113 + 73.1 = 77.74 against 18 x 103/113 + 61.5 = 77.91.
+    check('a 4 on the blues and an 18 on the reds come out even', hcp('full', teesInPlay(m)) === 0, hcp('full', teesInPlay(m)));
+    check('from the same tees it is 14 strokes', hcp('full', null) === 14);
+    check('a women’s rating is its own tee', (await propose({ teePicks: { ...picks, akm_b: { name: 'Red', women: true } } })) && (await db.doc('matches/akm').get()).data().rules.teePicks.byEntry.akm_b.rating === 67);
+    await propose();
+    await db.doc('matches/akm').update({ 'scheduling.placeId': 'swopeTest' });
+    check('a match that moves courses goes back to the same tees', teesInPlay((await db.doc('matches/akm').get()).data()) === null);
+    await mk('akb', {}, 8);
+    check('a bracket cannot trade tees', /one on one/.test(await deny(propose({ teePicks: { akb_a: { name: 'Blue' }, akb_b: { name: 'Red' } } }, 'akb'))));
+
+    // Free events: no strokes, and a range that covers both partners.
+    const free = (over = {}) => call(fns.createTournament, 'org1', { ...freeEvent, ...over });
+    check('a free event cannot pay a net prize', /without strokes/.test(await deny(free({ divisionMode: 'both' }))));
+    check('a range has to run low to high', /below the highest/.test(await deny(free({ eligibility: { indexRange: [20, 10] } }))));
+    await db.doc('formats/twoManScramble').set({ id: 'twoManScramble', name: '2-Man Scramble', teamSize: 2, scoring: 'scramble', handicapAllowance: { type: 'scramble2', low: 0.35, high: 0.15 }, advancement: 'none', holes: 18, groupSize: 4, requiresWitness: true, eligibleForMoney: true });
+    const ten = (await free({ formatId: 'twoManScramble', eligibility: { indexRange: [10, 54] } })).tournamentId;
+    check('a free event is played without strokes', (await db.doc(`tournaments/${ten}`).get()).data().strokes === 'none');
+    await call(fns.publishTournament, 'org1', { tournamentId: ten });
+    check('a 4 cannot enter a 10 and up event', /10\.0 and up/.test(await deny(call(fns.enterTournament, 'ak4', { tournamentId: ten, partnerId: 'ak18' }))));
+    check('nor come in as the partner', /Four can’t enter yet.*10\.0 and up/.test(await deny(call(fns.enterTournament, 'ak18', { tournamentId: ten, partnerId: 'ak4' }))));
+    await db.doc('users/ak4').update({ 'handicap.index': null });
+    check('nor with a blank handicap', /10\.0 and up/.test(await deny(call(fns.enterTournament, 'ak4', { tournamentId: ten, partnerId: 'ak18' }))));
+    await db.doc('users/ak4').update({ 'handicap.index': 4 });
+    check('a 10 and an 18 get in', (await deny(call(fns.enterTournament, 'ak10', { tournamentId: ten, partnerId: 'ak18' }))) === '');
+
+    // A no-show in a match.
+    await mk('akn');
+    check('nobody is a no-show before the tee time', !!(await deny(call(fns.reportNoShow, 'ak4', { matchId: 'akn' }))));
+    await db.doc('matches/akn').update({ 'scheduling.agreedTime': Timestamp.fromMillis(at - 3600000) });
+    await call(fns.reportNoShow, 'ak4', { matchId: 'akn' });
+    const n = (await db.doc('matches/akn').get()).data();
+    check('the other player gets a day to answer', n.status === 'awaitingConfirmation' && n.result.winnerEntryId === 'akn_a' && !!n.result.noShow);
   }
 
   console.log(`\n========== ${pass} passed, ${fail} failed ==========`);

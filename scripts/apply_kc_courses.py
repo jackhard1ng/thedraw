@@ -1,7 +1,8 @@
 """
 Apply what we've checked by hand about Kansas City area courses to the list.
 
-scripts/kc_courses.json says which courses within 50 miles are private, which
+scripts/kc_courses.json says which courses within 50 miles are private or
+semi-private (members, but anyone can book), which
 rows to drop (closed, a driving range, or listed twice) and which names to fix.
 build_course_directory.py runs this last, and it can be run on its own:
 
@@ -23,7 +24,7 @@ def apply(rows):
     lat, lng = kc['center']
     squash = math.cos(math.radians(lat))
     known = {r[0] for r in rows} | {r[0] for r in kc['add']}
-    for key in ('private', 'rename', 'remove'):
+    for key in ('private', 'semiPrivate', 'rename', 'remove'):
         missing = [i for i in kc[key] if i not in known and key != 'remove']
         assert not missing, f'{key}: ids no longer in the list: {missing}'
     added = {r[0] for r in kc['add']}
@@ -34,7 +35,7 @@ def apply(rows):
             continue
         r[1] = kc['rename'].get(r[0], r[1])
         if 69 * math.hypot(r[4] - lat, (r[5] - lng) * squash) <= kc['miles']:
-            r.append('private' if r[0] in kc['private'] else 'public')
+            r.append(next((a for a in ('private', 'semiPrivate') if r[0] in kc[a]), 'public'))
         out.append(r)
     return sorted(out, key=lambda r: (r[3], r[1]))
 

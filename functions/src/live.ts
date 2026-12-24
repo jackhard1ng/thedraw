@@ -22,7 +22,8 @@ import { EARLY_START_MS, LIVE_CONFIRM_HOURS, RESULT_CONFIRM_HOURS } from './engi
 import { askToConfirm, finalizeMatch } from './matches';
 import { isHoleGameEvent } from './tournaments';
 import { maybeCompleteTournament } from './completion';
-import { bothAgreed, matchHandicaps, type MatchRules } from './matchrules';
+import { bothAgreed, matchHandicaps, teesInPlay, type MatchRules } from './matchrules';
+import { claimNoShow } from './noshow';
 
 
 async function playerInEntries(uid: string, entryIds: string[]): Promise<boolean> {
@@ -146,7 +147,13 @@ async function assertClosestNamed(tournamentId: string, groupId: string, unknown
  * Close the group's card. A player with holes missing has no total to compare,
  * so the scorekeeper either fills them in or says the player picked up.
  */
-export const finalizeGroup = onCall<{ groupId: string; pickedUp?: string[]; closestUnknown?: boolean }>(async (req) => {
+export const finalizeGroup = onCall<{
+  groupId: string;
+  pickedUp?: string[];
+  /** Players who never turned up. They get a day to say otherwise. */
+  noShow?: string[];
+  closestUnknown?: boolean;
+}>(async (req) => {
   const uid = requireAuth(req.auth);
   await requireActive(uid);
   const gRef = db.doc(`scoreGroups/${req.data.groupId}`);
@@ -164,15 +171,34 @@ export const finalizeGroup = onCall<{ groupId: string; pickedUp?: string[]; clos
       return { entryId, missing: Array.from({ length: g.holeCount }, (_, i) => i + 1).filter((h) => !(holes[h - 1] > 0)) };
     }),
   );
-  if (cards.every((c) => c.missing.length === g.holeCount)) {
+  const blank = (c: { missing: number[] }) => c.missing.length === g.holeCount;
+  const nameOf = async (entryId: string) =>
+    ((await db.doc(`entries/${entryId}`).get()).data() as { displayNames?: string[] } | undefined)?.displayNames?.join(' / ') ?? 'A player';
+  const mine = await entryOf(uid, g.entryIds);
+  const noShow = new Set(req.data.noShow ?? []);
+  for (const id of noShow) {
+    const c = cards.find((x) => x.entryId === id);
+    if (!c || id === mine) throw new HttpsError('invalid-argument', 'Pick someone else in your group.');
+    if (!blank(c)) throw new HttpsError('failed-precondition', `${await nameOf(id)} has scores on the card, so they can’t be marked as a no-show.`);
+  }
+  // The only one there doesn't have to play eighteen holes alone to win.
+  const alone =
+    cards.length > 1 &&
+    cards.length - noShow.size === 1 &&
+    (await db.collection('scoreGroups').where('tournamentId', '==', g.tournamentId).get()).size === 1;
+  if (cards.every(blank) && !alone) {
     throw new HttpsError('failed-precondition', 'Enter some holes before finishing.');
+  }
+  for (const c of cards) {
+    if (!blank(c) || noShow.has(c.entryId) || alone) continue;
+    throw new HttpsError('failed-precondition', `${await nameOf(c.entryId)} has no scores. Enter them, or say they didn’t show up.`);
   }
   await assertClosestNamed(g.tournamentId, gRef.id, req.data.closestUnknown === true);
   const pickedUp = new Set(req.data.pickedUp ?? []);
   if (!byHole) {
     for (const c of cards) {
-      if (c.missing.length === 0 || pickedUp.has(c.entryId)) continue;
-      const who = ((await db.doc(`entries/${c.entryId}`).get()).data() as { displayNames?: string[] } | undefined)?.displayNames?.join(' / ') ?? 'A player';
+      if (c.missing.length === 0 || pickedUp.has(c.entryId) || noShow.has(c.entryId) || (alone && blank(c))) continue;
+      const who = await nameOf(c.entryId);
       throw new HttpsError(
         'failed-precondition',
         `${who} is missing hole${c.missing.length === 1 ? '' : 's'} ${c.missing.join(', ')}. Fill them in, or mark that they picked up.`,
@@ -186,6 +212,14 @@ export const finalizeGroup = onCall<{ groupId: string; pickedUp?: string[]; clos
       | { holes: number[] | null; courseHandicap: number | null; status: string }
       | undefined;
     if (!card) continue;
+    if (noShow.has(entryId)) {
+      if (card.status === 'awaitingResult') await claimNoShow(cardRef, entryId, g.tournamentId, uid, deadline);
+      continue;
+    }
+    if (alone && missing.length === g.holeCount) {
+      await cardRef.update({ status: 'complete', walkover: true, submittedBy: uid });
+      continue;
+    }
     if (!byHole && missing.length > 0 && card.status === 'awaitingResult') {
       await cardRef.update({ status: 'dnf' });
       continue;
@@ -343,7 +377,7 @@ export const finalizeMatchScores = onCall<{ matchId: string }>(async (req) => {
   );
   const strokes = m.rules?.strokes ?? m.eventStrokes ?? 'full';
   const ha = fmt?.handicapAllowance as { type?: string; low?: number; high?: number } | null | undefined;
-  const chByEntry = matchHandicaps(sides, ha, strokes);
+  const chByEntry = matchHandicaps(sides, ha, strokes, teesInPlay(m));
   const scratch = ha?.type === 'none' || strokes === 'none';
   let holeHandicapOrder: number[] | null = null;
   if (m.scheduling?.placeId && !scratch) {

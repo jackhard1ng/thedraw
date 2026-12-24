@@ -16,6 +16,7 @@
  *   winnings     - a player's own prizes and whether each was sent
  *   joinrequests - ask a member hosting at a private club for a spot
  *   partners     - invite a friend with no account to a 2v2
+ *   noshow       - a group or an opponent says who didn't turn up
  *   matchrules   - strokes, gimmes, lies and tees both sides agree to
  *   feedback     - private fair-play answers, totals only
  *   teecost      - who owes whom for a prepaid tee time (never money itself)
@@ -78,6 +79,7 @@ export {
 } from './organizer';
 
 export { confirmAttendance, joinWaitlist, markNoShow } from './attendance';
+export { reportNoShow } from './noshow';
 export { hostPrizes, markHostPrizePaid } from './hostprizes';
 export { followUser, unfollowUser, requestEvent, searchPlayers, onUserNamed } from './social';
 

@@ -8,6 +8,7 @@ import { Button, Field, Num } from '@/components/ui';
 import { CourseSearch } from '@/features/courses/CourseSearch';
 import { createTournament, publishTournament } from '@/lib/callable';
 import { formatCents } from '@/lib/money';
+import { HandicapRange, useHandicapRange } from './HandicapRange';
 
 const GAMES = [
   { id: 'grossFoursome', label: '18 holes, low score wins', team: false },
@@ -24,6 +25,8 @@ export function HostEventForm() {
   const [course, setCourse] = useState<{ placeId: string; name: string } | null>(null);
   const [when, setWhen] = useState('');
   const [spots, setSpots] = useState('24');
+  const who = useHandicapRange();
+  const cashRisksStatus = who.range !== null && who.range[0] > -10;
   const [prizes, setPrizes] = useState(['', '', '']);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -35,7 +38,7 @@ export function HostEventForm() {
   const purseOk = purse.every((c, i) => c >= 100 && c <= 100_000 && c % 100 === 0 && (i === 0 || c <= purse[i - 1]));
   const total = purse.reduce((a, b) => a + b, 0);
   const soon = !!startsAt && startsAt < Date.now() + 48 * HOUR;
-  const valid = name.trim() && course && startsAt && !soon && Number.isInteger(max) && max >= 4 && max <= 144 && purseOk;
+  const valid = name.trim() && course && startsAt && !soon && Number.isInteger(max) && max >= 4 && max <= 144 && purseOk && who.valid;
 
   async function submit() {
     if (!valid || !course) return;
@@ -61,6 +64,8 @@ export function HostEventForm() {
         placeId: course.placeId,
         startsAt,
         hostPurse: purse,
+        strokes: 'none',
+        ...(who.range ? { eligibility: { indexRange: who.range, requiresGhinVerified: who.verifiedOnly } } : {}),
       });
       await publishTournament({ tournamentId: data.tournamentId });
       nav(`/tournaments/${data.tournamentId}`);
@@ -74,7 +79,7 @@ export function HostEventForm() {
     <div className="mx-auto max-w-sheet px-4 py-6">
       <h1 className="text-3xl">Host an event</h1>
       <p className="mt-2 text-ink-soft">
-        Free to enter, with prizes you pay for. Book the tee times with the course before you publish.
+        Free to enter and played without strokes, with prizes you pay for. Book the tee times with the course before you publish.
       </p>
 
       <div className="mt-6 space-y-5">
@@ -90,6 +95,7 @@ export function HostEventForm() {
             ))}
           </select>
         </Field>
+        <HandicapRange value={who} team={game.team} askVerified />
         <Field label="Course" group>
           <CourseSearch onSelect={setCourse} />
           {course && <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>}
@@ -131,6 +137,8 @@ export function HostEventForm() {
             )
           )}
           <p className="mt-2 text-sm text-ink-soft">
+            {cashRisksStatus &&
+              'An event with a lowest handicap counts as a handicap event under USGA rules. Amateurs who take cash there risk their status, so pro shop credit or a store gift card is safer. '}
             You pay winners yourself. The Draw takes nothing and tracks what you still owe.
           </p>
         </div>

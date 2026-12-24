@@ -147,6 +147,9 @@ export interface Course {
   holeHandicapOrder: number[] | null; // 18 entries — the stroke index
   holePars: number[] | null;
   teeSets: TeeSet[] | null;
+  womensTees?: TeeSet[] | null;
+  /** An organizer compared the ratings with the USGA's. Until then they decide nothing. */
+  teesChecked?: boolean;
   roundCount: number; // drives the promotion queue
 }
 
@@ -442,9 +445,19 @@ export interface MatchRuleChoices {
   lie: 'down' | 'up';
   tees: string;
 }
+/** A tee as it was rated when the two sides agreed. */
+export interface TeePick {
+  name: string;
+  yardage: number;
+  rating: number;
+  slope: number;
+  women: boolean;
+}
 export interface MatchRules extends MatchRuleChoices {
   agreed: string[]; // entry ids that agreed to exactly this version
   version: number;
+  /** Each side's own tee, when they play different ones to even out a gap. */
+  teePicks?: { placeId: string; byEntry: Record<string, TeePick> } | null;
 }
 
 export interface Match {
@@ -473,6 +486,8 @@ export interface Match {
     disputed: boolean;
     /** The winner's photo of the card, in scorecardPhotos/{matchId}. */
     hasPhoto?: boolean;
+    /** The reporter says the other side never came. */
+    noShow?: boolean;
     /** When silence makes it final. */
     confirmDeadline?: Ts | null;
   };
@@ -532,6 +547,8 @@ export interface Scorecard {
   // rules (resolveScoreDispute).
   status: 'awaitingResult' | 'awaitingConfirmation' | 'complete' | 'dnf' | 'disputed';
   dueAt?: Ts | null; // round deadline for the DNF sweep
+  noShow?: boolean; // the group says they never came
+  walkover?: boolean; // the only one there, so they won without playing
   disputedBy?: string | null;
   disputeNote?: string | null;
   disputedAt?: Ts | null;

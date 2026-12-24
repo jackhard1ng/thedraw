@@ -95,7 +95,8 @@ export const createInstantEvent = onCall<{
   const uid = requireAuth(req.auth);
   const user = await requireActive(uid);
   const { templateId, placeId, startsAt, entryFeeCents, payoutShape, within = null } = req.data;
-  const asked = req.data.strokes ?? 'full';
+  // Nobody gets strokes in a free game.
+  const asked = entryFeeCents === 0 ? 'none' : (req.data.strokes ?? 'full');
 
   const tpl = (await db.doc(`eventTemplates/${templateId}`).get()).data() as TemplateDoc | undefined;
   if (!tpl || !tpl.active) throw new HttpsError('not-found', 'Template not available.');

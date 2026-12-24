@@ -50,9 +50,11 @@ export function formatIndex(index: number): string {
   return index.toFixed(1);
 }
 
-/** "5.2 to 21.2", or "15.1 and up" when there's no real ceiling. */
+/** "5.2 to 21.2", or "15.1 and up" and "12.0 and under" when one end is open. */
 export function rangeLabel([lo, hi]: [number, number]): string {
-  return hi >= 54 ? `${formatIndex(lo)} and up` : `${formatIndex(lo)} to ${formatIndex(hi)}`;
+  if (hi >= 54) return `${formatIndex(lo)} and up`;
+  if (lo <= -10) return `${formatIndex(hi)} and under`;
+  return `${formatIndex(lo)} to ${formatIndex(hi)}`;
 }
 
 /**

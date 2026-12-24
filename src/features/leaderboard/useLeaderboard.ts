@@ -70,8 +70,8 @@ function useCourses(placeIds: string[]): Record<string, Course> {
   return map;
 }
 
-const counts = (status: string) =>
-  status === 'complete' || status === 'awaitingConfirmation';
+const counts = (c: { status: string; noShow?: boolean; walkover?: boolean }) =>
+  !c.noShow && !c.walkover && (c.status === 'complete' || c.status === 'awaitingConfirmation');
 
 export function useLeaderboard(tournamentId: string): LeaderboardData {
   const { tournament } = useTournament(tournamentId);
@@ -126,7 +126,7 @@ export function useLeaderboard(tournamentId: string): LeaderboardData {
       const rounds = Array.from({ length: roundCount }, (_, i) => {
         const card = cards.find((s) => s.round === i + 1);
         if (!card) return null;
-        if (counts(card.status)) return card.gross;
+        if (counts(card)) return card.gross;
         // Live: partial holes entered but not yet finalized.
         const holes = Array.isArray(card.holes) ? card.holes : [];
         const played = holes.map((s, idx) => ({ s, idx })).filter((x) => x.s > 0);
@@ -149,7 +149,7 @@ export function useLeaderboard(tournamentId: string): LeaderboardData {
       const diffs = rounds.map((g, i) =>
         g != null && ch != null ? differential(g, ch, entryPars[i]) : null,
       );
-      const allFinal = cards.length > 0 && cards.every((s) => counts(s.status));
+      const allFinal = cards.length > 0 && cards.every((s) => counts(s));
       const thru = allFinal
         ? 'F'
         : isLive && liveHoles > 0

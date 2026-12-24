@@ -16,7 +16,7 @@ export const VERIFIED_STAKE_CENTS = 20000;
 
 /** From the USGA's amateur status rules, checked December 2026. */
 export const AMATEUR_NOTE =
-  'Keeping amateur status? The USGA lets amateurs take prize money only in competitions without strokes, up to $1,000. Check its rules before you play for money.';
+  'Keeping amateur status? The USGA lets amateurs take prize money only up to $1,000, and only in games with no strokes and no lowest handicap to get in. Check its rules before you play for money.';
 
 /** Parse a user-typed dollar amount ("25", "25.50", "$25") into integer cents. */
 export function dollarsToCents(input: string | number): Cents {
