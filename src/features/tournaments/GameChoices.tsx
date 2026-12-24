@@ -1,6 +1,7 @@
 /** The stake and strokes choices, the same on every form that starts a game. */
 import { useAuth } from '@/context/AuthContext';
 import { Choice, Field } from '@/components/ui';
+import { formatIndex, isGhinVerified } from '@/lib/handicap';
 import { formatCents, STAKES_CENTS, VERIFIED_STAKE_CENTS } from '@/lib/money';
 import type { StrokesSetting } from '@/types/models';
 
@@ -25,7 +26,7 @@ export function StakePicker({
   forOthers?: boolean;
 }) {
   const { profile } = useAuth();
-  const verified = profile?.handicap?.source === 'ghin' && !!profile.handicap.verifiedAt;
+  const verified = isGhinVerified(profile?.handicap);
   const stakes = STAKES_CENTS.filter((c) => c >= minCents && c <= maxCents);
   const locked = (c: number) => c >= VERIFIED_STAKE_CENTS && !verified && !forOthers;
   return (
@@ -60,19 +61,57 @@ export function StrokesPicker({
   value,
   onPick,
   allowEither = false,
+  locked = false,
 }: {
+  /** A money game needs a verified GHIN handicap to have strokes in it. */
+  locked?: boolean;
   value: StrokesSetting;
   onPick: (v: StrokesSetting) => void;
   /** Only a match between two sides can leave it open. */
   allowEither?: boolean;
 }) {
   return (
-    <Field label="Handicap strokes" hint={STROKES_HINT[value]} group>
+    <Field label="Handicap strokes"
+      hint={
+        locked
+          ? 'Playing for money with strokes needs a verified GHIN handicap. You can ask for that on the Me page.'
+          : STROKES_HINT[value]
+      }
+      group
+    >
       <Choice<StrokesSetting>
         options={[
-          { value: 'full', label: 'Strokes' },
+          { value: 'full', label: 'Strokes', disabled: locked },
           { value: 'none', label: 'No strokes' },
-          ...(allowEither ? [{ value: 'either' as const, label: 'Open to either' }] : []),
+          ...(allowEither ? [{ value: 'either' as const, label: 'Open to either', disabled: locked }] : []),
+        ]}
+        value={value}
+        onPick={onPick}
+      />
+    </Field>
+  );
+}
+
+export type Within = 3 | 5 | 8 | 0;
+
+/** Who can join, by how close they are to the player starting the game. 0 is anyone. */
+export function WithinPicker({ mine, value, onPick }: { mine: number; value: Within; onPick: (v: Within) => void }) {
+  return (
+    <Field
+      label="Who can join"
+      hint={
+        value
+          ? `Handicaps ${formatIndex(mine - value)} to ${formatIndex(mine + value)}. Yours is ${formatIndex(mine)}.`
+          : 'Any handicap can take this game.'
+      }
+      group
+    >
+      <Choice<Within>
+        options={[
+          { value: 3, label: 'Within 3' },
+          { value: 5, label: 'Within 5' },
+          { value: 8, label: 'Within 8' },
+          { value: 0, label: 'Anyone' },
         ]}
         value={value}
         onPick={onPick}

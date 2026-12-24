@@ -4,10 +4,11 @@
  *
  * An invite never holds a spot: a seat kept for someone who may not show up is
  * a seat a real team can't use. A free event enters the team the moment the
- * friend accepts. A paid one comes back to the captain, whose card it is.
+ * friend accepts. On a paid one the captain pays their half first, then the
+ * partner pays theirs (payMyShare in tournaments.ts).
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, FieldValue, requireAuth, requireActive } from './shared';
+import { db, FieldValue, getUser, requireAuth, requireActive } from './shared';
 import { enterFor } from './tournaments';
 import { notify } from './lib/notify';
 
@@ -19,6 +20,8 @@ interface Invite {
   partnerId: string | null;
   partnerName: string | null;
   status: 'open' | 'accepted';
+  /** Set when the captain picked a player by name: only they can accept. */
+  invitedId?: string | null;
 }
 
 async function openTeamEvent(tournamentId: string) {
@@ -46,7 +49,7 @@ export const createPartnerInvite = onCall<{ tournamentId: string; teamName?: str
     .where('captainId', '==', uid)
     .where('tournamentId', '==', tournamentId)
     .get();
-  const live = mine.docs.find((d) => (d.data() as Invite).status === 'open');
+  const live = mine.docs.find((d) => (d.data() as Invite).status === 'open' && !(d.data() as Invite).invitedId);
   if (live) {
     if (teamName) await live.ref.update({ teamName });
     return { inviteId: live.id };
@@ -64,6 +67,40 @@ export const createPartnerInvite = onCall<{ tournamentId: string; teamName?: str
   return { inviteId: ref.id };
 });
 
+/** Ask a player who already has an account to join a free team. They're entered when they accept. */
+export async function askPartner(uid: string, tournamentId: string, partnerId: string, teamName?: string): Promise<string> {
+  const user = await requireActive(uid);
+  if (partnerId === uid) throw new HttpsError('invalid-argument', 'Pick a partner other than yourself.');
+  const t = await openTeamEvent(tournamentId);
+  const partner = await getUser(partnerId);
+  const [x, y] = await Promise.all([db.doc(`blocks/${uid}_${partnerId}`).get(), db.doc(`blocks/${partnerId}_${uid}`).get()]);
+  if (x.exists || y.exists || partner.status === 'banned') throw new HttpsError('permission-denied', 'You can’t enter with this player.');
+  // One doc per pair per event, so asking again doesn't pile up invites.
+  const ref = db.doc(`partnerInvites/${tournamentId}_${uid}_${partnerId}`);
+  const cur = (await ref.get()).data() as Invite | undefined;
+  if (cur?.status === 'open') return ref.id;
+  await ref.set({
+    tournamentId,
+    captainId: uid,
+    captainName: user.displayName,
+    teamName: teamName?.trim().slice(0, 40) || null,
+    invitedId: partnerId,
+    invitedName: partner.displayName,
+    partnerId: null,
+    partnerName: null,
+    status: 'open',
+    createdAt: FieldValue.serverTimestamp(),
+  });
+  await notify({
+    userId: partnerId,
+    title: `${user.displayName} wants you as a partner`,
+    body: `They picked you for ${t.name}. You're both entered as soon as you accept.`,
+    deadlineCritical: true,
+    link: `/tournaments/${tournamentId}?invite=${ref.id}`,
+  });
+  return ref.id;
+}
+
 export const acceptPartnerInvite = onCall<{ inviteId: string }>(async (req) => {
   const uid = requireAuth(req.auth);
   const user = await requireActive(uid);
@@ -71,6 +108,7 @@ export const acceptPartnerInvite = onCall<{ inviteId: string }>(async (req) => {
   const inv = (await ref.get()).data() as Invite | undefined;
   if (!inv) throw new HttpsError('not-found', 'This invite link is no longer valid.');
   if (inv.captainId === uid) throw new HttpsError('failed-precondition', 'This is your own invite. Send it to your partner.');
+  if (inv.invitedId && inv.invitedId !== uid) throw new HttpsError('permission-denied', 'This invite is for someone else.');
   const t = await openTeamEvent(inv.tournamentId);
   const [x, y] = await Promise.all([
     db.doc(`blocks/${uid}_${inv.captainId}`).get(),
@@ -105,7 +143,7 @@ export const acceptPartnerInvite = onCall<{ inviteId: string }>(async (req) => {
     title: `${user.displayName} is your partner`,
     body: free
       ? `Your team is entered in ${t.name}.`
-      : `Finish entering ${t.name} to lock in your spot. It isn't held until you do.`,
+      : `Pay your half to hold your team's spot in ${t.name}. Then ${user.displayName} pays theirs.`,
     deadlineCritical: !free,
     link: `/tournaments/${inv.tournamentId}`,
   });

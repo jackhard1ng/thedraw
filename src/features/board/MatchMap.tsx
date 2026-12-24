@@ -6,13 +6,14 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react
 import { Link } from 'react-router-dom';
 import { collection, limit, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/context/AuthContext';
 import { Button, Card, Num, Spinner } from '@/components/ui';
 import { ErrorBoundary } from '@/components/ErrorBoundary';
 import { formatTeeTime } from '@/lib/format';
 import { formatCents, itemizeEntry } from '@/lib/money';
 import { loadCourses, type DirectoryCourse } from '@/lib/courseDirectory';
 import type { RoundPost } from '@/types/models';
-import { useFormats, useTournamentsAnywhere, type TournamentWithId } from '@/features/tournaments/useTournaments';
+import { isJoinable, useFormats, useTournamentsAnywhere, type TournamentWithId } from '@/features/tournaments/useTournaments';
 import { RoundPostCard } from './RoundPostCard';
 import { applyFilters, dayOf, type BoardFilters, type FilterContext, type PostWithId } from './useRoundPosts';
 import type { Bounds } from './MapCanvas';
@@ -34,7 +35,7 @@ function useOpenPosts(blockedIds: Set<string>): PostWithId[] {
 
 function GameCard({ game, course }: { game: TournamentWithId; course: DirectoryCourse }) {
   const teamSize = useFormats()[game.formatId]?.teamSize ?? 1;
-  const { chargeCents } = itemizeEntry(game.entryFeeCents, game.adminFeePercent, { teamSize, maxEntries: game.maxEntries });
+  const { chargeCents } = itemizeEntry(game.entryFeeCents / teamSize, game.adminFeePercent, { teamSize: 1, maxEntries: game.maxEntries });
   return (
     <Card className="p-4">
       <Link to={`/tournaments/${game.id}`} className="block">
@@ -42,7 +43,7 @@ function GameCard({ game, course }: { game: TournamentWithId; course: DirectoryC
         <p className="truncate text-sm font-medium text-ink">{course.name}</p>
         {game.startsAt && <p className="text-sm text-ink-soft">{formatTeeTime(game.startsAt)}</p>}
         <p className="mt-2 text-sm text-ink-soft">
-          {game.entryFeeCents > 0 ? `${formatCents(chargeCents)} to enter` : 'Free entry'}
+          {game.entryFeeCents > 0 ? `${formatCents(chargeCents)}${teamSize > 1 ? ' each' : ''} to enter` : 'Free entry'}
           <span className="ml-4">
             <Num>{game.entryIds?.length ?? 0}</Num>/<Num>{game.maxEntries}</Num> entered
           </span>
@@ -68,6 +69,8 @@ export function MatchMap({
   const [bounds, setBounds] = useState<Bounds | null>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const posts = useOpenPosts(blockedIds);
+  const { fbUser } = useAuth();
+  const uid = fbUser?.uid;
   const games = useTournamentsAnywhere();
 
   const load = useCallback(() => {
@@ -87,6 +90,7 @@ export function MatchMap({
       card: <RoundPostCard post={post} />,
     }));
     const open = games
+      .filter((g) => isJoinable(g, uid))
       .filter((g) => filters.day === 'any' || (!!g.startsAt && dayOf(g.startsAt) === filters.day))
       .filter((g) => !filters.openSlotsOnly || (g.entryIds?.length ?? 0) < g.maxEntries)
       .map((game) => {
@@ -100,7 +104,7 @@ export function MatchMap({
         };
       });
     return [...rounds, ...open].sort((a, b) => a.at - b.at);
-  }, [posts, games, filters, context, byId]);
+  }, [posts, games, filters, context, byId, uid]);
 
   const pins = useMemo(() => {
     const counts = new Map<string, number>();

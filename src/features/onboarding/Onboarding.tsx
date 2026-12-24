@@ -11,7 +11,7 @@ import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { db, DEFAULT_MARKET_ID } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Field, SectionHeader } from '@/components/ui';
-import { parseIndex } from '@/lib/handicap';
+import { estimateIndex, formatIndex, parseIndex } from '@/lib/handicap';
 import type { HandicapSource } from '@/types/models';
 
 /** "816-555-0123" → "+18165550123"; already-E.164 input passes through. */
@@ -31,6 +31,7 @@ export function Onboarding() {
   const [gender, setGender] = useState<'M' | 'F' | 'other'>('other');
   const [index, setIndex] = useState('');
   const [phone, setPhone] = useState('');
+  const [usual, setUsual] = useState<string | null>(null); // open when they have no handicap
   const [source, setSource] = useState<HandicapSource>('self');
   const [ghinNumber, setGhinNumber] = useState('');
   const [sourceUrl, setSourceUrl] = useState('');
@@ -134,6 +135,36 @@ export function Onboarding() {
             />
           </Field>
         </div>
+
+        {usual === null ? (
+          <button
+            type="button"
+            className="-mt-2 block text-sm text-tournament underline underline-offset-2"
+            onClick={() => setUsual('')}
+          >
+            I don't have a handicap
+          </button>
+        ) : (
+          <Field
+            label="What do you usually shoot for 18 holes?"
+            hint="We'll start you with an estimate from this. You can change it any time on the Me page."
+          >
+            <input
+              className="field-input tnum"
+              inputMode="numeric"
+              placeholder="95"
+              value={usual}
+              onChange={(e) => {
+                setUsual(e.target.value);
+                const score = Number(e.target.value);
+                if (score >= 60 && score <= 200) {
+                  setIndex(formatIndex(estimateIndex(score)));
+                  setSource('self');
+                }
+              }}
+            />
+          </Field>
+        )}
 
         {!fbUser?.phoneNumber && (
           <Field

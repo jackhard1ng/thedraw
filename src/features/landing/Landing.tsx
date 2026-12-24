@@ -15,7 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import { firebaseConfigured } from '@/lib/firebase';
 import { rememberPage } from '@/lib/returnTo';
 import { Rule } from '@/components/ui';
-import { BottomNav } from '@/components/BottomNav';
+import { BottomNav, TopNav } from '@/components/BottomNav';
 import { Mark } from '@/components/Mark';
 import { BoardPage } from '@/features/board/BoardPage';
 import { LegalFooter } from '@/features/legal';
@@ -43,6 +43,9 @@ export function Landing() {
           <div className="flex items-center gap-3">
             <Mark className="h-11 w-11" />
             <span className="font-display text-2xl font-semibold">The Draw</span>
+            <div className="ml-auto">
+              <TopNav />
+            </div>
           </div>
           <h1 className="mt-10 text-5xl leading-none text-white sm:text-6xl">
             Find a golf match in Kansas City
@@ -71,8 +74,9 @@ export function Landing() {
       <main className="mx-auto max-w-[39rem] px-6 pb-28 pt-6">
         <div className="space-y-8">
           {[
-            ['Play someone at your level', 'Handicap strokes even it out, so a 5 and a 20 can have a real match. Come alone or bring a partner.'],
+            ['Play someone at your level', 'Handicap strokes even it out, so a 5 and a 20 can have a real match. Playing for money with strokes takes a verified GHIN handicap. Come alone or bring a partner.'],
             ['Pick the course', 'Play any public course you like and book the tee time yourself. Everyone pays for their own tee time, at the course.'],
+            ['Agree on the score', 'One side reports the result and the other confirms it. If the loser reports it, it’s final right away. If someone doesn’t answer within a day, it’s final too. A dispute holds the money until an organizer decides.'],
             ['Get paid when you win', 'For paid matches, each stake is held on the player’s card and charged once the match is set. The winner gets the whole pot. Our fee is added on top and shown before you join. If the match doesn’t fill, nobody is charged.'],
           ].map(([h, b]) => (
             <section key={h}>

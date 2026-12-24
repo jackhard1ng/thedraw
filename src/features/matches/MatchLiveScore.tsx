@@ -197,7 +197,9 @@ export function MatchLiveScore({
       {!isKeeper && (
         <p className="mt-3 border-t border-rule pt-3 text-sm text-ink-soft">
           {match.scorekeeperUid
-            ? 'The other scorekeeper is entering holes. This updates as they save.'
+            ? (match.result.holes ?? []).length > 0
+              ? 'Someone else in the match is keeping score. This updates as they save.'
+              : 'Someone else in the match is keeping score. No holes entered yet.'
             : 'Nobody is keeping score yet.'}
         </p>
       )}

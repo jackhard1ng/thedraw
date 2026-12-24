@@ -1,3 +1,5 @@
+import { TopNav } from './BottomNav';
+
 /**
  * The mark: a capital D drawn as a tournament bracket, with a solid golf ball
  * in the champion's slot completing the letter. Simplified version chosen by
@@ -33,6 +35,7 @@ export function Masthead({
             The Draw
           </span>
         </div>
+        <TopNav />
         <div className="flex items-center gap-3">
           <span className="font-display text-sm text-white/85">
             {marketName}

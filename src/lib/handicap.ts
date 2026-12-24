@@ -50,12 +50,31 @@ export function formatIndex(index: number): string {
   return index.toFixed(1);
 }
 
+/** "5.2 to 21.2", or "15.1 and up" when there's no real ceiling. */
+export function rangeLabel([lo, hi]: [number, number]): string {
+  return hi >= 54 ? `${formatIndex(lo)} and up` : `${formatIndex(lo)} to ${formatIndex(hi)}`;
+}
+
+/**
+ * A starting handicap for someone who doesn't have one: how far over par they
+ * usually shoot. Real handicaps use the better rounds, so this leans high, and
+ * it only ever counts as an estimate.
+ */
+export function estimateIndex(usualScore: number): number {
+  return Math.max(0, Math.min(54, Math.round(usualScore) - 72));
+}
+
 /** Parse a typed handicap: "+1.2" → -1.2, "1.2" → 1.2, "-1.2" → -1.2. */
 export function parseIndex(raw: string): number {
   const s = raw.trim();
+  if (!s) return NaN; // Number('') is 0, which would make a blank a scratch golfer
   if (s.startsWith('+')) return -Number(s.slice(1));
   return Number(s);
 }
+
+/** Money games with strokes need this: a GHIN handicap an organizer checked. */
+export const isGhinVerified = (h: Pick<Handicap, 'source' | 'verifiedAt'> | null | undefined) =>
+  h?.source === 'ghin' && !!h.verifiedAt;
 
 /** Green under 30 days, amber 30-90, gray beyond (§5). */
 export function freshness(verifiedAt: Ts | null, now = Date.now()): Freshness {

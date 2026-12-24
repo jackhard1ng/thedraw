@@ -244,7 +244,7 @@ function RateGroup({ postId, uid, userIds }: { postId: string; uid: string; user
 
 export function PostDetailPage() {
   const { postId } = useParams();
-  const { fbUser } = useAuth();
+  const { fbUser, profile } = useAuth();
   const nav = useNavigate();
   const { post, loading } = usePost(postId);
   const courseName = useCourseName(post?.course.placeId);
@@ -269,6 +269,12 @@ export function PostDetailPage() {
   const full = post.slotsFilled >= post.slotsTotal;
   const active = post.status === 'open' || post.status === 'full';
   const closed = !active || teedOff(post);
+  // Mirrors joinRound in functions/src/board.ts, so nobody taps a button that refuses them.
+  const outOfRange =
+    post.handicapPref === 'similar' &&
+    post.creatorIndex != null &&
+    profile?.handicap != null &&
+    Math.abs(profile.handicap.index - post.creatorIndex) > 8;
   const guests = post.slotsFilled - post.joinedUserIds.length - 1;
 
   async function toggleJoin() {
@@ -373,13 +379,19 @@ export function PostDetailPage() {
           ) : (
             <Button
               variant={isJoined ? 'ghost' : 'primary'}
-              disabled={busy || (!isJoined && full)}
+              disabled={busy || (!isJoined && (full || outOfRange))}
               onClick={toggleJoin}
             >
               {isJoined ? 'Leave' : full ? 'Full' : busy ? '…' : 'Join this round'}
             </Button>
           )}
         </div>
+        {outOfRange && !isOwner && !isJoined && !closed && (
+          <p className="mt-2 text-sm text-ink-soft">
+            The host wants {prefLabel(post.creatorIndex!).toLowerCase()}. Yours is{' '}
+            <Num>{formatIndex(profile!.handicap.index)}</Num>.
+          </p>
+        )}
         {error && <p className="mt-2 text-sm text-error">{error}</p>}
 
         {isOwner &&

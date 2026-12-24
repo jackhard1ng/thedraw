@@ -10,9 +10,10 @@
  * Weather is the #1 expected support request; it is automated before launch.
  */
 import { onSchedule } from 'firebase-functions/v2/scheduler';
-import { db, FieldValue, getPrivate, Timestamp } from './shared';
+import { db, getPrivate, Timestamp } from './shared';
 import { RESULT_CONFIRM_HOURS, resolveAtDeadline, type AvailabilityEntry } from './engine/scheduling';
-import { isSkinsEvent, runClose } from './tournaments';
+import { READY, type PayableEntry } from './entrypay';
+import { isSkinsEvent, releaseEntry, runClose } from './tournaments';
 import { finalizeMatch, forfeitMatch, lockMatchTime } from './matches';
 import { maybeCompleteTournament } from './completion';
 import { boardSweep } from './boardlife';
@@ -21,7 +22,7 @@ import { tourSweep } from './tour';
 import { attendanceSweep } from './attendance';
 import { dollars } from './engine/money';
 import { notify } from './lib/notify';
-import { accountPayoutsEnabled, isInsufficientFunds, payout as stripePayout, stripeEnabled, voidIntent } from './lib/stripe';
+import { accountPayoutsEnabled, isInsufficientFunds, payout as stripePayout, stripeEnabled } from './lib/stripe';
 
 export const tick = onSchedule('every 60 minutes', async () => {
   const now = Date.now();
@@ -55,34 +56,31 @@ export const confirmTick = onSchedule('every 10 minutes', async () => {
 export async function abandonedSeatSweep(now: number) {
   const snap = await db.collection('entries').where('paymentStatus', '==', 'pendingAuthorization').get();
   for (const d of snap.docs) {
-    const e = d.data() as {
+    const e = d.data() as PayableEntry & {
       tournamentId: string;
       status: string;
-      captainId: string;
-      userIds?: string[];
-      paymentIntentId?: string | null;
+      userIds: string[];
       createdAt?: Timestamp;
+      askedAt?: Timestamp;
     };
     if (e.status !== 'active') continue;
-    if ((e.createdAt?.toMillis() ?? now) > now - 30 * 60_000) continue;
-    const tRef = db.doc(`tournaments/${e.tournamentId}`);
-    const t = (await tRef.get()).data() as { status: string; name: string } | undefined;
+    // A captain who paid is waiting on their partner, who gets a day to answer.
+    const waiting = !!e.shares && READY.includes(e.shares[e.captainId]?.paymentStatus);
+    const since = (waiting ? e.askedAt ?? e.createdAt : e.createdAt)?.toMillis() ?? now;
+    if (since > now - (waiting ? 24 * 60 : 30) * 60_000) continue;
+    const t = (await db.doc(`tournaments/${e.tournamentId}`).get()).data() as { status: string; name: string } | undefined;
     if (!t || t.status !== 'open') continue; // close handles it from here
-    if (e.paymentIntentId && stripeEnabled()) {
-      try {
-        await voidIntent(e.paymentIntentId);
-      } catch (err) {
-        console.error(`abandoned-seat void failed for ${d.id}: ${(err as Error).message}`);
-      }
+    await releaseEntry(d.id, e, { withdrawnReason: waiting ? 'partnerNoAnswer' : 'cardNotCompleted' });
+    for (const userId of waiting ? e.userIds : [e.captainId]) {
+      await notify({
+        userId,
+        title: 'Your spot was released',
+        body: waiting
+          ? `Your team for ${t.name} needed both halves paid within 24 hours, so the spot went back to the field. Nobody was charged.`
+          : `You didn't finish adding a card for ${t.name}, so the seat went back to the field. Nothing was charged. You can rejoin if there's room.`,
+        link: `/tournaments/${e.tournamentId}`,
+      });
     }
-    await tRef.update({ entryIds: FieldValue.arrayRemove(d.id) });
-    await d.ref.update({ status: 'withdrawn', withdrawnReason: 'cardNotCompleted' });
-    await notify({
-      userId: e.captainId,
-      title: 'Your spot was released',
-      body: `You didn't finish adding a card for ${t.name}, so the seat went back to the field. Nothing was charged. You can rejoin if there's room.`,
-      link: `/tournaments/${e.tournamentId}`,
-    });
   }
 }
 

@@ -187,7 +187,7 @@ async function createStopInternal(
     registrationCloses: Timestamp.fromMillis(startsAt - 24 * 3_600_000),
     startsAt: Timestamp.fromMillis(startsAt),
     placeId,
-    eligibility: s.entryFeeCents > 0 ? DEFAULT_PAID_ELIGIBILITY : FREE_ELIGIBILITY,
+    eligibility: s.entryFeeCents > 0 ? { ...DEFAULT_PAID_ELIGIBILITY, requiresGhinVerified: true } : FREE_ELIGIBILITY,
     structure: 'singleRound',
     roundDeadlineDays: 1,
     status: 'open',

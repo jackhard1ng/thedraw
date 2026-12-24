@@ -35,11 +35,13 @@ export function matchHandicaps(
     if (off) return 0;
     if (allowance?.type === 'scramble2') {
       const pair = s.indexes?.length === 2 ? [...s.indexes].sort((a, b) => a - b) : [s.combinedIndex / 2, s.combinedIndex / 2];
-      return Math.round((allowance.low ?? 0.35) * pair[0] + (allowance.high ?? 0.15) * pair[1]);
+      return (allowance.low ?? 0.35) * pair[0] + (allowance.high ?? 0.15) * pair[1];
     }
-    return Math.round(s.combinedIndex ?? 0);
+    return s.combinedIndex ?? 0;
   });
   const low = Math.min(...raw);
   const share = strokes === 'half' ? 0.5 : 1;
-  return Object.fromEntries(sides.map((s, i) => [s.id, Math.round((raw[i] - low) * share)]));
+  // Round the gap once, not each handicap: 24.3 against +1.4 is 25.7, so 26.
+  const gap = (d: number) => Math.round(Number(d.toFixed(4)));
+  return Object.fromEntries(sides.map((s, i) => [s.id, Math.round(gap(raw[i] - low) * share)]));
 }

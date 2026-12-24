@@ -301,8 +301,8 @@ function VerificationRequest({
   return (
     <div className="mt-3 border-t border-rule pt-3">
       <p className="text-xs text-ink-faint">
-        A verified index earns the green badge and unlocks money events.
-        {!ghinNumber && !sourceUrl && ' Add a GHIN number or record link first for a faster check.'}
+        A verified GHIN handicap lets you play for money with strokes and opens the $200 stake.
+        {!ghinNumber && !sourceUrl && ' Add your GHIN number first.'}
       </p>
       {state === 'requested' ? (
         <p className="mt-2 text-xs text-pine">

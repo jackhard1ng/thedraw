@@ -13,7 +13,8 @@ import { formatCents, itemizeEntry, splitPurse } from '@/lib/money';
 import { formatTeeTime, toLocalInput } from '@/lib/format';
 import { createInstantEvent, ensureCourse } from '@/lib/callable';
 import { TEE_TIME_NOTE } from '@/lib/teeTime';
-import { StakePicker, StrokesPicker } from './GameChoices';
+import { isGhinVerified, rangeLabel } from '@/lib/handicap';
+import { StakePicker, StrokesPicker, WithinPicker, type Within } from './GameChoices';
 import type { StrokesSetting } from '@/types/models';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 
@@ -48,7 +49,11 @@ export function InstantEventPage() {
   const [course, setCourse] = useState<CoursePick | null>(null);
   const [startsAt, setStartsAt] = useState('');
   const [stake, setStake] = useState<number | null>(null); // per player
-  const [strokes, setStrokes] = useState<StrokesSetting>('full');
+  const verified = isGhinVerified(profile?.handicap);
+  const mine = profile?.handicap?.index ?? 0;
+  const [picked, setStrokes] = useState<StrokesSetting>('full');
+  const strokes = verified ? picked : 'none';
+  const [within, setWithin] = useState<Within>(8);
   const [shape, setShape] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -90,7 +95,19 @@ export function InstantEventPage() {
   const format = tpl ? formats[tpl.formatId] : undefined;
   const isMatch = !!tpl && tpl.fieldSize === 2;
   const isSkins = format?.scoring === 'skins';
-  const strokesMatter = isMatch || !!tpl?.netCapable;
+  const allowance = format?.handicapAllowance as { type?: string } | null | undefined;
+  const strokesMatter = isMatch || !!tpl?.netCapable || (!!allowance && allowance.type !== 'none');
+  // One group or one match: worth being picky. A bigger field needs the numbers.
+  const canLimit = !!tpl && tpl.fieldSize <= 4 && !tpl.indexRange;
+  /** Why this player can't start a game made for a handicap band. */
+  const whyNot = (t: Template) =>
+    !t.indexRange
+      ? null
+      : mine < t.indexRange[0] || mine > t.indexRange[1]
+        ? `For handicaps ${rangeLabel(t.indexRange)}`
+        : verified
+          ? null
+          : 'Needs a verified GHIN handicap';
   // One-on-one matches first, then by how many play.
   const sortedTemplates = templates && [...templates].sort((a, b) => a.fieldSize * teamSizeOf(a) - b.fieldSize * teamSizeOf(b));
 
@@ -105,8 +122,9 @@ export function InstantEventPage() {
 
   const feeCents = (stake ?? 0) * teamSize; // the entry fee is per side
   const valid = !!tpl && !!course && !!startsAt && !timeError && !!shape && feeCents > 0;
-  const item = tpl && feeCents ? itemizeEntry(feeCents, tpl.adminFeePercent, { teamSize, maxEntries: tpl.fieldSize }) : null;
-  const pool = item && tpl ? item.prizeCents * tpl.fieldSize : 0;
+  // What one player pays. Partners each pay their own.
+  const item = tpl && stake ? itemizeEntry(stake, tpl.adminFeePercent, { teamSize: 1, maxEntries: tpl.fieldSize }) : null;
+  const pool = tpl ? feeCents * tpl.fieldSize : 0;
   const shapeShares = shape ? SHAPE_LABEL[shape]?.shares ?? [] : [];
   const prizes = pool && shapeShares.length ? splitPurse(pool, shapeShares) : [];
 
@@ -122,7 +140,8 @@ export function InstantEventPage() {
         startsAt: startMs,
         entryFeeCents: feeCents,
         payoutShape: shape,
-        strokes: strokesMatter ? strokes : 'full',
+        strokes: strokesMatter ? strokes : 'none',
+        within: canLimit && within ? within : null,
         ...(name.trim() ? { name: name.trim() } : {}),
       });
       // ?join=1 starts the creator's own entry (and card hold) on arrival.
@@ -170,22 +189,27 @@ export function InstantEventPage() {
           const size = teamSizeOf(t);
           const count = t.fieldSizeMin && t.fieldSizeMin < t.fieldSize ? `${t.fieldSizeMin} to ${t.fieldSize}` : t.fieldSize;
           const on = tpl?.id === t.id;
+          const blocked = whyNot(t);
           return (
             <button
               key={t.id}
               type="button"
               aria-pressed={on}
+              disabled={!!blocked}
               onClick={() => {
                 setTpl(t);
                 setShape(t.allowedPayoutShapes[0] ?? '');
                 if (stake && stake * size > t.entryFeeMaxCents) setStake(null);
-                if (t.fieldSize !== 2 && strokes === 'either') setStrokes('full');
+                if (t.fieldSize !== 2 && picked === 'either') setStrokes('full');
               }}
-              className={`flex w-full items-center justify-between gap-3 rounded-md border p-3 text-left ${
+              className={`flex w-full items-center justify-between gap-3 rounded-md border p-3 text-left disabled:opacity-60 ${
                 on ? 'border-tournament ring-1 ring-tournament' : 'border-rule hover:border-rule-strong'
               }`}
             >
-              <span className="font-display text-ink">{t.name}</span>
+              <span>
+                <span className="block font-display text-ink">{t.name}</span>
+                {blocked && <span className="block text-sm text-ink-soft">{blocked}</span>}
+              </span>
               <span className="shrink-0 text-sm text-ink-soft">
                 <Num>{count}</Num> {size > 1 ? `teams of ${size}` : 'players'}
               </span>
@@ -229,7 +253,11 @@ export function InstantEventPage() {
             maxCents={tpl.entryFeeMaxCents / teamSize}
           />
 
-          {strokesMatter && <StrokesPicker value={strokes} onPick={setStrokes} allowEither={isMatch} />}
+          {strokesMatter && (
+            <StrokesPicker value={strokes} onPick={setStrokes} allowEither={isMatch} locked={!verified} />
+          )}
+
+          {canLimit && <WithinPicker mine={mine} value={within} onPick={setWithin} />}
 
           {!isSkins && tpl.netCapable && strokes !== 'none' && (
             <p className="text-sm text-ink-soft">
@@ -257,7 +285,7 @@ export function InstantEventPage() {
             <Card className="p-4">
               <p className="text-ink">
                 <Num>{item.line}</Num>
-                {teamSize > 1 && ' (per team)'}
+                {teamSize > 1 && ' (each player pays their own)'}
               </p>
               <div className="mt-3 space-y-1 text-sm">
                 {isSkins ? (
@@ -269,7 +297,7 @@ export function InstantEventPage() {
                   prizes.map((p, i) => (
                     <div key={i} className="flex justify-between">
                       <span className="text-ink-soft">
-                        {prizes.length === 1 ? 'Winner gets' : `${i + 1}${['st', 'nd', 'rd'][i] ?? 'th'} place`}
+                        {prizes.length === 1 ? (teamSize > 1 ? 'Winning team gets' : 'Winner gets') : `${i + 1}${['st', 'nd', 'rd'][i] ?? 'th'} place`}
                       </span>
                       <Num className="text-tournament">{formatCents(p)}</Num>
                     </div>

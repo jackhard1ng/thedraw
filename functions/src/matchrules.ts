@@ -7,7 +7,8 @@
  * score. If a match is reported without agreeing, standard rules applied.
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, requireAuth, requireActive } from './shared';
+import { db, getUser, requireAuth, requireActive } from './shared';
+import { isGhinVerified } from './tournaments';
 import { notify } from './lib/notify';
 
 export type StrokeRule = 'full' | 'half' | 'none';
@@ -92,9 +93,18 @@ export const proposeMatchRules = onCall<{
   // In a bigger event the other players have a stake in this result too, so
   // two people can't trade away the strokes everyone entered under.
   if (strokes !== (first.eventStrokes ?? 'full')) {
-    const t = (await db.doc(`tournaments/${first.tournamentId}`).get()).data() as { maxEntries: number } | undefined;
+    const t = (await db.doc(`tournaments/${first.tournamentId}`).get()).data() as
+      | { maxEntries: number; entryFeeCents: number }
+      | undefined;
     if (!t || t.maxEntries > 2) {
       throw new HttpsError('failed-precondition', 'Strokes are set by the event, the same for everyone in it.');
+    }
+    if (strokes !== 'none' && t.entryFeeCents > 0) {
+      const sides = await Promise.all(first.entryIds.map(async (id) => (await db.doc(`entries/${id}`).get()).data() as { userIds: string[] }));
+      const players = await Promise.all(sides.flatMap((s) => s.userIds).map((u) => getUser(u)));
+      if (!players.every(isGhinVerified)) {
+        throw new HttpsError('failed-precondition', 'Playing for money with strokes needs a verified GHIN handicap for everyone in the match.');
+      }
     }
   }
   await db.runTransaction(async (tx) => {
@@ -155,11 +165,13 @@ export function matchHandicaps(
     if (off) return 0;
     if (allowance?.type === 'scramble2') {
       const pair = s.indexes?.length === 2 ? [...s.indexes].sort((a, b) => a - b) : [s.combinedIndex / 2, s.combinedIndex / 2];
-      return Math.round((allowance.low ?? 0.35) * pair[0] + (allowance.high ?? 0.15) * pair[1]);
+      return (allowance.low ?? 0.35) * pair[0] + (allowance.high ?? 0.15) * pair[1];
     }
-    return Math.round(s.combinedIndex ?? 0);
+    return s.combinedIndex ?? 0;
   });
   const low = Math.min(...raw);
   const share = strokes === 'half' ? 0.5 : 1;
-  return Object.fromEntries(sides.map((s, i) => [s.id, Math.round((raw[i] - low) * share)]));
+  // Round the gap once, not each handicap: 24.3 against +1.4 is 25.7, so 26.
+  const gap = (d: number) => Math.round(Number(d.toFixed(4)));
+  return Object.fromEntries(sides.map((s, i) => [s.id, Math.round(gap(raw[i] - low) * share)]));
 }
