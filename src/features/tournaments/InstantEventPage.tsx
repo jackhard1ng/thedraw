@@ -6,13 +6,14 @@
  */
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
-import { Button, Card, Field, Num, SectionHeader } from '@/components/ui';
+import { Button, Card, Field, Num, SectionHeader, Spinner } from '@/components/ui';
 import { useFormats } from './useTournaments';
 import { dollarsToCents, formatCents, itemizeEntry, splitPurse } from '@/lib/money';
 import { createInstantEvent } from '@/lib/callable';
+import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 
 interface Template {
@@ -51,6 +52,18 @@ export function InstantEventPage() {
   const [error, setError] = useState<string | null>(null);
 
   const marketId = profile?.marketId ?? 'kc';
+  // Player games are paid only, so there is nothing to start until the city
+  // has paid play switched on.
+  const [paidOpen, setPaidOpen] = useState<boolean | null>(null);
+  useEffect(
+    () =>
+      onSnapshot(
+        doc(db, 'markets', marketId),
+        (snap) => setPaidOpen(snap.data()?.paidEventsEnabled === true),
+        () => setPaidOpen(false),
+      ),
+    [marketId],
+  );
   useEffect(() => {
     const q = query(
       collection(db, 'eventTemplates'),
@@ -59,27 +72,23 @@ export function InstantEventPage() {
     );
     return onSnapshot(
       q,
-      (snap) => setTemplates(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Template, 'id'>) }))),
+      (snap) =>
+        setTemplates(
+          snap.docs
+            .map((d) => ({ id: d.id, ...(d.data() as Omit<Template, 'id'>) }))
+            .filter((t) => t.entryFeeMaxCents > 0),
+        ),
       () => setTemplates([]),
     );
   }, [marketId]);
 
-  // A free template (min = max = $0) needs no fee input at all.
-  const isFreeTemplate = !!tpl && tpl.entryFeeMaxCents === 0;
   // A 2-player template is a heads-up money match — tailor the copy.
   const isHeadsUp = !!tpl && tpl.fieldSize === 2;
-  // Surface the on-ramps first: free, then the heads-up match, then by field.
-  const sortedTemplates =
-    templates &&
-    [...templates].sort((a, b) => {
-      const aFree = a.entryFeeMaxCents === 0 ? 0 : 1;
-      const bFree = b.entryFeeMaxCents === 0 ? 0 : 1;
-      if (aFree !== bFree) return aFree - bFree;
-      return a.fieldSize - b.fieldSize;
-    });
+  // The heads-up match first, then by field.
+  const sortedTemplates = templates && [...templates].sort((a, b) => a.fieldSize - b.fieldSize);
   let feeCents = 0;
   let feeError: string | null = null;
-  if (tpl && fee && !isFreeTemplate) {
+  if (tpl && fee) {
     try {
       feeCents = dollarsToCents(fee);
       if (feeCents % 100 !== 0) feeError = 'Use a whole dollar amount.';
@@ -92,7 +101,7 @@ export function InstantEventPage() {
   }
 
   const valid =
-    !!tpl && !!startsAt && !feeError && !!shape && (isFreeTemplate || feeCents > 0);
+    !!tpl && !!startsAt && !feeError && !!shape && feeCents > 0;
   const item = tpl && feeCents ? itemizeEntry(feeCents, tpl.adminFeePercent, { teamSize: formats[tpl.formatId]?.teamSize ?? 1, maxEntries: tpl.fieldSize }) : null;
   const pool = item && tpl ? item.prizeCents * tpl.fieldSize : 0;
   const shapeShares = shape ? SHAPE_LABEL[shape]?.shares ?? [] : [];
@@ -117,6 +126,30 @@ export function InstantEventPage() {
       setError((e as Error).message);
       setBusy(false);
     }
+  }
+
+  if (paidOpen === null) return <Spinner />;
+  if (!paidOpen) {
+    return (
+      <div className="mx-auto max-w-sheet px-4 py-6">
+        <SectionHeader>Start a game</SectionHeader>
+        <Card className="p-5">
+          <p className="text-lg text-ink">Paid matches aren't open yet.</p>
+          <p className="mt-2 text-sm text-ink-soft">
+            When they open, you'll pick a game, set the stake and get paid automatically if you win. Until then, find
+            people to play with on the board or enter a free event from The Draw.
+          </p>
+          <div className="mt-4 flex gap-3">
+            <Button variant="primary" className="flex-1" onClick={() => nav('/')}>
+              Go to the board
+            </Button>
+            <Button variant="ghost" className="flex-1" onClick={() => nav('/tournaments')}>
+              See events
+            </Button>
+          </div>
+        </Card>
+      </div>
+    );
   }
 
   return (
@@ -146,13 +179,10 @@ export function InstantEventPage() {
               <span className="text-xs text-ink-faint">
                 <Num>{t.fieldSize}</Num>{' '}
                 {t.formatId.toLowerCase().includes('scramble') ? 'teams' : 'players'}
-                {t.adminFeePercent > 0 ? null : <> · free</>}
               </span>
             </div>
             <p className="mt-1 text-xs text-ink-faint">
-              {t.entryFeeMaxCents === 0
-                ? 'Free to enter'
-                : `Stake ${formatCents(t.entryFeeMinCents)} to ${formatCents(t.entryFeeMaxCents)}`}
+              Stake {formatCents(t.entryFeeMinCents)} to {formatCents(t.entryFeeMaxCents)}
             </p>
           </Card>
         ))}
@@ -186,21 +216,15 @@ export function InstantEventPage() {
                 onChange={(e) => setStartsAt(e.target.value)}
               />
             </Field>
-            {isFreeTemplate ? (
-              <Field label="Stake">
-                <p className="field-input flex items-center text-pine">Free</p>
-              </Field>
-            ) : (
-              <Field label="Stake" hint={feeError ?? undefined}>
-                <input
-                  className="field-input tnum"
-                  inputMode="numeric"
-                  placeholder="$50"
-                  value={fee}
-                  onChange={(e) => setFee(e.target.value)}
-                />
-              </Field>
-            )}
+            <Field label="Stake" hint={feeError ?? undefined}>
+              <input
+                className="field-input tnum"
+                inputMode="numeric"
+                placeholder="$50"
+                value={fee}
+                onChange={(e) => setFee(e.target.value)}
+              />
+            </Field>
           </div>
 
           {isHeadsUp && (
@@ -273,15 +297,14 @@ export function InstantEventPage() {
 
           {error && <p className="text-sm text-tournament">{error}</p>}
 
-          {!isFreeTemplate && (
-            <p className="rounded-sm border border-rule p-3 text-xs text-ink-faint">
-              <span className="text-ink">How the money works:</span> each
-              player's stake plus the fee is <span className="text-ink">held on their card, not charged</span>.
-              It's captured only once the field locks and the game is on;{' '}
-              {isHeadsUp ? 'the winner gets the whole pot' : 'every stake is paid out per the grid above'}. If it doesn't fill, every hold is released
-              and nobody pays. Green fees are always paid separately at the course.
-            </p>
-          )}
+          <p className="rounded-sm border border-rule p-3 text-xs text-ink-faint">
+            <span className="text-ink">How the money works:</span> each
+            player's stake plus the fee is <span className="text-ink">held on their card, not charged</span>.
+            It's captured only once the field locks and the game is on;{' '}
+            {isHeadsUp ? 'the winner gets the whole pot' : 'every stake is paid out per the grid above'}. If it doesn't fill, every hold is released
+            and nobody pays.
+          </p>
+          <p className="text-sm text-ink">{TEE_TIME_NOTE} It isn't part of the stake.</p>
 
           <Button variant="primary" className="w-full" disabled={!valid || busy} onClick={submit}>
             {busy ? 'Creating…' : 'Create game'}

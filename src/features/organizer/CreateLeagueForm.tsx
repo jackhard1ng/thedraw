@@ -9,6 +9,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, Card, Field, Num, SectionHeader } from '@/components/ui';
 import { createTourSeries } from '@/lib/callable';
+import { useAuth } from '@/context/AuthContext';
 import { dollarsToCents } from '@/lib/money';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 
@@ -17,6 +18,7 @@ export function CreateLeagueForm() {
   const [name, setName] = useState('');
   const [season, setSeason] = useState('');
   const [firstTee, setFirstTee] = useState(''); // datetime-local — fixes the weeknight
+  const isAdmin = useAuth().profile?.role === 'admin';
   const [weeks, setWeeks] = useState(12);
   const [countBest, setCountBest] = useState(9);
   const [fee, setFee] = useState('');
@@ -25,7 +27,7 @@ export function CreateLeagueForm() {
   const [courses, setCourses] = useState<CoursePick[]>([]);
   const [flightCut, setFlightCut] = useState(''); // optional index split, e.g. "12"
   const [rules, setRules] = useState(
-    'Green fees are paid at the course each week. What you pay covers your stake and the fee only. ' +
+    'Everyone pays for their own tee time, at the course, each week. What you pay here covers your stake and the fee only. ' +
       'No gimmes. Putt everything out. ' +
       'Double par is the max on any hole: pick up and write it down. ' +
       'Play it as it lies; agree any local relief on the first tee. ' +
@@ -35,7 +37,7 @@ export function CreateLeagueForm() {
   const [error, setError] = useState<string | null>(null);
 
   const valid =
-    name.trim().length >= 3 && season.trim().length >= 2 && !!firstTee && courses.length >= 1;
+    name.trim().length >= 3 && season.trim().length >= 2 && !!firstTee && courses.length >= 1 && (isAdmin || !!fee.trim());
 
   async function submit() {
     if (!valid) return;
@@ -118,7 +120,7 @@ export function CreateLeagueForm() {
         </div>
 
         <div className="grid grid-cols-3 gap-4">
-          <Field label="Weekly stake" hint="Blank = free.">
+          <Field label="Weekly stake" hint={isAdmin ? 'Blank for a free promotion.' : '$20 or more.'}>
             <input
               className="field-input tnum"
               inputMode="decimal"

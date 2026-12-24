@@ -18,7 +18,7 @@ export function RequestEventForm() {
   const formatList = Object.values(formats);
 
   const [formatId, setFormatId] = useState('');
-  const [entry, setEntry] = useState('0');
+  const [entry, setEntry] = useState('20');
   const [field, setField] = useState(16);
   const [courses, setCourses] = useState<CoursePick[]>([]);
   const [dates, setDates] = useState<string[]>([]);
@@ -32,6 +32,7 @@ export function RequestEventForm() {
   let feeError = false;
   try {
     entryCents = dollarsToCents(entry);
+    feeError = entryCents < 2000 || entryCents % 100 !== 0;
   } catch {
     feeError = true;
   }
@@ -89,7 +90,7 @@ export function RequestEventForm() {
         </Field>
 
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Proposed entry ($)" hint="0 for free.">
+          <Field label="Proposed stake ($)" hint="$20 or more.">
             <input className="field-input tnum" value={entry} onChange={(e) => setEntry(e.target.value)} />
           </Field>
           <Field label="Field size">

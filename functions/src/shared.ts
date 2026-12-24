@@ -112,6 +112,13 @@ export async function requireOrganizer(uid: string, marketId: string): Promise<U
   return u;
 }
 
+/** Free events are promotions The Draw runs itself. Everyone else's events have a stake. */
+export function requirePromoter(user: UserDoc) {
+  if (user.role !== 'admin') {
+    throw new HttpsError('permission-denied', 'Free events are promotions run by The Draw. Set a stake to create this one.');
+  }
+}
+
 /**
  * Derived stats (§4 — attendance, event count, etc. are NEVER stored). Computed
  * on demand from reputationEvents, competitive entries, and attested rounds.

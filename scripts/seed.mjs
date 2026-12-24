@@ -175,9 +175,8 @@ const TEMPLATES = [
     active: true,
   },
   {
-    // Day-one on-ramp: FREE, 9 holes, runs at 4+. A brand-new market has
-    // something enterable the moment the second player signs up — and a free
-    // event is the apprenticeship path toward money-event eligibility.
+    // Off: player games are paid only. Free events are promotions an admin
+    // runs. Kept here so re-seeding switches it off where it already exists.
     id: 'freeNine',
     marketId: 'kc',
     name: 'Open Nine (free)',
@@ -189,7 +188,7 @@ const TEMPLATES = [
     allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 0,
     requiresGhinAboveCents: 999999,
-    active: true,
+    active: false,
   },
   {
     // Tier-banded: C/D players only (index 15.1+, matching the C/D tiers). The
@@ -258,6 +257,7 @@ const TEMPLATES = [
     active: true,
   },
   {
+    // Off, same reason as freeNine.
     id: 'freeTwoVTwo',
     marketId: 'kc',
     name: '2v2 Match (free)',
@@ -268,7 +268,7 @@ const TEMPLATES = [
     allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 0,
     requiresGhinAboveCents: 999999,
-    active: true,
+    active: false,
   },
   {
     id: 'twoVTwoScramble',

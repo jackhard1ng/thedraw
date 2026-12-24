@@ -19,7 +19,7 @@
  * lives on thin margins; the platform prices the work, not the tradition.
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, Timestamp, requireAuth, requireOrganizer, getUser } from './shared';
+import { db, Timestamp, requireAuth, requireOrganizer, requirePromoter, getUser } from './shared';
 import { DEFAULT_PAID_ELIGIBILITY, FREE_ELIGIBILITY } from './engine/eligibility';
 import { notify } from './lib/notify';
 import { netAllowanceFor } from './lib/matchgen';
@@ -46,7 +46,7 @@ export interface SeriesSchedule {
  * green. Organizers edit them per league; the defaults are Jack's:
  */
 export const DEFAULT_LEAGUE_RULES =
-  'Green fees are paid at the course each week. What you pay covers your stake and the fee only. ' +
+  'Everyone pays for their own tee time, at the course, each week. What you pay here covers your stake and the fee only. ' +
   'No gimmes. Putt everything out. ' +
   'Double par is the max on any hole: pick up and write it down. ' +
   'Play it as it lies; agree any local relief on the first tee. ' +
@@ -85,6 +85,7 @@ export const createTourSeries = onCall<{
       throw new HttpsError('invalid-argument', 'Pick at least one course for the rotation.');
     }
     if ((s.entryFeeCents ?? 0) % 100 !== 0) throw new HttpsError('invalid-argument', 'Use a whole dollar entry fee.');
+    if (!s.entryFeeCents) requirePromoter(user);
     const feePct = s.adminFeePercent ?? 6;
     if (feePct < 0 || feePct > 30) {
       throw new HttpsError('invalid-argument', 'Admin fee must be 0–30%.');

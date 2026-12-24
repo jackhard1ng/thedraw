@@ -18,6 +18,7 @@ import {
   requireAuth,
   requireActive,
   requireOrganizer,
+  requirePromoter,
   getUser,
   getPrivate,
   setPrivate,
@@ -117,6 +118,7 @@ export const createTournament = onCall(async (req) => {
     throw new HttpsError('invalid-argument', 'entryFeeCents must be a non-negative integer.');
   }
   if (d.entryFeeCents % 100 !== 0) throw new HttpsError('invalid-argument', 'Use a whole dollar entry fee.');
+  if (!isPaid) requirePromoter(user);
   const hostPurse = d.hostPurse ?? [];
   if (hostPurse.length > 0) {
     if (isPaid) throw new HttpsError('invalid-argument', 'Money you put up is for a free event.');

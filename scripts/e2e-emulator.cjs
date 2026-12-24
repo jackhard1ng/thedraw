@@ -40,10 +40,19 @@ async function makeUser(uid, name, index, opts = {}) {
     handicap: { index, source: 'ghin', ghinNumber: '123', sourceUrl: null,
       verifiedAt: Timestamp.now(), verifiedBy: 'org1' },
     role: opts.role ?? 'member', organizerMarkets: opts.role === 'organizer' ? ['kc'] : [],
-    canCreatePaidEvents: opts.role === 'organizer', stripeCustomerId: 'cus_x', stripeConnectId: null,
+    canCreatePaidEvents: ['organizer', 'admin'].includes(opts.role), stripeCustomerId: 'cus_x', stripeConnectId: null,
     createdAt: Timestamp.fromMillis(Date.now() - 60 * 86400000), status: 'active',
     areas: opts.areas ?? [],
   });
+}
+
+// Free games are promotions, so only an admin can create one. Most flows below
+// just need a free game to play through: make the creator an admin for the call.
+async function freeGame(uid, data) {
+  const ref = db.doc(`users/${uid}`);
+  const { role } = (await ref.get()).data();
+  await ref.update({ role: 'admin' });
+  try { return await call(fns.createInstantEvent, uid, data); } finally { await ref.update({ role }); }
 }
 
 async function main() {
@@ -75,7 +84,8 @@ async function main() {
     allowedPayoutShapes: ['winnerTakeAll', '70_30'], adminFeePercent: 6,
     requiresGhinAboveCents: 7500, active: true,
   });
-  await makeUser('org1', 'Olive Organizer', 5.0, { role: 'organizer' });
+  await makeUser('org1', 'Olive Organizer', 5.0, { role: 'admin' });
+  await makeUser('org2', 'Oscar Organizer', 6.0, { role: 'organizer' });
   await makeUser('p1', 'Doyle, K.', 7.1);
   await makeUser('p2', 'Harding, J.', 12.4);
   await makeUser('p3', 'Vogel, M.', 15.8);
@@ -335,7 +345,7 @@ async function main() {
     entryFeeMinCents: 0, entryFeeMaxCents: 0, allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 0, requiresGhinAboveCents: 999999, active: true,
   });
-  const huFree = await call(fns.createInstantEvent, 'p1', {
+  const huFree = await freeGame('p1', {
     templateId: 'headsUpFree', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const hf = huFree.tournamentId;
@@ -459,7 +469,7 @@ async function main() {
     entryFeeMinCents: 0, entryFeeMaxCents: 0, allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 0, requiresGhinAboveCents: 999999, active: true,
   });
-  const liveEvt = await call(fns.createInstantEvent, 'p1', {
+  const liveEvt = await freeGame('p1', {
     templateId: 'liveFoursome', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const lt = liveEvt.tournamentId;
@@ -504,7 +514,7 @@ async function main() {
 
   // ================= FLOW P — live match scoring (net, derive result) =======
   console.log('\nFLOW P — live match: keeper enters holes, finalize derives net margin → confirm');
-  const lmEvt = await call(fns.createInstantEvent, 'p1', {
+  const lmEvt = await freeGame('p1', {
     templateId: 'headsUpFree', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const lm = lmEvt.tournamentId;
@@ -550,7 +560,7 @@ async function main() {
   for (let i = 0; i < 3; i++) {
     await db.collection('reputationEvents').add({ userId: 'mkB', type: 'played', matchId: `seed_${i}`, timestamp: Timestamp.now(), expiresAt: Timestamp.fromMillis(Date.now() + 365 * 86400000) });
   }
-  const qEvt = await call(fns.createInstantEvent, 'mkA', {
+  const qEvt = await freeGame('mkA', {
     templateId: 'liveFoursome', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const qt = qEvt.tournamentId;
@@ -579,7 +589,7 @@ async function main() {
   await makeUser('uu1', 'Reed, T.', 9.0);
   await makeUser('uu2', 'Stone, L.', 11.0);
   const teeAt = Date.now() + 5 * 86400000;
-  const rEvt = await call(fns.createInstantEvent, 'uu1', {
+  const rEvt = await freeGame('uu1', {
     templateId: 'headsUpFree', placeId: 'swopeTest', startsAt: teeAt, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const rt = rEvt.tournamentId;
@@ -646,7 +656,7 @@ async function main() {
   // ================= FLOW T — audit fixes: money/state safety ===============
   console.log('\nFLOW T — re-entry, single close, sudden death, void & refund, abandoned seats, forfeit final');
   const hu = async (creator) =>
-    (await call(fns.createInstantEvent, creator, {
+    (await freeGame(creator, {
       templateId: 'headsUpFree', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
     })).tournamentId;
   const ensureScheduled = async (mid, who) => {
@@ -661,7 +671,7 @@ async function main() {
   // Tee times must leave room to fill + lock.
   let tooSoon = false;
   try {
-    await call(fns.createInstantEvent, 'p3', { templateId: 'headsUpFree', placeId: null, startsAt: Date.now() + 10 * 60000, entryFeeCents: 0, payoutShape: 'winnerTakeAll' });
+    await freeGame('p3', { templateId: 'headsUpFree', placeId: null, startsAt: Date.now() + 10 * 60000, entryFeeCents: 0, payoutShape: 'winnerTakeAll' });
   } catch { tooSoon = true; }
   check('an instant game needs a tee time at least 30 min out', tooSoon);
 
@@ -676,7 +686,7 @@ async function main() {
   check('a live entry still blocks a duplicate', dupBlocked);
 
   // Two closes at once → one draw, one set of notifications.
-  const ccEvt = await call(fns.createInstantEvent, 'p2', {
+  const ccEvt = await freeGame('p2', {
     templateId: 'liveFoursome', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   });
   const cc = ccEvt.tournamentId;
@@ -1209,7 +1219,7 @@ async function main() {
   await makeUser('z1', 'Cap, A.', 10); await makeUser('z2', 'Friend, B.', 20);
   await makeUser('z3', 'Cap, C.', 0); await makeUser('z4', 'Friend, D.', 10);
   await makeUser('z5', 'Late, E.', 9);
-  const zt = (await call(fns.createInstantEvent, 'z1', {
+  const zt = (await freeGame('z1', {
     templateId: 'freeTwoVTwo', placeId: null, startsAt: Date.now() + 5 * 86400000, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
   })).tournamentId;
   const inv1 = (await call(fns.createPartnerInvite, 'z1', { tournamentId: zt })).inviteId;
@@ -1269,6 +1279,21 @@ async function main() {
     minEntries: 2, maxEntries: 3, registrationOpens: Date.now() - 1000, registrationCloses: teeOff - 24 * H,
     structure: 'singleRound', roundDeadlineDays: 1, startsAt: teeOff, hostPurse: [15000, 7500, 2500], ...over,
   });
+  check('a member cannot start a free game', await refused(call(fns.createInstantEvent, 'p1', {
+    templateId: 'headsUpFree', placeId: null, startsAt: teeOff, entryFeeCents: 0, payoutShape: 'winnerTakeAll',
+  })));
+  const freeEvent = {
+    formatId: 'grossFoursome', name: 'Side event', description: '', entryFeeCents: 0, adminFeePercent: 0,
+    payoutTable: [], divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'sponsoredPrizes',
+    minEntries: 2, maxEntries: 4, registrationOpens: Date.now() - 1000, registrationCloses: teeOff - 24 * H,
+    structure: 'singleRound', roundDeadlineDays: 1, startsAt: teeOff,
+  };
+  const why = await call(fns.createTournament, 'org2', freeEvent).then(() => '', (e) => e.message);
+  check('an organizer who is not an admin cannot run a free event', /Free events are promotions/.test(why), why);
+  const whyLeague = await call(fns.createTourSeries, 'org2', {
+    name: 'Free League', season: '2027', schedule: { firstStartAt: teeOff, weeks: 2, entryFeeCents: 0, maxEntries: 8, placeIds: ['netCourse'] },
+  }).then(() => '', (e) => e.message);
+  check('nor a free league', /Free events are promotions/.test(whyLeague), whyLeague);
   check('a prize over $1,000 is refused', await refused(host({ hostPurse: [100100] })));
   check('cents in a prize are refused', await refused(host({ hostPurse: [1050] })));
   check('host money and entry fees do not mix', await refused(host({ entryFeeCents: 2000 })));

@@ -155,9 +155,11 @@ export function OrganizerConsole() {
       </div>
 
       <div className="mb-6 grid grid-cols-2 gap-2">
-        <Link to="/organizer/host" className="btn btn-primary col-span-2">
-          Host an event with prizes
-        </Link>
+        {profile?.role === 'admin' && (
+          <Link to="/organizer/host" className="btn btn-primary col-span-2">
+            Host an event with prizes
+          </Link>
+        )}
         <Link to="/organizer/new" className="btn btn-ghost">
           + New tournament
         </Link>

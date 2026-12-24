@@ -72,8 +72,8 @@ export const requestEvent = onCall<{
   const uid = requireAuth(req.auth);
   const user = await requireActive(uid);
   const d = req.data;
-  if (!Number.isInteger(d.proposedEntryCents) || d.proposedEntryCents < 0) {
-    throw new HttpsError('invalid-argument', 'proposedEntryCents must be a non-negative integer.');
+  if (!Number.isInteger(d.proposedEntryCents) || d.proposedEntryCents < 2000 || d.proposedEntryCents % 100 !== 0) {
+    throw new HttpsError('invalid-argument', 'The stake must be a whole dollar amount, $20 or more.');
   }
   const ref = await db.collection('eventRequests').add({
     requestedBy: uid,

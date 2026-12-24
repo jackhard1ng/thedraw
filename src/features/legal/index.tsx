@@ -109,12 +109,12 @@ export function TermsPage() {
           you are never charged. Every stake goes to the prizes. A platform
           fee is added on top of your stake, and the total is shown before you join (whole dollars, $3 to $20 per player). Winnings transfer directly to your own connected
           payout account. The Draw never keeps a balance of your money. Free
-          launch events have no player payment at all. See the{' '}
+          events are promotions run by The Draw and have no stake or fee. See the{' '}
           <Link to="/refunds" className="underline">Refund &amp; Cancellation Policy</Link>{' '}
           for withdrawals and no-shows.
         </p>
         <p>
-          <strong>Green fees always stay with the course.</strong> You pay the
+          <strong>Everyone pays for their own tee time.</strong> You pay the
           course directly for your round; The Draw never handles green fees. What you
           pay to enter covers your stake and the stated platform fee only.
         </p>
@@ -285,7 +285,7 @@ export function RefundsPage() {
       <div className="space-y-2">
         <H>Green fees</H>
         <p>
-          Green fees always stay with the course: you pay the course directly, and
+          Everyone pays for their own tee time: you pay the course directly, and
           The Draw never collects, splits or refunds them. A refund of an entry fee does not include any money
           you paid a course.
         </p>

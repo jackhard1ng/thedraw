@@ -165,7 +165,7 @@ export function TeeCost({ scope, id, uid }: { scope: 'match' | 'post'; id: strin
           )}
         </>
       )}
-      <p className="mt-3 text-xs text-ink-soft">The Draw keeps track but never handles green fees. If plans change, the course's refund policy applies.</p>
+      <p className="mt-3 text-xs text-ink-soft">Everyone pays for their own tee time. If one player has to pay the course up front, this keeps track of who owes them. The Draw never handles green fees. If plans change, the course's refund policy applies.</p>
       {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
     </Card>
   );

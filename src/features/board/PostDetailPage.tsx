@@ -12,6 +12,7 @@ import { TeeCost } from '@/features/payments/TeeCost';
 import { RatePlayers } from '@/features/moderation/RatePlayers';
 import { useUsers } from '@/features/tournaments/useTournaments';
 import { useAuth } from '@/context/AuthContext';
+import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import { usePost } from './useRoundPosts';
 import { attestRound, confirmTeeTime, joinRound, leaveRound, rerunPost } from '@/lib/callable';
 import { useCourseName } from '@/features/courses/useCourseName';
@@ -351,6 +352,8 @@ export function PostDetailPage() {
             . Each stake is held on the player's card, charged once the match is set, and the winner is paid automatically.
           </p>
         )}
+
+        <p className="mt-4 text-sm text-ink">{TEE_TIME_NOTE}</p>
 
         <Rule className="my-4" />
 

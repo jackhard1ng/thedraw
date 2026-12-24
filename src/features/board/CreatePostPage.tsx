@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import { db, DEFAULT_MARKET_ID } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
+import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import { Button, Field, Num, Rule, SectionHeader } from '@/components/ui';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 import type {
@@ -351,6 +352,8 @@ export function CreatePostPage() {
         )}
 
         {error && <p className="text-sm text-tournament">{error}</p>}
+
+        <p className="text-sm text-ink-soft">{TEE_TIME_NOTE}</p>
 
         <div className="flex gap-3">
           <Button variant="ghost" className="flex-1" onClick={() => nav('/')}>

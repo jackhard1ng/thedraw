@@ -20,7 +20,7 @@
  * handling).
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, Timestamp, requireAuth, requireActive, addThreadMembers } from './shared';
+import { db, Timestamp, requireAuth, requireActive, requirePromoter, addThreadMembers } from './shared';
 import { HIGH_STAKES_ELIGIBILITY, DEFAULT_PAID_ELIGIBILITY, FREE_ELIGIBILITY } from './engine/eligibility';
 
 /** Payout shape presets (addendum §3). Keys are the template's allowed list. */
@@ -73,6 +73,8 @@ export const createInstantEvent = onCall<{
   const tpl = (await db.doc(`eventTemplates/${templateId}`).get()).data() as TemplateDoc | undefined;
   if (!tpl || !tpl.active) throw new HttpsError('not-found', 'Template not available.');
   if (tpl.marketId !== user.marketId) throw new HttpsError('permission-denied', 'Template is for another market.');
+
+  if (entryFeeCents === 0) requirePromoter(user);
 
   // Market must have paid events enabled for a paid instant event.
   if (entryFeeCents > 0) {
@@ -208,7 +210,7 @@ export const createInstantEvent = onCall<{
     roundDeadlineDays: 1,
     // Baseline ground rules on every money game — the rest is first-tee talk.
     rules:
-      'Green fees are paid at the course. What you pay covers your stake and the fee only. ' +
+      'Everyone pays for their own tee time, at the course. What you pay here covers your stake and the fee only. ' +
       'No gimmes outside match play. Putt everything out. ' +
       'Agree any local relief (lift-clean-place, lateral drops) on the first tee, never after.',
     status: 'open', // live immediately — no review, no waiting

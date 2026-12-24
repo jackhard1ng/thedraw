@@ -30,6 +30,7 @@ import { formatCents, itemizeEntry } from '@/lib/money';
 import { relativeDays, formatTeeTime } from '@/lib/format';
 import { formatIndex } from '@/lib/handicap';
 import { GLOSSARY, strokesRule } from '@/lib/education';
+import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import {
   checkEligibility,
   type DerivedStats,
@@ -396,8 +397,8 @@ export function TournamentDetailPage() {
             </span>
           </div>
           <p className="mt-2 border-t border-rule pt-2 text-xs text-ink-faint">
-            {hosted ? 'The host books' : 'The creator books'} the tee times with the course. Green fees are
-            paid to the course.
+            {hosted ? 'The host books' : 'The creator books'} the tee times with the course.{' '}
+            <span className="text-ink">{TEE_TIME_NOTE}</span>
           </p>
         </div>
       )}
@@ -580,7 +581,6 @@ export function TournamentDetailPage() {
               <p className="mt-2 text-sm text-ink-soft">
                 The prize here is put up by the organizer, not pooled from entry
                 fees, so there’s no pot for The Draw to take a percentage of.
-                This one’s free end to end: just show up and play for it.
               </p>
             ) : (
               <p className="mt-2 text-sm text-ink-soft">
@@ -593,8 +593,8 @@ export function TournamentDetailPage() {
               on their card, charged only once the field locks, and the winner
               is paid the whole pot. A small fee is added when you enter. This one’s on the house.
             </p>
-            <p className="mt-1 text-xs text-ink-faint">
-              Green fees are always paid directly to the course.
+            <p className="mt-2 text-sm text-ink">
+              {TEE_TIME_NOTE}
             </p>
           </Card>
         ) : (
@@ -629,8 +629,8 @@ export function TournamentDetailPage() {
               (or saved, for longer windows) and charged once the field locks;
               if it doesn't fill or is canceled, the hold is released.
             </p>
-            <p className="mt-1 text-xs text-ink-faint">
-              Green fees are always paid directly to the course.
+            <p className="mt-2 text-sm text-ink">
+              {TEE_TIME_NOTE}
             </p>
           </Card>
         )}
@@ -717,7 +717,7 @@ export function TournamentDetailPage() {
               The fee is already in your price.
             </li>
             <li>If it doesn't fill or is canceled, the hold is released. You pay nothing.</li>
-            <li>Green fees are paid separately, at the course.</li>
+            <li>{TEE_TIME_NOTE} It isn't part of the stake.</li>
           </ul>
         </Card>
       )}

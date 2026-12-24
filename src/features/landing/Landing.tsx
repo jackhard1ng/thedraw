@@ -72,7 +72,7 @@ export function Landing() {
         <div className="space-y-8">
           {[
             ['Play someone at your level', 'Handicap strokes even it out, so a 5 and a 20 can have a real match. Come alone or bring a partner.'],
-            ['Pick the course', 'Play any public course you like and book the tee time yourself. Green fees go straight to the course.'],
+            ['Pick the course', 'Play any public course you like and book the tee time yourself. Everyone pays for their own tee time, at the course.'],
             ['Get paid when you win', 'For paid matches, each stake is held on the player’s card and charged once the match is set. The winner gets the whole pot. Our fee is added on top and shown before you join. If the match doesn’t fill, nobody is charged.'],
           ].map(([h, b]) => (
             <section key={h}>

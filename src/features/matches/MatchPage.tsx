@@ -55,6 +55,7 @@ import type { Course } from '@/types/models';
 import { MatchLiveScore } from './MatchLiveScore';
 import { MatchRulesCard } from './MatchRulesCard';
 import { formatCents } from '@/lib/money';
+import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import { TeeCost } from '@/features/payments/TeeCost';
 import { RatePlayers } from '@/features/moderation/RatePlayers';
 import { bothAgreed, matchHandicaps, rulesOf } from '@/lib/matchRules';
@@ -612,8 +613,7 @@ export function MatchPage() {
               ) : (
                 <>
                   <p className="mt-1 text-xs text-ink-faint">
-                    One of you reserves the slot at {course?.name ?? 'the course'}. Green
-                    fees are paid there.
+                    One of you reserves the slot at {course?.name ?? 'the course'}. {TEE_TIME_NOTE}
                   </p>
                   {course?.bookingUrl ? (
                     <a

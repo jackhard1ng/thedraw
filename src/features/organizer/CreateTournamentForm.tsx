@@ -49,6 +49,7 @@ export function CreateTournamentForm() {
   const [opens, setOpens] = useState('');
   const [closes, setCloses] = useState('');
   const [roundDeadlineDays, setRoundDeadlineDays] = useState(7);
+  const isAdmin = useAuth().profile?.role === 'admin';
   const [rows, setRows] = useState<PayoutRow[]>([
     { division: 'gross', place: 1, sharePercent: 35 },
     { division: 'gross', place: 2, sharePercent: 15 },
@@ -92,6 +93,7 @@ export function CreateTournamentForm() {
     !!formatId &&
     name.trim().length > 0 &&
     !feeError &&
+    (isAdmin || !free) &&
     sharesValid &&
     minEntries >= 2 &&
     maxEntries >= minEntries &&
@@ -170,7 +172,7 @@ export function CreateTournamentForm() {
         </Field>
 
         <div className="grid grid-cols-2 gap-4">
-          <Field label="Stake ($)" hint="Whole dollars. All of it goes to prizes. 0 for a free event.">
+          <Field label="Stake ($)" hint={isAdmin ? 'Whole dollars. All of it goes to prizes. 0 for a free promotion.' : 'Whole dollars. All of it goes to prizes.'}>
             <input
               className="field-input tnum"
               value={entryFee}
