@@ -397,6 +397,11 @@ export function PostDetailPage() {
           </p>
         )}
         {error && <p className="mt-2 text-sm text-error">{error}</p>}
+        {uid && !isOwner && !isJoined && !closed && (
+          <Link to={`/messages/to/${post.createdBy}`} className="btn-ghost mt-3 w-full">
+            Message {post.creatorName ?? 'the host'} first
+          </Link>
+        )}
 
         {isOwner &&
           post.booking === 'needsBooking' &&

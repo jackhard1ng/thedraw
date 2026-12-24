@@ -27,7 +27,7 @@ import { PlayerProfilePage } from '@/features/profile/PlayerProfilePage';
 import { InboxPage } from '@/features/notifications/InboxPage';
 import { Bell } from '@/features/notifications/Bell';
 import { featureRoutes } from '@/features/routes';
-import { CoursesPage } from '@/features/courses/CoursesPage';
+import { HowItWorksPage } from '@/features/help/HowItWorksPage';
 import { RoughHandicapPage } from '@/features/handicap/RoughHandicapPage';
 import { TournamentDetailPage } from '@/features/tournaments/TournamentDetailPage';
 import { TournamentBracketPage } from '@/features/tournaments/TournamentBracketPage';
@@ -72,6 +72,7 @@ const MEMBER_PATHS = [
   '/me',
   '/profile',
   '/inbox',
+  '/messages/*',
   '/players/:uid',
   '/tournaments/new-game',
   '/tournaments/:id/scorecard',
@@ -96,11 +97,13 @@ function ReturnToRedirect() {
 
 /** A new page opens at its top. Going back keeps your place. */
 function ScrollToTop() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   const how = useNavigationType();
   useEffect(() => {
-    if (how !== 'POP') window.scrollTo(0, 0);
-  }, [pathname, how]);
+    const part = hash && document.getElementById(hash.slice(1));
+    if (part) part.scrollIntoView();
+    else if (how !== 'POP') window.scrollTo(0, 0);
+  }, [pathname, hash, how]);
   return null;
 }
 
@@ -127,7 +130,7 @@ function Shell() {
           <Route key={p} path={p} element={<JoinGate />} />
         ))}
         <Route path="/tournaments" element={<PublicShell><TournamentListPage /></PublicShell>} />
-        <Route path="/courses" element={<PublicShell><CoursesPage /></PublicShell>} />
+        <Route path="/how" element={<PublicShell><HowItWorksPage /></PublicShell>} />
         <Route path="/handicap" element={<PublicShell><RoughHandicapPage /></PublicShell>} />
         <Route path="/tour" element={<PublicShell><TourPage /></PublicShell>} />
         <Route path="/post/:postId" element={<PublicShell><PostDetailPage /></PublicShell>} />

@@ -1,24 +1,30 @@
 import { toDate } from '@/lib/format';
+import type { User } from '@/types/models';
 import type { PostWithId } from './useRoundPosts';
 
 export interface Spot {
   /** Null while nobody has it. */
   name: string | null;
+  /** Whose profile it opens. */
+  uid?: string | null;
   index: number | null;
 }
 
 /**
  * A round as its spots, in order: the poster, whoever else is in, then the open
- * ones. Only the poster's name is on a post, so other players show as "Taken"
- * to anyone browsing.
+ * ones. Only the poster's name is on a post. Members look the others up, and
+ * visitors see "Taken".
  */
-export function spotsOf(p: PostWithId, uid?: string): Spot[] {
+export function spotsOf(p: PostWithId, uid?: string, users: Record<string, User> = {}): Spot[] {
   const mine = !!uid && p.createdBy === uid;
-  const joined = !!uid && p.joinedUserIds.includes(uid);
   return Array.from({ length: p.slotsTotal }, (_, i) => {
     if (i >= p.slotsFilled) return { name: null, index: null };
-    if (i === 0) return { name: mine ? 'You' : p.creatorName || 'Taken', index: mine ? null : (p.creatorIndex ?? null) };
-    return { name: i === 1 && joined ? 'You' : 'Taken', index: null };
+    if (i === 0) return { uid: p.createdBy, name: mine ? 'You' : p.creatorName || 'Taken', index: mine ? null : (p.creatorIndex ?? null) };
+    const who = p.joinedUserIds[i - 1];
+    if (who && who === uid) return { uid: who, name: 'You', index: null };
+    // Past the joined players are friends the poster brought, who have no profile.
+    const them = who ? users[who] : undefined;
+    return { uid: them ? who : null, name: them?.displayName ?? 'Taken', index: them?.handicap?.index ?? null };
   });
 }
 

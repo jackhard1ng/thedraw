@@ -24,6 +24,7 @@ import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { Num, Spinner } from '@/components/ui';
 import { useTournaments } from '@/features/tournaments/useTournaments';
+import { PlayerLink } from '@/components/PlayerLink';
 import type { Award, Entry, Placement, User } from '@/types/models';
 
 const PLACEMENT_BONUS: Record<Placement, number> = {
@@ -134,7 +135,7 @@ export function OrderOfMerit() {
         <Spinner />
       ) : rows.length === 0 ? (
         <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center text-ink-faint">
-          Nobody has won a match yet.
+          No event has finished yet. Points go up when one does.
         </div>
       ) : (
         <div className="overflow-x-auto">
@@ -154,7 +155,7 @@ export function OrderOfMerit() {
                   <td className="py-1.5 pr-2">
                     <Num>{rows.findIndex((x) => x.points === r.points) + 1}</Num>
                   </td>
-                  <td className="py-1.5 pr-2 text-ink">{r.name}</td>
+                  <td className="py-1.5 pr-2 text-ink"><PlayerLink uid={r.userId} name={r.name} /></td>
                   <td className="py-1.5 pr-2 text-right">
                     <Num>{r.events}</Num>
                   </td>

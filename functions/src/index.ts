@@ -98,6 +98,7 @@ export { ensureCourse, updateCourseData } from './courses';
 export { attestRound, onRoundPosted, confirmTeeTime, rerunPost } from './boardlife';
 
 export { onChatMessage } from './chatnotify';
+export { sendDirectMessage } from './messages';
 
 export { enterDraw, leaveDraw } from './draw';
 

@@ -24,14 +24,15 @@ import {
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
-import { deleteAccount, updateMyIndex } from '@/lib/callable';
-import { Badge, Button, Card, Num, Rule, SectionHeader, Spinner } from '@/components/ui';
+import { deleteAccount, unblockUser, updateMyIndex } from '@/lib/callable';
+import { Badge, Button, Card, Choice, Field, Num, Rule, SectionHeader, Spinner } from '@/components/ui';
 import { LegalFooter } from '@/features/legal';
 import { formatIndex, freshness, indexLine, parseIndex, sourceBadge, tierFor } from '@/lib/handicap';
-import { areasFor } from '@/lib/areas';
 import { formatDay, formatTeeTime } from '@/lib/format';
 import { formatCents } from '@/lib/money';
 import { usePrivate } from '@/lib/usePrivate';
+import { useBlockedIds } from '@/features/moderation/useBlocks';
+import { useUsers } from '@/features/tournaments/useTournaments';
 import { HandicapRecord } from './HandicapRecord';
 import { WinningsCard } from '@/features/payments/WinningsPage';
 import type { ReputationEvent, Round } from '@/types/models';
@@ -393,11 +394,6 @@ function PhoneRow({ userId }: { userId: string }) {
 }
 
 /**
- * Where they'll play. The metro is wide — downtown and Blue Springs shouldn't
- * get drawn together unless someone said "anywhere". Empty selection = anywhere
- * (the friendly default: never blocks a match).
- */
-/**
  * Keep your index current (GHIN revises twice a month). Raising it on a
  * verified handicap sends the badge back to pending for a quick re-check;
  * lowering it keeps the badge. Games you've already entered keep the index
@@ -472,54 +468,34 @@ function UpdateIndex({ current, verified }: { current: number; verified: boolean
   );
 }
 
-function AreaPrefs({ userId, marketId, areas }: { userId: string; marketId: string; areas?: string[] }) {
-  const options = areasFor(marketId);
-  const selected = new Set(areas ?? []);
-  const [busy, setBusy] = useState(false);
-  if (options.length === 0) return null;
-
-  async function toggleArea(id: string) {
-    const next = new Set(selected);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    setBusy(true);
-    try {
-      await updateDoc(doc(db, 'users', userId), { areas: [...next] });
-    } finally {
-      setBusy(false);
-    }
-  }
-
+/** Who can start a conversation, and the players they've blocked. */
+function MessagePrefs({ userId, from }: { userId: string; from: 'anyone' | 'played' }) {
+  const blocked = [...useBlockedIds(userId)];
+  const people = useUsers(blocked);
   return (
     <div className="py-2">
-      <p className="text-sm text-ink">Where you’ll play</p>
-      <p className="text-xs text-ink-faint">
-        We only group you with players in a shared area. Pick none to
-        play anywhere in the metro.
-      </p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {options.map((a) => {
-          const on = selected.has(a.id);
-          return (
-            <button
-              key={a.id}
-              type="button"
-              disabled={busy}
-              onClick={() => toggleArea(a.id)}
-              title={a.hint}
-              className={`rounded-full border px-3 py-1 text-sm font-display transition-colors ${
-                on
-                  ? 'border-tournament bg-tournament text-white'
-                  : 'border-rule-strong text-ink-soft'
-              }`}
-            >
-              {a.label}
-            </button>
-          );
-        })}
-      </div>
-      {selected.size === 0 && (
-        <p className="mt-2 text-xs text-ink-faint">Currently: anywhere.</p>
+      <Field label="Who can message you" hint="Someone new can send one message until you answer." group>
+        <Choice
+          options={[
+            { value: 'anyone', label: 'Any player' },
+            { value: 'played', label: "People I've played with" },
+          ]}
+          value={from}
+          onPick={(v) => void updateDoc(doc(db, 'users', userId), { messagesFrom: v })}
+        />
+      </Field>
+      {blocked.length > 0 && (
+        <div className="mt-4">
+          <p className="text-sm font-semibold">Players you blocked</p>
+          {blocked.map((id) => (
+            <p key={id} className="flex min-h-11 items-center justify-between text-sm">
+              {people[id]?.displayName ?? 'Player'}
+              <button className="underline underline-offset-4" onClick={() => void unblockUser({ blockedId: id })}>
+                Unblock
+              </button>
+            </p>
+          ))}
+        </div>
       )}
     </div>
   );
@@ -610,7 +586,7 @@ export function ProfilePage() {
         <HandicapRecord handicap={profile.handicap} />
         {!profile.handicap.verifiedAt && (
           <Link to="/handicap" className="mt-3 block border-t border-rule pt-3 text-sm text-tournament underline underline-offset-2">
-            {profile.handicap.rough ? 'Add a score to your rough handicap' : 'No GHIN? Get a rough handicap from your scores'}
+            {profile.handicap.rough ? 'Update your estimate' : 'No GHIN? Estimate it from your last five scores'}
           </Link>
         )}
         <UpdateIndex current={profile.handicap.index} verified={!!profile.handicap.verifiedAt} />
@@ -666,6 +642,10 @@ export function ProfilePage() {
             <span>Saved card</span>
             <span className="text-ink-faint">→</span>
           </Link>
+          <Link to="/how" className="flex items-center justify-between py-3">
+            <span>How it works: rules, strokes and fees</span>
+            <span className="text-ink-faint">→</span>
+          </Link>
           <Link to="/request-event" className="flex items-center justify-between py-3">
             <span>Request an event</span>
             <span className="text-ink-faint">→</span>
@@ -681,10 +661,9 @@ export function ProfilePage() {
         <AlertPrefs userId={fbUser.uid} prefs={profile.alertPrefs} />
       </div>
 
-      {/* Area preferences — feed the draw's grouping (shared-area rule) */}
       <div className="mt-6">
-        <SectionHeader>Home turf</SectionHeader>
-        <AreaPrefs userId={fbUser.uid} marketId={profile.marketId} areas={profile.areas} />
+        <SectionHeader>Messages</SectionHeader>
+        <MessagePrefs userId={fbUser.uid} from={profile.messagesFrom ?? 'anyone'} />
       </div>
 
       <Rule className="my-8" />

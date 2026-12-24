@@ -10,7 +10,6 @@ import { useAuth } from '@/context/AuthContext';
 import { useBlockedIds } from '@/features/moderation/useBlocks';
 import { Button, Spinner } from '@/components/ui';
 import { RoundPostCard } from './RoundPostCard';
-import { DrawCard } from './DrawCard';
 import { MatchMap } from './MatchMap';
 import { cityFor } from '@/lib/markets';
 import { areaAt } from '@/lib/areas';
@@ -23,6 +22,7 @@ import {
   useRoundPosts,
   type BoardFilters,
   type FilterContext,
+  type PostWithId,
 } from './useRoundPosts';
 
 type View = 'list' | 'map';
@@ -36,6 +36,9 @@ function savedBoardView(): View {
     return 'list';
   }
 }
+
+/** Soonest first, like a tee sheet. Rounds without a time yet go last. */
+const teeAt = (p: PostWithId) => (p.timing.fixedTime ?? p.timing.windowStart)?.toMillis() ?? Infinity;
 
 export function BoardPage() {
   const { profile, fbUser } = useAuth();
@@ -74,7 +77,7 @@ export function BoardPage() {
     () => {
       // Rounds you're in already show under "Your upcoming rounds".
       const mine = new Set((myRounds ?? []).map((p) => p.id));
-      return posts ? applyFilters(posts, filters, filterContext).filter((p) => !mine.has(p.id)) : [];
+      return posts ? applyFilters(posts, filters, filterContext).filter((p) => !mine.has(p.id)).sort((a, b) => teeAt(a) - teeAt(b)) : [];
     },
     [posts, filters, filterContext, myRounds],
   );
@@ -134,11 +137,6 @@ export function BoardPage() {
           </button>
         ))}
       </div>
-      <p className="mb-4 text-sm">
-        <Link to="/courses" className="text-tournament underline underline-offset-2">
-          All {cityFor(marketId).name} courses
-        </Link>
-      </p>
 
       <BoardFilterBar
         filters={filters}
@@ -156,7 +154,7 @@ export function BoardPage() {
         <div className="border-[3px] border-dashed border-ink p-8 text-center">
           <p className="font-display text-xl font-bold">No rounds match those filters</p>
           <p className="mt-1 text-sm text-ink-soft">
-            Post the round you're looking for, or use "Need a group?" below and we'll match you with one.
+            Post the round you're looking for. You don't need a tee time yet, just the days you can play.
           </p>
           <div className="mt-4 flex justify-center gap-3">
             <Link to="/post/new" className="btn-primary">
@@ -173,13 +171,12 @@ export function BoardPage() {
             Nothing on the board right now
           </p>
           <p className="mt-1 text-sm text-ink-faint">
-            Use "Need a group?" below and we'll find you one, or turn on
-            alerts (
+            Post the days you can play, even without a tee time, and someone
+            can join you. Or turn on alerts (
             <Link to="/me" className="text-tournament underline underline-offset-2">
               Alerts in your profile
             </Link>
-            ) to get pinged the moment someone at your level posts. Have a tee
-            time already? Post it and someone will fill it.
+            ) to hear when someone near your level posts.
           </p>
           <Link to="/post/new" className="mt-4 inline-block">
             <Button variant="primary">Post a round</Button>
@@ -190,12 +187,6 @@ export function BoardPage() {
           {visible.map((p) => (
             <RoundPostCard key={p.id} post={p} />
           ))}
-        </div>
-      )}
-
-      {view === 'list' && (
-        <div className="mt-9">
-          <DrawCard />
         </div>
       )}
     </div>

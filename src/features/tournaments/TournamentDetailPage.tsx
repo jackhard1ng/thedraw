@@ -29,7 +29,7 @@ import {
 import { formatCents, itemizeEntry } from '@/lib/money';
 import { relativeDays, formatTeeTime } from '@/lib/format';
 import { rangeLabel } from '@/lib/handicap';
-import { GLOSSARY, strokesRule } from '@/lib/education';
+import { GLOSSARY, roundLabel, strokesRule } from '@/lib/education';
 import { AMATEUR_NOTE } from '@/lib/money';
 import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import {
@@ -39,7 +39,7 @@ import {
 import { confirmEntryPayment, enterTournament, payMyShare, withdrawEntry } from '@/lib/callable';
 import { PayoutNudge } from '@/features/payments/PayoutNudge';
 import { PaymentSheet } from '@/features/payments/PaymentSheet';
-import type { Format, Scoring, StrokesSetting } from '@/types/models';
+import type { Format, Scoring, StrokesSetting, Tournament } from '@/types/models';
 import {
   entryIndexes,
   useFormat,
@@ -48,6 +48,10 @@ import {
   useTournamentMatches,
   useUsers,
 } from './useTournaments';
+import { EntryLinks } from '@/components/PlayerLink';
+import { strokesOf } from './GameChoices';
+import { roundDates } from '@/lib/roundSlots';
+import { bracketSize } from './useTournaments';
 import { PayoutGrid } from './PayoutGrid';
 import { ConfirmSpot, HostTools, Purse, purseTotal, Waitlist } from './HostedEvent';
 import { AcceptInvite, InviteFriend, useMyInvite } from './PartnerInvite';
@@ -100,9 +104,9 @@ function FormatExplainer({
       <p>
         <span className="font-display text-ink">
           {format.name}
-        </span>{' '}
-        · {format.teamSize > 1 ? `${format.teamSize}-player teams` : 'singles'}
-        {!oneMatch && ' · '}
+        </span>
+        , {format.teamSize > 1 ? `${format.teamSize}-player teams` : 'singles'}
+        {!oneMatch && ', '}
         {oneMatch ? null : format.advancement === 'bracket' ? (
           <>single-elimination <Term word="bracket" def={GLOSSARY.bracket} /></>
         ) : (
@@ -167,6 +171,39 @@ function FormatExplainer({
           <Term word="flight" def={GLOSSARY.flight} />
         )}
       </p>
+    </div>
+  );
+}
+
+/** When each round is played, shown before anyone enters. */
+function RoundTimes({ tournament, field }: { tournament: Tournament; field: number }) {
+  const first = tournament.firstRoundAt?.toMillis();
+  const size = bracketSize(tournament.status === 'open' ? tournament.maxEntries : field);
+  return (
+    <div className="mt-6">
+      <SectionHeader>When you play</SectionHeader>
+      {first ? (
+        <>
+          <ol className="-mt-2 border-b-[3px] border-ink">
+            {roundDates(first, Math.log2(size)).map((ms, i) => (
+              <li key={ms} className="flex justify-between gap-3 border-t-[3px] border-ink py-3 first:border-t-0">
+                <span className="font-display text-lg font-bold">{roundLabel(size / 2 ** i)}</span>
+                <span className="tnum text-right font-semibold">{formatTeeTime(new Date(ms))}</span>
+              </li>
+            ))}
+          </ol>
+          <p className="mt-3">
+            Those are the set tee times. You and your opponent get a chat and can agree to play earlier, or up to four days
+            later. It locks two days before, and if you haven't agreed on another time, the set one stands. You pick the
+            course together.
+          </p>
+        </>
+      ) : (
+        <p>
+          You and your opponent pick the time. Once you're paired, you each have 48 hours to send at least three times you
+          can play. If only one of you does, that player goes through.
+        </p>
+      )}
     </div>
   );
 }
@@ -396,12 +433,12 @@ export function TournamentDetailPage() {
             <Num>{field}</Num> of <Num>{tournament.maxEntries}</Num> {teamSize > 1 ? 'teams' : 'players'} in
             {tournament.minEntries < tournament.maxEntries && (
               <>
-                {' '}· runs with <Num>{tournament.minEntries}</Num> or more
+{', runs with '}<Num>{tournament.minEntries}</Num> or more
               </>
             )}
             {creatorName && (
               <>
-                {' '}· by{' '}
+{', by '}
                 <Link to={`/players/${tournament.createdBy}`} className="underline underline-offset-2">
                   {creatorName}
                 </Link>
@@ -439,6 +476,19 @@ export function TournamentDetailPage() {
         </div>
       </div>
 
+      <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="bg-ink px-3 py-1 font-bold text-white">{strokesOf(tournament, format ?? undefined)}</span>
+        <span className="font-semibold">{free ? 'Free to enter' : `${formatCents(item.chargeCents)} to enter`}</span>
+        <Link to="/how" className="inline-flex min-h-11 items-center text-sm font-bold underline underline-offset-4">
+          How it works
+        </Link>
+      </div>
+      {!myEntry && !justEntered && !asked && !pendingPayment && !full && tournament.status === 'open' && (
+        <Button className="mt-2 w-full" onClick={() => payRef.current?.scrollIntoView({ behavior: 'smooth' })}>
+          {free ? 'Enter free' : `Enter for ${formatCents(item.chargeCents)}`}
+        </Button>
+      )}
+
       {/* When and where — for an instant game the creator already booked the
           tee time; the field needs to see it before they commit. */}
       {startsAt && (
@@ -446,7 +496,7 @@ export function TournamentDetailPage() {
           <div className="flex justify-between gap-3">
             <span className="text-ink-soft">Tee time</span>
             <span className="text-right text-ink">
-              {formatTeeTime(startsAt)} · {relativeDays(startsAt)}
+              {formatTeeTime(startsAt)}, {relativeDays(startsAt)}
             </span>
           </div>
           <div className="mt-1 flex justify-between gap-3">
@@ -456,7 +506,7 @@ export function TournamentDetailPage() {
             </span>
           </div>
           <p className="mt-2 border-t border-rule pt-2 text-xs text-ink-faint">
-            {hosted || hosting ? 'The host books' : 'Whoever started it books'} the tee time with the course
+            {tournament.seriesId ? 'Each group books its own' : tournament.isInstant && !hosting ? 'Whoever started it books the' : 'The host books the'} tee time with the course
             {tournament.isInstant && tournament.maxEntries * teamSize > 4 ? ', one for each group of up to four' : ''}.{' '}
             <span className="text-ink">{TEE_TIME_NOTE}</span>
           </p>
@@ -466,6 +516,16 @@ export function TournamentDetailPage() {
             </div>
           )}
         </div>
+      )}
+
+      {format?.advancement === 'bracket' && !startsAt && tournament.maxEntries > 2 && (
+        <RoundTimes tournament={tournament} field={field} />
+      )}
+
+      {uid && !isCreator && !myEntry && creatorName && tournament.status === 'open' && (
+        <Link to={`/messages/to/${tournament.createdBy}`} className="btn-ghost mt-3 w-full">
+          Ask {creatorName} a question
+        </Link>
       )}
 
       {isCreator && !hosted && !myEntry && tournament.status === 'open' && !pendingPayment && !justEntered && (
@@ -578,7 +638,9 @@ export function TournamentDetailPage() {
                   Your match
                 </span>
                 <span className="block text-xs text-ink-soft">
-                  {live.status === 'scheduling'
+                  {live.status === 'scheduling' && live.scheduling.defaultTime
+                    ? `You play ${formatTeeTime(live.scheduling.defaultTime)} unless you two agree on another time.`
+                    : live.status === 'scheduling'
                     ? 'Needs scheduling. Post your availability before the deadline.'
                     : live.status === 'scheduled'
                       ? 'Set. Book the tee time, chat, and keep score inside.'
@@ -684,9 +746,7 @@ export function TournamentDetailPage() {
             {(hasAddedPrize || hosted) && (
               <p className="mt-2 text-sm text-ink-soft">The host puts up the prizes.</p>
             )}
-            <p className="mt-2 text-sm text-ink">
-              {TEE_TIME_NOTE}
-            </p>
+            {!startsAt && <p className="mt-2 text-sm text-ink">{TEE_TIME_NOTE}</p>}
           </Card>
         ) : (
           <Card className="p-4">
@@ -739,24 +799,7 @@ export function TournamentDetailPage() {
               .map((e) => (
                 <div key={e.id} className="flex items-center justify-between py-1.5 text-sm">
                   <span className="min-w-0 truncate text-ink">
-                    {e.teamName ? (
-                      e.teamName
-                    ) : (e as { displayNames?: string[] }).displayNames?.length ? (
-                      (e as { displayNames?: string[] }).displayNames!.map((n, i) => (
-                        <span key={i}>
-                          {i > 0 && ' / '}
-                          {fbUser && e.userIds[i] ? (
-                            <Link to={`/players/${e.userIds[i]}`} className="hover:underline">
-                              {n}
-                            </Link>
-                          ) : (
-                            n
-                          )}
-                        </span>
-                      ))
-                    ) : (
-                      'Entered player'
-                    )}
+                    <EntryLinks entry={e} users={{}} />{' '}
                     {(e as { flight?: string | null }).flight && (
                       <Badge tone="neutral">Flt {(e as { flight?: string | null }).flight}</Badge>
                     )}
@@ -817,7 +860,6 @@ export function TournamentDetailPage() {
                 : 'Scores are confirmed by someone else in the game before anyone is paid. A dispute holds the money until an organizer decides.'}
             </li>
             <li>If it doesn't fill or is canceled, the hold is released. You pay nothing.</li>
-            <li>{TEE_TIME_NOTE} It isn't part of the stake.</li>
           </ul>
           <p className="mt-3 border-t border-rule pt-3 text-sm text-ink-soft">{AMATEUR_NOTE}</p>
         </Card>

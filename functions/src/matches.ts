@@ -11,6 +11,7 @@ import { parseMargin, plausibleScore, loserOf } from './engine/scoring';
 import { EXTENSION_DAYS, RESULT_CONFIRM_HOURS, MIN_DATES, OVERLAP_MS } from './engine/scheduling';
 import { advanceWinner } from './lib/matchgen';
 import { notify } from './lib/notify';
+import { teeText } from './lib/when';
 import { maybeCompleteTournament } from './completion';
 import { isHoleGameEvent } from './tournaments';
 import { settleNoShow } from './noshow';
@@ -25,6 +26,9 @@ interface MatchDoc {
     extensionsUsed: Record<string, boolean>;
     availabilityLog?: { entryId: string; dates: Timestamp[]; submittedAt: Timestamp }[];
     agreedTime?: Timestamp | null;
+    /** Set in a bracket with a weekly tee time: it stands unless both agree on another by playBy. */
+    defaultTime?: Timestamp | null;
+    playBy?: Timestamp | null;
     placeId?: string | null;
   };
   result: any;
@@ -64,8 +68,14 @@ export const submitAvailability = onCall<{ matchId: string; dates: number[] }>(a
   if (dates.some((ms) => ms <= now)) {
     throw new HttpsError('invalid-argument', 'One of those times has already passed. Pick times in the future.');
   }
-  if (dates.length < MIN_DATES || dates.length > 20) {
-    throw new HttpsError('invalid-argument', `Pick at least ${MIN_DATES} times you can play.`);
+  // With a set tee time to fall back on, one other time is worth sending.
+  const min = match.scheduling.defaultTime ? 1 : MIN_DATES;
+  if (dates.length < min || dates.length > 20) {
+    throw new HttpsError('invalid-argument', min === 1 ? 'Pick a time you can play.' : `Pick at least ${min} times you can play.`);
+  }
+  const playBy = match.scheduling.playBy?.toMillis();
+  if (playBy && dates.some((ms) => ms > playBy)) {
+    throw new HttpsError('invalid-argument', `This round has to be played by ${teeText(playBy)}. Pick earlier times.`);
   }
   // Sending dates again replaces the earlier list, so a time that stopped
   // working can be taken back.
@@ -89,6 +99,10 @@ export const useExtension = onCall<{ matchId: string }>(async (req) => {
   if (!match) throw new HttpsError('not-found', 'Match not found.');
   const entryId = await actorEntry(match, uid);
   if (!entryId) throw new HttpsError('permission-denied', 'You are not in this match.');
+
+  if (match.scheduling.defaultTime) {
+    throw new HttpsError('failed-precondition', 'This event has a set tee time each week. Agree on another time that week, or play the set one.');
+  }
 
   // One extension per tournament per captain (§5.3) — tracked on the entry.
   const eRef = db.doc(`entries/${entryId}`);
@@ -117,12 +131,6 @@ export const useExtension = onCall<{ matchId: string }>(async (req) => {
   }
   return { ok: true };
 });
-
-const whenText = (ms: number) =>
-  new Date(ms).toLocaleString('en-US', {
-    weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-    timeZone: 'America/Chicago',
-  });
 
 /**
  * Put a tee time on the match. Used when a player accepts a time and when the
@@ -164,6 +172,8 @@ export const setAgreedTime = onCall<{ matchId: string; agreedTime: number; place
   if (!Number.isFinite(at) || at <= Date.now()) {
     throw new HttpsError('invalid-argument', 'That time has already passed. Pick another one.');
   }
+  const playBy = match.scheduling.playBy?.toMillis();
+  if (playBy && at > playBy) throw new HttpsError('invalid-argument', `This round has to be played by ${teeText(playBy)}.`);
   // Locking a time commits both sides, so it has to be one the other side
   // offered (or within the hour of one).
   const other = match.entryIds.find((x) => x && x !== actor);
@@ -179,7 +189,7 @@ export const setAgreedTime = onCall<{ matchId: string; agreedTime: number; place
     await notify({
       userId: u,
       title: 'Your match has a tee time',
-      body: `Your opponent picked ${whenText(at)}, one of the times you offered. If that changed, say so in the match chat now.`,
+      body: `Your opponent picked ${teeText(at)}, one of the times you offered. If that changed, say so in the match chat now.`,
       deadlineCritical: true,
       link: `/matches/${req.data.matchId}`,
     });

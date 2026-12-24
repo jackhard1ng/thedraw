@@ -14,6 +14,7 @@ import { Num, Spinner } from '@/components/ui';
 import type { LbRow } from '@/lib/leaderboard';
 import { formatIndex } from '@/lib/handicap';
 import { useFormat, useTournament } from '@/features/tournaments/useTournaments';
+import { EntryLinks } from '@/components/PlayerLink';
 import { HoleGameBoard } from './HoleGameBoard';
 import { isHoleGame } from '@/lib/holegames';
 import { useLeaderboard, type BuiltInput } from './useLeaderboard';
@@ -58,7 +59,8 @@ export function LbTable({
                   <Num>{row.position}</Num>
                 </td>
                 <td className="py-1.5 pr-2">
-                  {row.name}
+                  {inp ? <EntryLinks entry={inp.entry} users={inp.users} /> : row.name}
+                  {inp?.entry.flight && <span className="text-ink-soft"> Flight {inp.entry.flight}</span>}
                   {inp?.provisional && (
                     <span className="ml-1 align-super text-[0.6rem] text-ink-faint" title="Includes a score awaiting confirmation">
                       *

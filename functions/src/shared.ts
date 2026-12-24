@@ -86,9 +86,37 @@ export async function setPrivate(uid: string, patch: Partial<PrivateData>) {
  */
 export async function addThreadMembers(threadId: string, uids: string[]) {
   if (uids.length === 0) return;
-  await db
-    .doc(`threads/${threadId}`)
-    .set({ memberIds: FieldValue.arrayUnion(...uids) }, { merge: true });
+  const ref = db.doc(`threads/${threadId}`);
+  await ref.set({ memberIds: FieldValue.arrayUnion(...uids) }, { merge: true });
+  if (!(await ref.get()).data()?.kind) {
+    const label = await threadLabel(threadId);
+    if (label) await ref.set(label, { merge: true });
+  }
+}
+
+/** What a group chat is about, so a player's list of messages can name it. */
+export async function threadLabel(
+  threadId: string,
+): Promise<{ kind: 'round' | 'match' | 'event' | 'league'; title: string; link: string } | null> {
+  const post = (await db.doc(`roundPosts/${threadId}`).get()).data() as
+    | { title?: string | null; creatorName?: string | null; course?: { placeId?: string | null } }
+    | undefined;
+  if (post) {
+    const placeId = post.course?.placeId;
+    const course = placeId ? ((await db.doc(`courses/${placeId}`).get()).data() as { name?: string } | undefined)?.name : null;
+    const whose = post.creatorName ? `${post.creatorName}’s round` : 'Round';
+    return { kind: 'round', title: post.title || (course ? `${whose} at ${course}` : whose), link: `/post/${threadId}` };
+  }
+  const match = (await db.doc(`matches/${threadId}`).get()).data() as { tournamentId: string } | undefined;
+  if (match) {
+    const t = (await db.doc(`tournaments/${match.tournamentId}`).get()).data() as { name?: string } | undefined;
+    return { kind: 'match', title: t?.name ? `Your match in ${t.name}` : 'Your match', link: `/matches/${threadId}` };
+  }
+  const event = (await db.doc(`tournaments/${threadId}`).get()).data() as { name?: string } | undefined;
+  if (event) return { kind: 'event', title: event.name ?? 'Event', link: `/tournaments/${threadId}` };
+  const league = (await db.doc(`tourSeries/${threadId}`).get()).data() as { name?: string } | undefined;
+  if (league) return { kind: 'league', title: league.name ?? 'League', link: '/tour' };
+  return null;
 }
 
 export async function removeThreadMembers(threadId: string, uids: string[]) {

@@ -17,10 +17,13 @@ import {
   useTournamentScorecards,
   useUsers,
   type TournamentWithId,
+  type EntryWithId,
 } from '@/features/tournaments/useTournaments';
-import type { Course } from '@/types/models';
+import type { Course, User } from '@/types/models';
 
 export interface BuiltInput extends LbInput {
+  entry: EntryWithId;
+  users: Record<string, User>;
   thru: string;
   diffs: (string | null)[];
   /** True while any counted round is still awaiting a partner's confirmation. */
@@ -161,6 +164,8 @@ export function useLeaderboard(tournamentId: string): LeaderboardData {
               : String(playedRounds);
       return {
         entryId: e.id,
+        entry: e,
+        users,
         name:
           entryDisplay(e, users).name +
           ((e as { flight?: string | null }).flight ? ` · Flt ${(e as { flight?: string | null }).flight}` : ''),

@@ -40,6 +40,8 @@ export interface SeriesSchedule {
   // Index bands as objects — Firestore forbids nested arrays ([[0,9],…]).
   flights: { min: number; max: number }[]; // [] = unflighted
   countBest: number; // best-N weeks count toward season standings
+  /** 9 for a weeknight. Seasons saved before this played 18. */
+  holes?: 9 | 18;
 }
 
 /**
@@ -67,6 +69,7 @@ export const createTourSeries = onCall<{
     placeIds: string[];
     flights?: { min: number; max: number }[];
     countBest?: number;
+    holes?: 9 | 18;
   };
 }>(async (req) => {
   const uid = requireAuth(req.auth);
@@ -103,6 +106,7 @@ export const createTourSeries = onCall<{
       placeIds: s.placeIds,
       flights: s.flights ?? [],
       countBest: Math.min(s.countBest ?? s.weeks, s.weeks),
+      holes: s.holes === 9 ? 9 : 18,
     };
     if (schedule.entryFeeCents > 0) {
       const market = (await db.doc(`markets/${user.marketId}`).get()).data() as
@@ -153,31 +157,42 @@ async function createStopInternal(
   const startsAt = s.firstStartAt + (weekNumber - 1) * WEEK_MS;
   const placeId = s.placeIds[(weekNumber - 1) % s.placeIds.length];
 
-  const format = (await db.doc('formats/grossFoursome').get()).data();
+  // Nobody gets strokes in a free week, or over nine holes, so there's one set
+  // of standings and no handicap to check.
+  const nine = s.holes === 9;
+  const formatId = nine ? 'twilightNine' : 'grossFoursome';
+  const format = (await db.doc(`formats/${formatId}`).get()).data();
+  const paid = s.entryFeeCents > 0;
+  const net = paid && !nine;
 
   const tRef = db.collection('tournaments').doc();
   await tRef.set({
     marketId,
-    formatId: 'grossFoursome',
+    formatId,
+    strokes: net ? 'full' : 'none',
     createdBy,
     seriesId,
     weekNumber,
-    name: `${series.name} · Week ${weekNumber}`,
-    description: `Tour stop: ${series.season}`,
+    name: `${series.name}, week ${weekNumber}`,
+    description: '',
     rules: series.rules ?? DEFAULT_LEAGUE_RULES,
     entryFeeCents: s.entryFeeCents,
     adminFeePercent: s.entryFeeCents > 0 ? s.adminFeePercent : 0,
-    payoutTable:
-      s.entryFeeCents > 0
+    payoutTable: !paid
+      ? []
+      : net
         ? [
             { division: 'gross', place: 1, sharePercent: 35 },
             { division: 'gross', place: 2, sharePercent: 15 },
             { division: 'net', place: 1, sharePercent: 35 },
             { division: 'net', place: 2, sharePercent: 15 },
           ]
-        : [],
-    divisionMode: 'both',
-    handicapAllowanceOverride: netAllowanceFor(format, 'both'),
+        : [
+            { division: 'gross', place: 1, sharePercent: 70 },
+            { division: 'gross', place: 2, sharePercent: 30 },
+          ],
+    divisionMode: net ? 'both' : 'grossOnly',
+    handicapAllowanceOverride: net ? netAllowanceFor(format, 'both') : null,
     doubleDipRule: 'onePrizePerPlayer',
     prizeType: 'cashPurse',
     sponsoredPrizes: null,
@@ -187,7 +202,11 @@ async function createStopInternal(
     registrationCloses: Timestamp.fromMillis(startsAt - 24 * 3_600_000),
     startsAt: Timestamp.fromMillis(startsAt),
     placeId,
-    eligibility: s.entryFeeCents > 0 ? { ...DEFAULT_PAID_ELIGIBILITY, requiresGhinVerified: true } : FREE_ELIGIBILITY,
+    eligibility: !paid
+      ? FREE_ELIGIBILITY
+      : net
+        ? { ...DEFAULT_PAID_ELIGIBILITY, requiresGhinVerified: true }
+        : { ...DEFAULT_PAID_ELIGIBILITY, requiresVerifiedIndex: false },
     structure: 'singleRound',
     roundDeadlineDays: 1,
     status: 'open',
@@ -200,7 +219,7 @@ async function createStopInternal(
     weekNumber,
     placeId,
     teeTimesHeld: s.teeTimesHeld,
-    divisions: ['gross', 'net'],
+    divisions: net ? ['gross', 'net'] : ['gross'],
     flights: s.flights,
     tournamentId: tRef.id,
     startsAt: Timestamp.fromMillis(startsAt),

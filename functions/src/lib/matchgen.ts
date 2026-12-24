@@ -12,6 +12,8 @@ import { addThreadMembers, db, FieldValue, Timestamp } from '../shared';
 import { firstRoundPairings, advancementTarget, nextPowerOfTwo, totalRounds } from '../engine/bracket';
 import { podPairings } from '../engine/pods';
 import { notify } from './notify';
+import { roundSlot } from '../engine/roundslots';
+import { teeText } from './when';
 
 function deadline(days: number): Timestamp {
   return Timestamp.fromMillis(Date.now() + days * 86_400_000);
@@ -25,6 +27,8 @@ interface NewMatch {
   entryIds: [string, string];
   scheduling: {
     deadline: Timestamp | null;
+    defaultTime: Timestamp | null;
+    playBy: Timestamp | null;
     availabilityLog: [];
     extensionsUsed: Record<string, boolean>;
     agreedTime: Timestamp | null;
@@ -50,12 +54,25 @@ interface NewMatch {
   eventStrokes: 'full' | 'none';
 }
 
+/** Scheduling fields for a match with both sides in: the round's set tee time, or two days to offer times. */
+async function openScheduling(tid: string, round: number) {
+  const t = (await db.doc(`tournaments/${tid}`).get()).data() as { firstRoundAt?: Timestamp | null } | undefined;
+  if (!t?.firstRoundAt) return { deadline: deadline(2), defaultTime: null, playBy: null };
+  const s = roundSlot(t.firstRoundAt.toMillis(), round, Date.now());
+  return {
+    deadline: Timestamp.fromMillis(s.deadline),
+    defaultTime: Timestamp.fromMillis(s.defaultTime),
+    playBy: Timestamp.fromMillis(s.playBy),
+  };
+}
+type OpenScheduling = Awaited<ReturnType<typeof openScheduling>>;
+
 async function eventStrokesOf(tid: string): Promise<'full' | 'none'> {
   const t = (await db.doc(`tournaments/${tid}`).get()).data() as { strokes?: string } | undefined;
   return t?.strokes === 'none' ? 'none' : 'full';
 }
 
-function blankMatch(id: string, tid: string, round: number, entryIds: [string, string], eventStrokes: 'full' | 'none'): NewMatch {
+function blankMatch(id: string, tid: string, round: number, entryIds: [string, string], eventStrokes: 'full' | 'none', slot?: OpenScheduling): NewMatch {
   const bothPresent = entryIds[0] !== '' && entryIds[1] !== '';
   return {
     id,
@@ -63,7 +80,7 @@ function blankMatch(id: string, tid: string, round: number, entryIds: [string, s
     round,
     entryIds,
     scheduling: {
-      deadline: bothPresent ? deadline(2) : null, // 48h availability window opens when paired
+      ...(bothPresent ? (slot ?? { deadline: deadline(2), defaultTime: null, playBy: null }) : { deadline: null, defaultTime: null, playBy: null }),
       availabilityLog: [],
       extensionsUsed: {},
       agreedTime: null,
@@ -103,6 +120,7 @@ async function syncMatchThread(matchId: string, entryIds: [string, string]) {
 /** Generate a single-elimination bracket. Byes auto-advance to round 2. */
 export async function createBracketMatches(tid: string, entriesBySeed: string[]) {
   const strokes = await eventStrokesOf(tid);
+  const slot1 = await openScheduling(tid, 1);
   const pairings = firstRoundPairings(entriesBySeed);
   const batch = db.batch();
   const byeAdvances: { round: number; index: number; slot: number; entryId: string }[] = [];
@@ -112,7 +130,7 @@ export async function createBracketMatches(tid: string, entriesBySeed: string[])
     const bothReal = p.entryA && p.entryB;
     if (bothReal) {
       const id = `${tid}_r1_m${p.index}`;
-      batch.set(db.doc(`matches/${id}`), blankMatch(id, tid, 1, [p.entryA!, p.entryB!], strokes));
+      batch.set(db.doc(`matches/${id}`), blankMatch(id, tid, 1, [p.entryA!, p.entryB!], strokes, slot1));
       threadSyncs.push({ id, entryIds: [p.entryA!, p.entryB!] });
     } else {
       // exactly one real entry (the top seed of the pair) gets a bye to round 2
@@ -299,6 +317,7 @@ async function placeIntoSlot(tid: string, round: number, index: number, slot: nu
   const id = `${tid}_r${round}_m${index}`;
   const ref = db.doc(`matches/${id}`);
   const strokes = await eventStrokesOf(tid);
+  const open = await openScheduling(tid, round);
   await db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) {
@@ -313,7 +332,9 @@ async function placeIntoSlot(tid: string, round: number, index: number, slot: nu
     tx.update(ref, {
       entryIds,
       status: bothPresent ? 'scheduling' : 'pendingOpponent',
-      'scheduling.deadline': bothPresent ? Timestamp.fromMillis(Date.now() + 2 * 86_400_000) : null,
+      ...(bothPresent
+        ? { 'scheduling.deadline': open.deadline, 'scheduling.defaultTime': open.defaultTime, 'scheduling.playBy': open.playBy }
+        : {}),
     });
   });
 
@@ -339,7 +360,9 @@ async function placeIntoSlot(tid: string, round: number, index: number, slot: nu
       await notify({
         userId: u,
         title: `Round ${round}: you play ${nameOf(1 - i)}`,
-        body: 'Your next match is set. Post at least 3 times you can play within 48 hours, or you forfeit.',
+        body: open.defaultTime
+          ? `Your tee time is ${teeText(open.defaultTime.toMillis())} unless you two agree on another one by ${teeText(open.deadline.toMillis())}.`
+          : 'Your next match is set. Post at least 3 times you can play within 48 hours, or you forfeit.',
         deadlineCritical: true,
         link: `/matches/${id}`,
       });

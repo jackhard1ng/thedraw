@@ -10,7 +10,7 @@
  * gets enough to judge for themselves.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { collection, doc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { Badge, Card, Num, SectionHeader, Spinner } from '@/components/ui';
@@ -74,8 +74,8 @@ function Reliability({ user, userId }: { user: User; userId: string }) {
         </p>
       )}
       <p className="text-ink-soft">
-        <Num>{forfeits}</Num> forfeit{forfeits === 1 ? '' : 's'} · <Num>{late}</Num> late cancel
-        {late === 1 ? '' : 's'} <span className="text-ink-faint">· last 12 months</span>
+        <Num>{forfeits}</Num> forfeit{forfeits === 1 ? '' : 's'} and <Num>{late}</Num> late cancel
+        {late === 1 ? '' : 's'} <span className="text-ink-faint">in the last 12 months</span>
       </p>
       <p className="text-xs text-ink-faint">Member since {monthYear(user.createdAt)}</p>
     </div>
@@ -306,7 +306,6 @@ export function PlayerProfilePage() {
         </div>
         {/* Follow = "tell me when they play again" — alerts on their posts. */}
         <div className="flex shrink-0 items-center gap-2">
-          <FollowButton targetId={uid} />
           {viewerId && viewerId !== uid && (
             <ReportBlockMenu
               targetType="user"
@@ -317,6 +316,14 @@ export function PlayerProfilePage() {
           )}
         </div>
       </div>
+      {viewerId && viewerId !== uid && (
+        <div className="mt-4 flex gap-3">
+          <Link to={`/messages/to/${uid}`} className="btn-primary flex-1">
+            Message
+          </Link>
+          <FollowButton targetId={uid} />
+        </div>
+      )}
 
       {viewerId && viewerId !== uid && <HeadToHead userId={uid} viewerId={viewerId} />}
 

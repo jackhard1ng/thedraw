@@ -26,6 +26,7 @@ import {
   type EntryWithId,
   type MatchWithId,
 } from '@/features/tournaments/useTournaments';
+import { EntryLinks } from '@/components/PlayerLink';
 import type { User } from '@/types/models';
 
 function matchIndex(id: string): number {
@@ -55,7 +56,11 @@ function Competitor({
       }`}
     >
       <span className="flex min-w-0 items-baseline gap-2">
-        <span className="truncate text-sm">{info.name}</span>
+        {entry ? (
+          <EntryLinks entry={entry} users={users} className="relative z-10 min-w-0 truncate py-1 text-sm" />
+        ) : (
+          <span className="truncate text-sm">{info.name}</span>
+        )}
         {Number.isFinite(info.index) && (
           <Num className="shrink-0 text-xs text-ink-faint">{formatIndex(info.index)}</Num>
         )}
@@ -79,10 +84,12 @@ function MatchCell({
   // Every cell is a door to the match page — scheduling, chat, and results all
   // live there, and a bracket you can't tap is a bracket nobody can act on.
   return (
-    <Link
-      to={fbUser ? `/matches/${match.id}` : `/m/${match.id}`}
-      className="block w-56 rounded-sm border border-rule-strong bg-paper-raised shadow-sm transition-colors hover:border-tournament"
-    >
+    <div className="relative w-56 border-2 border-ink bg-white hover:bg-paper-raised">
+      <Link
+        to={fbUser ? `/matches/${match.id}` : `/m/${match.id}`}
+        aria-label="Open this match"
+        className="absolute inset-0"
+      />
       <Competitor
         entryId={match.entryIds[0]}
         entries={entries}
@@ -98,7 +105,7 @@ function MatchCell({
         isWinner={winner === match.entryIds[1]}
         margin={match.result.margin}
       />
-    </Link>
+    </div>
   );
 }
 

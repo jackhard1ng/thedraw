@@ -53,6 +53,8 @@ import {
 } from './entrypay';
 import { fillFromWaitlist } from './attendance';
 import { notify } from './lib/notify';
+import { teeText } from './lib/when';
+import { badFirstRound } from './engine/roundslots';
 
 interface FormatDoc {
   handicapAllowance?: unknown;
@@ -161,6 +163,8 @@ export const createTournament = onCall(async (req) => {
     strokes?: 'full' | 'none';
     /** One-day event: the first tee time. Players are asked to confirm before it. */
     startsAt?: number | null;
+    /** A bracket with a set tee time every week: when round one is. */
+    firstRoundAt?: number | null;
     /** Cash the host puts up, in cents, by place. Only for a free event. */
     hostPurse?: number[] | null;
   };
@@ -213,6 +217,10 @@ export const createTournament = onCall(async (req) => {
   }
 
   const format = await getFormat(d.formatId);
+  if (d.firstRoundAt != null) {
+    const why = format.scoring !== 'matchPlay' || d.structure !== 'bracket' ? 'A weekly tee time is for match play brackets.' : badFirstRound(d.firstRoundAt, d.registrationCloses);
+    if (why) throw new HttpsError('invalid-argument', why);
+  }
   if (isPaid && !isStake(d.entryFeeCents, format.teamSize)) {
     throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200 a player.');
   }
@@ -292,6 +300,7 @@ export const createTournament = onCall(async (req) => {
     roundDeadlineDays: d.roundDeadlineDays ?? 7,
     placeId: d.placeId ?? null,
     ...(d.startsAt != null ? { startsAt: Timestamp.fromMillis(d.startsAt), confirmRequired: true } : {}),
+    ...(d.firstRoundAt != null ? { firstRoundAt: Timestamp.fromMillis(d.firstRoundAt) } : {}),
     ...(hostPurse.length > 0 ? { hostPurse } : {}),
     status: 'draft',
     entryIds: [],
@@ -1014,7 +1023,9 @@ export async function runClose(tournamentId: string) {
             format?.scoring === 'matchPlay'
               ? entries.length === 2
                 ? 'Your match is set. Confirm the tee time, chat, and keep score inside.'
-                : 'The draw is made. Open your match to schedule it.'
+                : t.firstRoundAt
+                  ? `The draw is made. Round one is ${teeText((t.firstRoundAt as Timestamp).toMillis())}, unless you and your opponent agree on another time.`
+                  : 'The draw is made. Open your match to schedule it.'
               : 'The field is locked. Your group and live scoring are on the event page.',
           deadlineCritical: true,
           link: `/tournaments/${tournamentId}`,

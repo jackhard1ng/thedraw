@@ -34,7 +34,7 @@ export function ReportBlockMenu({
 
   async function block() {
     if (!subjectUserId) return;
-    if (!window.confirm(`Block ${subjectName ?? 'this player'}? Their posts hide from you and they can't join yours.`))
+    if (!window.confirm(`Block ${subjectName ?? 'this player'}? Their posts hide from you, they can't join yours, and they can't message you.`))
       return;
     await blockUser({ blockedId: subjectUserId });
     setDone('Blocked.');
@@ -46,10 +46,10 @@ export function ReportBlockMenu({
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
-        aria-label="More actions"
-        className="px-2 text-ink-faint hover:text-ink"
+        aria-expanded={open}
+        className="min-h-11 whitespace-nowrap px-2 text-sm font-semibold underline underline-offset-4"
       >
-        ⋯
+        Report or block
       </button>
       {open && (
         <div className="absolute right-0 z-10 mt-1 w-44 rounded-sm border border-rule-strong bg-paper-raised p-1 shadow-lg">

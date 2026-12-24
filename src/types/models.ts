@@ -86,6 +86,8 @@ export interface User {
   /** Organizer-set competition index (adjustTourIndex); overrides the claimed
    *  index at entry. Shown beside it on the player card, never blended. */
   tourIndex?: number | null;
+  /** Who can start a conversation with them. Absent = anyone. */
+  messagesFrom?: 'anyone' | 'played';
 }
 
 // ---------------------------------------------------------------------------
@@ -330,6 +332,10 @@ export interface Tournament {
   eligibility: Eligibility;
   structure: TournamentStructure;
   roundDeadlineDays: number;
+  /** Round one's set tee time. Each later round is a week after the one before. */
+  firstRoundAt?: Ts | null;
+  /** A league week. */
+  seriesId?: string;
   /** House rules, stated before entry (league stops carry the series rules). */
   rules?: string | null;
   status: TournamentStatus;
@@ -476,6 +482,9 @@ export interface Match {
     availabilityLog: { entryId: string; dates: Ts[]; submittedAt: Ts }[];
     extensionsUsed: Record<string, boolean>;
     agreedTime: Ts | null;
+    /** The round's set tee time, played unless both agree on another by `playBy`. */
+    defaultTime?: Ts | null;
+    playBy?: Ts | null;
     placeId: string | null;
     bookedBy: string | null;
   };
@@ -693,6 +702,18 @@ export interface Report {
 // ---------------------------------------------------------------------------
 // Chat — threads/{threadId}/messages/{messageId}. threadId === postId (or matchId).
 // ---------------------------------------------------------------------------
+export interface Thread {
+  memberIds: string[];
+  /** Absent on chats made before the Messages page, until someone writes in them. */
+  kind?: 'direct' | 'round' | 'match' | 'event' | 'league';
+  title?: string;
+  link?: string;
+  last?: { by: string; name: string; text: string; at: Ts };
+  /** Direct only: both names, who wrote first, and whether the other has answered. */
+  names?: Record<string, string>;
+  startedBy?: string;
+  answered?: boolean;
+}
 export interface ChatMessage {
   authorId: string;
   authorName: string; // denormalized for cheap rendering

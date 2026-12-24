@@ -15,6 +15,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, Timestamp, requireAuth, requireActive, writeReputation } from './shared';
 import { forfeitMatch } from './matches';
 import { notify } from './lib/notify';
+import { reopenSlot } from './lib/reopen';
 
 const H = 3_600_000;
 
@@ -63,7 +64,8 @@ export const cancelScheduledMatch = onCall<{ matchId: string }>(async (req) => {
       status: 'scheduling',
       'scheduling.agreedTime': null,
       'scheduling.calledOffBy': myEntryId,
-      'scheduling.deadline': Timestamp.fromMillis(Date.now() + 48 * H),
+      'scheduling.availabilityLog': m.scheduling.defaultTime ? [] : m.scheduling.availabilityLog ?? [],
+      ...reopenSlot(m, Date.now()),
     });
     await notifyOpponent('Your opponent used their free reschedule (72h+ notice). Back to scheduling. Post fresh dates.');
     return { ok: true, outcome: 'rescheduled' };
@@ -77,7 +79,8 @@ export const cancelScheduledMatch = onCall<{ matchId: string }>(async (req) => {
       status: 'scheduling',
       'scheduling.agreedTime': null,
       'scheduling.calledOffBy': myEntryId,
-      'scheduling.deadline': Timestamp.fromMillis(Date.now() + 48 * H),
+      'scheduling.availabilityLog': m.scheduling.defaultTime ? [] : m.scheduling.availabilityLog ?? [],
+      ...reopenSlot(m, Date.now()),
     });
     await writeReputation(uid, 'lateCancel', req.data.matchId, Date.now());
     await notifyOpponent('Your opponent cancelled 24–72h out (late-cancel on their record). Back to scheduling. Post fresh dates.');

@@ -70,6 +70,7 @@ export function CreateTournamentForm() {
     { place: 1, description: '', value: '' },
   ]);
 
+  const [firstRound, setFirstRound] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,6 +98,10 @@ export function CreateTournamentForm() {
   const sharesValid = free || isSkins || Math.abs(sum - 100) < 0.001;
   const tooFewPlaces = payRows.length < 2;
 
+  // A bracket of more than one match runs a round a week from a set tee time.
+  const weekly = format?.scoring === 'matchPlay' && structure === 'bracket' && maxEntries > 2;
+  const firstRoundOk = !weekly || (!!firstRound && !!closes && toMs(firstRound) - toMs(closes) >= 4 * 86_400_000);
+
   const valid =
     !!formatId &&
     name.trim().length > 0 &&
@@ -104,6 +109,7 @@ export function CreateTournamentForm() {
     (isAdmin || !free) &&
     sharesValid &&
     who.valid &&
+    firstRoundOk &&
     minEntries >= 2 &&
     maxEntries >= minEntries &&
     !!opens &&
@@ -142,6 +148,7 @@ export function CreateTournamentForm() {
         },
         structure,
         roundDeadlineDays,
+        firstRoundAt: weekly ? toMs(firstRound) : null,
       });
       await publishTournament({ tournamentId: res.data.tournamentId });
       nav(`/tournaments/${res.data.tournamentId}`);
@@ -245,6 +252,16 @@ export function CreateTournamentForm() {
           </Field>
         </div>
 
+        {weekly && (
+          <Field
+            label="First round tee time"
+            hint="Every round after it is a week later at the same time. Players can agree to move their own match, and if they don't, this stands. Has to be at least 4 days after entries close."
+          >
+            <input type="datetime-local" className="field-input tnum" value={firstRound} onChange={(e) => setFirstRound(e.target.value)} />
+            {firstRound && !firstRoundOk && <p className="mt-1 text-sm text-error">Pick a time at least 4 days after entries close.</p>}
+          </Field>
+        )}
+
         <div className="grid grid-cols-2 gap-4">
           <Field label="Structure">
             <select
@@ -256,14 +273,14 @@ export function CreateTournamentForm() {
               <option value="pods">Pods</option>
             </select>
           </Field>
-          <Field label="Round deadline (days)">
+{!weekly && <Field label="Round deadline (days)">
             <input
               type="number"
               className="field-input tnum"
               value={roundDeadlineDays}
               onChange={(e) => setRoundDeadlineDays(Number(e.target.value))}
             />
-          </Field>
+          </Field>}
           {hasNet && <Field label="Prizes for">
             <select
               className="field-input"

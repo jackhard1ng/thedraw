@@ -7,17 +7,36 @@ import { useEffect, useRef, useState } from 'react';
 import {
   addDoc,
   collection,
+  doc,
   onSnapshot,
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui';
+import { PlayerLink } from '@/components/PlayerLink';
+import { sendDirectMessage } from '@/lib/callable';
 import type { ChatMessage } from '@/types/models';
 
-export function ChatThread({ threadId }: { threadId: string }) {
+export function ChatThread({
+  threadId,
+  tall = false,
+  direct,
+  empty = 'No messages yet.',
+  locked = null,
+}: {
+  threadId: string;
+  /** Fill the screen, when the chat is the whole page. */
+  tall?: boolean;
+  /** Writing to one player: goes through the server, which checks blocks and limits. */
+  direct?: { to: string; onStarted: () => void };
+  empty?: string;
+  /** Why they can't write right now. */
+  locked?: string | null;
+}) {
   const { fbUser, profile } = useAuth();
   const [messages, setMessages] = useState<(ChatMessage & { id: string })[]>([]);
   const [text, setText] = useState('');
@@ -42,13 +61,41 @@ export function ChatThread({ threadId }: { threadId: string }) {
     if (list.current) list.current.scrollTop = list.current.scrollHeight;
   }, [messages.length]);
 
+  // Seen once it's on screen: these sit at the bottom of long pages.
+  const lastFromThem = [...messages].reverse().find((m) => m.authorId !== fbUser?.uid)?.id;
+  const uid = fbUser?.uid;
+  useEffect(() => {
+    if (!uid || !lastFromThem || !list.current) return;
+    const watch = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      watch.disconnect();
+      setDoc(doc(db, 'users', uid, 'reads', threadId), { at: serverTimestamp() }).catch(() => undefined);
+    });
+    watch.observe(list.current);
+    return () => watch.disconnect();
+  }, [uid, threadId, lastFromThem]);
+
+  const [busy, setBusy] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
 
   async function send() {
     const body = text.trim();
-    if (!body || !fbUser) return;
+    if (!body || !fbUser || busy) return;
     setText('');
     setSendError(null);
+    if (direct) {
+      setBusy(true);
+      try {
+        await sendDirectMessage({ to: direct.to, text: body });
+        direct.onStarted();
+      } catch (e) {
+        setText(body);
+        setSendError((e as Error).message);
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     try {
       await addDoc(collection(db, 'threads', threadId, 'messages'), {
         authorId: fbUser.uid,
@@ -65,10 +112,10 @@ export function ChatThread({ threadId }: { threadId: string }) {
 
   return (
     <div className="flex flex-col">
-      <div ref={list} className="max-h-80 space-y-2 overflow-y-auto py-2">
+      <div ref={list} className={`${tall ? 'h-[calc(100dvh-22rem)] min-h-48' : 'max-h-80'} space-y-2 overflow-y-auto py-2`}>
         {messages.length === 0 && (
           <p className="py-4 text-center text-sm text-ink-faint">
-            No messages yet.
+            {empty}
           </p>
         )}
         {messages.map((m) => {
@@ -76,13 +123,13 @@ export function ChatThread({ threadId }: { threadId: string }) {
           return (
             <div key={m.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
               <div
-                className={`max-w-[80%] rounded-sm px-3 py-2 text-sm ${
-                  mine ? 'bg-ink text-paper' : 'bg-paper-sunken text-ink'
+                className={`max-w-[80%] whitespace-pre-wrap break-words px-3 py-2 ${
+                  mine ? 'bg-ink text-white' : 'border-2 border-ink bg-white text-ink'
                 }`}
               >
                 {!mine && (
-                  <p className="font-semibold mb-0.5 text-sm text-ink-faint">
-                    {m.authorName}
+                  <p className="font-semibold mb-0.5 text-sm">
+                    <PlayerLink uid={m.authorId} name={m.authorName} />
                   </p>
                 )}
                 {m.text}
@@ -91,20 +138,25 @@ export function ChatThread({ threadId }: { threadId: string }) {
           );
         })}
       </div>
+      {locked ? (
+        <p className="mt-2 border-t-2 border-ink pt-3 text-sm">{locked}</p>
+      ) : (
       <div className="mt-2 flex gap-2">
         <input
           className="field-input"
-          placeholder="Message…"
+          placeholder="Write a message"
+          maxLength={2000}
           aria-label="Message"
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && send()}
         />
-        <Button variant="primary" onClick={send} disabled={!text.trim()}>
+        <Button variant="primary" onClick={send} disabled={busy || !text.trim()}>
           Send
         </Button>
       </div>
-      {sendError && <p className="mt-1 text-xs text-error">{sendError}</p>}
+      )}
+      {sendError && <p className="mt-1 text-sm text-error">{sendError}</p>}
     </div>
   );
 }

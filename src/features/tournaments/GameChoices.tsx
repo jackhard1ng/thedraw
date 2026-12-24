@@ -3,7 +3,8 @@ import { useAuth } from '@/context/AuthContext';
 import { Choice, Field } from '@/components/ui';
 import { formatIndex, isGhinVerified } from '@/lib/handicap';
 import { formatCents, STAKES_CENTS, VERIFIED_STAKE_CENTS } from '@/lib/money';
-import type { StrokesSetting } from '@/types/models';
+import { isHoleGame } from '@/lib/holegames';
+import type { Format, StrokesSetting, Tournament } from '@/types/models';
 
 /** `value` is per player. The server refuses any other amount. */
 export function StakePicker({
@@ -120,9 +121,17 @@ export function WithinPicker({ mine, value, onPick }: { mine: number; value: Wit
   );
 }
 
-/** How a game's strokes read on a listing. */
+/** How a game's strokes read on a listing. Older events don't say, so it's worked out from the format. */
 export const STROKES_LABEL: Record<StrokesSetting, string> = {
   full: 'Strokes',
   none: 'No strokes',
   either: 'Open to strokes or not',
 };
+
+export function strokesOf(t: Pick<Tournament, 'strokes' | 'handicapAllowanceOverride'>, format: Pick<Format, 'scoring' | 'handicapAllowance'> | undefined): string {
+  if (t.strokes) return STROKES_LABEL[t.strokes];
+  if (t.handicapAllowanceOverride) return STROKES_LABEL.full;
+  const a = format?.handicapAllowance as { type?: string } | null | undefined;
+  if (!format || isHoleGame(format.scoring) || a?.type === 'none') return STROKES_LABEL.none;
+  return a || format.scoring === 'matchPlay' ? STROKES_LABEL.full : STROKES_LABEL.none;
+}

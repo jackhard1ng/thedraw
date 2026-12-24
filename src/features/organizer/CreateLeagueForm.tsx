@@ -7,7 +7,7 @@
  */
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, Card, Field, Num, SectionHeader } from '@/components/ui';
+import { Button, Card, Choice, Field, Num, SectionHeader } from '@/components/ui';
 import { createTourSeries } from '@/lib/callable';
 import { useAuth } from '@/context/AuthContext';
 import { StakePicker } from '@/features/tournaments/GameChoices';
@@ -19,6 +19,10 @@ export function CreateLeagueForm() {
   const [season, setSeason] = useState('');
   const [firstTee, setFirstTee] = useState(''); // datetime-local — fixes the weeknight
   const isAdmin = useAuth().profile?.role === 'admin';
+  // 18 holes takes over four hours, so an afternoon start plays nine unless you say otherwise.
+  const [pickedHoles, setHoles] = useState<9 | 18 | null>(null);
+  const late = !!firstTee && new Date(firstTee).getHours() >= 15;
+  const holes = pickedHoles ?? (late ? 9 : 18);
   const [weeks, setWeeks] = useState(12);
   const [countBest, setCountBest] = useState(9);
   const [stake, setStake] = useState<number | null>(null);
@@ -53,6 +57,7 @@ export function CreateLeagueForm() {
           firstStartAt: new Date(firstTee).getTime(),
           weeks,
           countBest: Math.min(countBest, weeks),
+          holes,
           entryFeeCents: stake ?? 0,
           adminFeePercent: feePct,
           maxEntries,
@@ -100,6 +105,29 @@ export function CreateLeagueForm() {
           />
         </Field>
 
+        <Field
+          label="Holes"
+          hint={
+            holes === 18 && late
+              ? 'Eighteen holes takes over four hours. Starting then, most groups will run out of light.'
+              : holes === 9
+                ? 'Nine holes, no strokes. Lowest score wins the week.'
+                : stake
+                  ? 'Prizes for the lowest score and the lowest after strokes. Players need a verified GHIN.'
+                  : 'No strokes. Lowest score wins the week.'
+          }
+          group
+        >
+          <Choice<9 | 18>
+            options={[
+              { value: 9, label: '9 holes' },
+              { value: 18, label: '18 holes' },
+            ]}
+            value={holes}
+            onPick={setHoles}
+          />
+        </Field>
+
         <div className="grid grid-cols-2 gap-4">
           <Field label="Weeks">
             <input
@@ -109,7 +137,7 @@ export function CreateLeagueForm() {
               onChange={(e) => setWeeks(Math.max(1, Math.min(30, Number(e.target.value))))}
             />
           </Field>
-          <Field label="Best-N weeks count" hint="Classic league scoring.">
+          <Field label="Weeks that count" hint="Each player's best ones.">
             <input
               type="number" min={1} max={weeks}
               className="field-input tnum"
@@ -191,9 +219,8 @@ export function CreateLeagueForm() {
 
         {error && <p className="text-sm text-error">{error}</p>}
         <Card className="p-3 text-xs text-ink-soft">
-          Weekly purses pay gross and net each week; flight winners are named
-          per week; season standings (best-{Math.min(countBest, weeks)}) live on
-          the Leagues page with one persistent league chat across all {weeks} weeks.
+          Season standings count each player's best {Math.min(countBest, weeks)} weeks and show on the Leagues page, with one
+          chat for the whole league.
         </Card>
         <Button variant="primary" className="w-full" disabled={!valid || busy} onClick={submit}>
           {busy ? 'Creating season…' : 'Create the season. Week 1 goes live now'}

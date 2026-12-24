@@ -15,7 +15,7 @@ import { formatCents, itemizeEntry } from '@/lib/money';
 import { formatTeeTime, relativeDays } from '@/lib/format';
 import { formatIndex, rangeLabel } from '@/lib/handicap';
 import { canTake, DEFAULT_GAME_FILTERS, GameFilterBar, type GameFilters } from './GameFilterBar';
-import type { Tournament, TournamentStatus } from '@/types/models';
+import type { Format, Tournament, TournamentStatus } from '@/types/models';
 import {
   isJoinable,
   useFormats,
@@ -23,7 +23,9 @@ import {
   useUserEntries,
   type TournamentWithId,
 } from './useTournaments';
-import { STROKES_LABEL } from './GameChoices';
+import { strokesOf } from './GameChoices';
+import { PlayerLink } from '@/components/PlayerLink';
+import { LeagueRows } from '@/features/tour/LeagueRows';
 import { purseTotal } from './HostedEvent';
 
 type Tab = 'open' | 'live' | 'past';
@@ -53,13 +55,13 @@ function statusTone(s: TournamentStatus): BadgeTone {
 
 function TournamentCard({
   t,
-  formatName,
-  teamSize,
+  format,
 }: {
   t: TournamentWithId;
-  formatName: string;
-  teamSize: number;
+  format: Format | undefined;
 }) {
+  const teamSize = format?.teamSize ?? 1;
+  const formatName = format?.name ?? t.formatId;
   const stake = t.entryFeeCents / teamSize;
   // A player's own game says who they'd be up against. The format repeats its name.
   const what = t.isInstant ? (t.gameName && t.gameName !== t.name ? t.gameName : null) : formatName;
@@ -68,17 +70,18 @@ function TournamentCard({
   const isFull = t.status === 'filled' || (t.status === 'open' && field >= t.maxEntries);
   const price = itemizeEntry(stake, t.adminFeePercent, { teamSize: 1, maxEntries: t.maxEntries }).chargeCents;
   return (
-    <Card className="p-4">
-      <Link to={`/tournaments/${t.id}`} className="block">
+    <Card className="relative p-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="truncate font-display text-ink">
-              {t.name}
+            <p className="break-words font-display text-lg font-bold leading-tight text-ink">
+              <Link to={`/tournaments/${t.id}`} className="after:absolute after:inset-0">
+                {t.name}
+              </Link>
             </p>
             {what && what !== t.name && <p className="text-sm text-ink-soft">{what}</p>}
             {t.creatorName && (
               <p className="text-sm text-ink">
-                {t.creatorName}
+                <PlayerLink uid={t.createdBy} name={t.creatorName} className="relative z-10" />
                 {t.creatorIndex != null && <Num className="text-ink-soft"> ({formatIndex(t.creatorIndex)})</Num>}
               </p>
             )}
@@ -87,6 +90,7 @@ function TournamentCard({
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-soft">
+          <span className="bg-ink px-2 py-0.5 font-bold text-white">{strokesOf(t, format)}</span>
           <span>
             {free ? (
               <span className="text-pine">Free to enter</span>
@@ -100,7 +104,6 @@ function TournamentCard({
           <span>
             <Num>{field}</Num>/<Num>{t.maxEntries}</Num> {teamSize > 1 ? 'teams' : 'players'}
           </span>
-          {t.strokes && <span>{STROKES_LABEL[t.strokes]}</span>}
           {t.eligibility?.indexRange && <span>Handicaps {rangeLabel(t.eligibility.indexRange)}</span>}
           {purseTotal(t) > 0 && (
             <span className="font-medium text-ink">
@@ -108,6 +111,7 @@ function TournamentCard({
             </span>
           )}
           {t.startsAt && <span>Tees off {formatTeeTime(t.startsAt)}</span>}
+          {t.firstRoundAt && <span>One round a week from {formatTeeTime(t.firstRoundAt)}</span>}
         </div>
 
         <div className="mt-3 flex items-center justify-between border-t border-rule pt-2 text-xs text-ink-faint">
@@ -124,7 +128,6 @@ function TournamentCard({
             </span>
           )}
         </div>
-      </Link>
     </Card>
   );
 }
@@ -169,7 +172,7 @@ function YourGames({ uid, formats }: { uid: string; formats: ReturnType<typeof u
       <p className="font-semibold mb-2 text-sm text-ink-soft">Your games</p>
       <div className="space-y-3">
         {rows.map((t) => (
-          <TournamentCard key={t.id} t={t} formatName={formats[t.formatId]?.name ?? t.formatId} teamSize={formats[t.formatId]?.teamSize ?? 1} />
+          <TournamentCard key={t.id} t={t} format={formats[t.formatId]} />
         ))}
       </div>
     </div>
@@ -198,26 +201,21 @@ export function TournamentListPage() {
 
   return (
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
-      <div className="mb-4 flex items-baseline justify-between">
-        <h1 className="text-2xl">Tournaments</h1>
-        <div className="flex items-baseline gap-4">
-          <Link
-            to="/tour"
-            className="font-semibold text-sm text-ink-soft underline underline-offset-2 hover:text-ink"
-          >
-            Leagues
-          </Link>
-          {/* Start a game (addendum §2) */}
-          <Link
-            to="/tournaments/new-game"
-            className="font-semibold text-sm text-tournament underline underline-offset-2"
-          >
-            + Start a game
-          </Link>
-        </div>
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h1 className="text-3xl">Compete</h1>
+        <Link to="/tournaments/new-game" className="btn-primary shrink-0">
+          Start a game
+        </Link>
       </div>
+      <p className="mb-6 text-sm">
+        <Link to="/how" className="inline-flex min-h-11 items-center font-bold underline underline-offset-4">
+          Rules, strokes and fees
+        </Link>
+      </p>
 
       {fbUser && <YourGames uid={fbUser.uid} formats={formats} />}
+
+      <LeagueRows marketId={marketId} />
 
       <div className="mb-4 flex gap-2">
         {(['open', 'live', 'past'] as Tab[]).map((tb) => (
@@ -281,8 +279,7 @@ export function TournamentListPage() {
             <TournamentCard
               key={t.id}
               t={t}
-              formatName={formats[t.formatId]?.name ?? t.formatId}
-              teamSize={formats[t.formatId]?.teamSize ?? 1}
+              format={formats[t.formatId]}
             />
           ))}
         </div>

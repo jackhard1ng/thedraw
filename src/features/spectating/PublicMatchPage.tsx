@@ -21,6 +21,7 @@ import {
   type EntryWithId,
 } from '@/features/tournaments/useTournaments';
 import type { MatchStatus, User } from '@/types/models';
+import { EntryLinks } from '@/components/PlayerLink';
 import { FollowButton } from './FollowButton';
 
 function PlayerBlock({
@@ -36,7 +37,7 @@ function PlayerBlock({
   const info = entryDisplay(entry, users);
   return (
     <div className={`flex-1 ${won ? 'text-tournament' : 'text-ink'}`}>
-      <p className="font-display text-lg">{info.name}</p>
+      <p className="font-display text-lg"><EntryLinks entry={entry} users={users} /></p>
       <p className="mt-1 text-sm text-ink-faint">
         Index <Num>{formatIndex(info.index)}</Num>
         {entry.flight ? ` · Flight ${entry.flight}` : ''}
@@ -116,7 +117,9 @@ export function PublicMatchPage() {
           </p>
         ) : match.status === 'scheduling' ? (
           <p className="text-center text-sm text-ink-soft">
-            Scheduling · deadline {relativeDays(match.scheduling.deadline)}
+            {match.scheduling.defaultTime
+              ? `Tees off ${formatTeeTime(match.scheduling.defaultTime)} unless they agree on another time`
+              : `They're picking a time, due ${relativeDays(match.scheduling.deadline)}`}
           </p>
         ) : (
           <p className="text-center text-sm text-ink-soft">{STATUS_LINE[match.status] ?? ''}</p>

@@ -13,6 +13,7 @@ import { Badge, Card, Live, Num, SectionHeader, Skeleton } from '@/components/ui
 import { formatTeeTime } from '@/lib/format';
 import { useTournaments } from '@/features/tournaments/useTournaments';
 import { ChatThread } from '@/features/chat/ChatThread';
+import { leagueNight, type LeagueSchedule } from './LeagueRows';
 import type { Ts } from '@/types/models';
 
 interface Series {
@@ -20,7 +21,7 @@ interface Series {
   name: string;
   season: string;
   status: string;
-  schedule?: { weeks: number; countBest: number } | null;
+  schedule?: LeagueSchedule | null;
 }
 
 /** Points per week: showing up counts, winning counts more. */
@@ -155,7 +156,7 @@ function SeriesChat({ seriesId }: { seriesId: string }) {
   return (
     <div className="mt-4">
       <p className="font-semibold mb-1 text-sm text-ink-soft">
-        League chat, all season, one room
+        League chat
       </p>
       <Card className="p-4">
         <ChatThread threadId={seriesId} />
@@ -218,8 +219,8 @@ export function TourPage() {
         <h1 className="text-2xl">Leagues</h1>
       </div>
       <p className="mb-5 text-sm text-ink-soft">
-        A stop every week at the courses the organizer picks. Players book their
-        own tee times; results count toward the season standings.
+        The same night every week. Join for one week or all of them. Each group books its own
+        tee time, and your best weeks count toward the season.
       </p>
 
       {series.length === 0 && (
@@ -245,9 +246,9 @@ export function TourPage() {
               {s.name}
             </SectionHeader>
             {s.schedule && (
-              <p className="mb-2 text-xs text-ink-faint">
-                {weeks}-week season · miss a week, no problem. Your best{' '}
-                <Num>{countBest}</Num> count.
+              <p className="mb-2 text-sm">
+                {leagueNight(s.schedule)}. {weeks} weeks, and your best <Num>{countBest}</Num> count, so you can miss a few.
+                {!s.schedule.entryFeeCents && ' Free, no strokes.'}
               </p>
             )}
             {mine.length === 0 ? (
@@ -275,10 +276,9 @@ export function TourPage() {
                           {formatTeeTime(st.startsAt)}
                         </p>
                         <p className="text-xs text-ink-faint">
-                          Book your own tee time
                           {t && (
                             <>
-                              {' '}· <Num>{t.entryIds.length}</Num>/<Num>{t.maxEntries}</Num> in
+                              <Num>{t.entryIds.length}</Num>/<Num>{t.maxEntries}</Num> in
                             </>
                           )}
                         </p>

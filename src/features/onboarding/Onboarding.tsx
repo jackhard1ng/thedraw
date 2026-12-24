@@ -148,7 +148,7 @@ export function Onboarding() {
         {scores ? (
           <div>
             <p className="mb-2 text-sm text-ink-soft">
-              Enter at least three 18-hole scores. This gives you a rough handicap, not an official one.
+              Put in what you shot in your last five 18-hole rounds. This gives you an estimate, not an official handicap.
             </p>
             <RoughHandicap
               onChange={(i, rounds) => {
@@ -161,16 +161,19 @@ export function Onboarding() {
             <button
               type="button"
               className="mt-3 text-sm text-tournament underline underline-offset-2"
-              onClick={() => setScores(false)}
+              onClick={() => {
+                setScores(false);
+                setUsual('');
+              }}
             >
-              Skip the scores
+              I don't remember my scores
             </button>
           </div>
         ) : usual === null ? (
           <button
             type="button"
             className="-mt-2 block text-sm text-tournament underline underline-offset-2"
-            onClick={() => setUsual('')}
+            onClick={() => setScores(true)}
           >
             I don't have a handicap
           </button>
@@ -200,7 +203,7 @@ export function Onboarding() {
             className="mt-2 text-sm text-tournament underline underline-offset-2"
             onClick={() => setScores(true)}
           >
-            Enter a few recent scores for a closer number
+            Use my last five scores instead
           </button>
           </div>
         )}

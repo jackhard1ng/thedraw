@@ -30,6 +30,7 @@ import {
 import { preMatchCard } from '@/lib/education';
 import { formatTeeTime } from '@/lib/format';
 import { cancelScheduledMatch, markTeeBooked, reportNoShow } from '@/lib/callable';
+import { EntryLinks } from '@/components/PlayerLink';
 import { ChatThread } from '@/features/chat/ChatThread';
 import {
   bracketSize,
@@ -186,6 +187,19 @@ export function MatchPage() {
   // submittedBy is an ENTRY id, not a uid — compare against my entry.
   const iSubmitted = !!myEntry && match.result.submittedBy === myEntry.id;
 
+  const rulesCard = twoEntries.length === 2 && (
+    <MatchRulesCard
+      match={match}
+      myEntryId={myEntry?.id ?? null}
+      oppName={opp.name}
+      scratchEvent={allowance?.type === 'none'}
+      canChangeStrokes={(tournament?.maxEntries ?? 0) === 2}
+      freeEvent={stake === 0}
+      course={course}
+      sides={twoEntries}
+    />
+  );
+
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
       <button onClick={() => nav(`/tournaments/${match.tournamentId}`)} className="btn-quiet mb-4 px-0">
@@ -201,14 +215,19 @@ export function MatchPage() {
           </p>
           <p className="mt-2 text-sm text-ink-soft">
             The other side of the draw hasn't finished. You'll get a text when
-            your opponent is set, and then you both have 48 hours to send times
-            you can play.
+            your opponent and tee time are set.
           </p>
         </Card>
       ) : (
       <Card className="border-tournament/40 p-5">
-        <p className="font-display text-tournament">
-          {card.heading}
+        <p className="font-display text-xl font-bold leading-tight">
+          {card.heading.split(' · ').length > 1 && <span className="mb-1 block font-sans text-sm font-semibold">{card.heading.split(' · ')[0]}</span>}
+          {twoEntries.map((e, i) => (
+            <span key={e.id}>
+              {i > 0 && ' vs. '}
+              <EntryLinks entry={e} users={users} />
+            </span>
+          ))}
         </p>
         <p className="mt-2">
           <Num className="text-ink">{card.indexes}</Num>
@@ -229,18 +248,7 @@ export function MatchPage() {
         )}
       </div>
 
-      {twoEntries.length === 2 && (
-        <MatchRulesCard
-          match={match}
-          myEntryId={myEntry?.id ?? null}
-          oppName={opp.name}
-          scratchEvent={allowance?.type === 'none'}
-          canChangeStrokes={(tournament?.maxEntries ?? 0) === 2}
-          freeEvent={stake === 0}
-          course={course}
-          sides={twoEntries}
-        />
-      )}
+      {match.status !== 'scheduling' && rulesCard}
 
       {myEntry && uid && match.status === 'scheduled' && <TeeCost scope="match" id={match.id} uid={uid} />}
 
@@ -479,6 +487,8 @@ export function MatchPage() {
 
         {error && <p className="mt-3 text-sm text-error">{error}</p>}
       </div>
+
+      {match.status === 'scheduling' && rulesCard}
 
       {myEntry && stake > 0 && !['voided', 'voidedWeather'].includes(match.status) && <PayoutNudge />}
 

@@ -4,6 +4,7 @@
  * earliest pair of times within an hour of each other.
  */
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Badge, Button, Field, Num } from '@/components/ui';
 import { ensureCourse, requestExtension, setAgreedTime, setMatchCourse, submitAvailability } from '@/lib/callable';
 import { formatTeeTime, relativeDays, toLocalInput } from '@/lib/format';
@@ -11,7 +12,6 @@ import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 import type { Match } from '@/types/models';
 
 const HOUR = 3_600_000;
-const MIN_TIMES = 3;
 
 export function MatchTimes({
   match,
@@ -30,6 +30,8 @@ export function MatchTimes({
 }) {
   const offered = (entryId: string | null) =>
     (match.scheduling.availabilityLog ?? []).filter((l) => l.entryId === entryId).flatMap((l) => l.dates.map((d) => d.toMillis()));
+  const setTime = match.scheduling.defaultTime ?? null;
+  const minTimes = setTime ? 1 : 3;
   const mine = offered(myEntryId);
   const theirs = offered(oppEntryId)
     .filter((ms) => ms > Date.now())
@@ -57,13 +59,28 @@ export function MatchTimes({
   return (
     <div className="space-y-6">
       <div className="rounded-sm border border-rule bg-paper-sunken p-3 text-sm">
+        {setTime ? (
+          <>
+            <p className="font-display text-xl font-bold text-ink">You play {formatTeeTime(setTime)}</p>
+            <p className="mt-2 text-ink-soft">
+              That stands unless you two agree on another time by {formatTeeTime(match.scheduling.deadline)}. You can play
+              earlier, or as late as {formatTeeTime(match.scheduling.playBy ?? null)}. Nobody loses for not answering.
+            </p>
+            <Link to={`/messages/${match.id}`} className="btn-primary mt-3">
+              Message {oppName}
+            </Link>
+          </>
+        ) : (
+          <>
         <p className="text-ink">
           Set a tee time by {formatTeeTime(match.scheduling.deadline)} ({relativeDays(match.scheduling.deadline)}).
         </p>
         <p className="mt-2 text-ink-soft">
-          Each side sends at least {MIN_TIMES} times. At the deadline, two times within an hour of each other become the
+          Each side sends at least {minTimes} times. At the deadline, two times within an hour of each other become the
           tee time. If only one side has sent times, that side wins the match. If neither has, the higher seed goes through.
         </p>
+          </>
+        )}
       </div>
 
       {myEntryId && theirs.length > 0 && (
@@ -86,17 +103,18 @@ export function MatchTimes({
           </div>
         </div>
       )}
-      {theirs.length === 0 && <p className="text-sm text-ink-soft">{oppName} hasn't sent any times yet.</p>}
+      {theirs.length === 0 && <p className="text-sm text-ink-soft">{setTime ? `${oppName} hasn't suggested another time.` : `${oppName} hasn't sent any times yet.`}</p>}
 
       {myEntryId && (
         <div className="space-y-3">
-          <Field label="Times you can play" group>
+          <Field label={setTime ? 'Suggest another time' : 'Times you can play'} group>
             <div className="flex gap-2">
               <input
                 type="datetime-local"
                 aria-label="Add a time you can play"
                 className="field-input tnum"
                 min={toLocalInput(Date.now())}
+                max={match.scheduling.playBy ? toLocalInput(match.scheduling.playBy.toMillis()) : undefined}
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
               />
@@ -128,20 +146,20 @@ export function MatchTimes({
           <Button
             variant="primary"
             className="w-full"
-            disabled={busy || times.length < MIN_TIMES || !changed}
+            disabled={busy || times.length < minTimes || !changed}
             onClick={() => run(() => submitAvailability({ matchId: match.id, dates: times }))}
           >
-            {mine.length === 0 ? 'Send my times' : changed ? 'Send my new times' : 'Times sent'}
+            {mine.length === 0 ? (times.length === 1 ? 'Send this time' : 'Send my times') : changed ? 'Send my new times' : 'Times sent'}
           </Button>
-          {times.length < MIN_TIMES && (
+          {!setTime && times.length < minTimes && (
             <p className="text-sm text-ink-soft">
-              Add <Num>{MIN_TIMES - times.length}</Num> more to send them.
+              Add <Num>{minTimes - times.length}</Num> more to send them.
             </p>
           )}
         </div>
       )}
 
-      {myEntryId && !extensionUsed && (
+      {myEntryId && !setTime && !extensionUsed && (
         <Button variant="quiet" className="w-full" disabled={busy} onClick={() => run(() => requestExtension({ matchId: match.id }))}>
           Need longer? Add 3 days (once per tournament)
         </Button>

@@ -86,10 +86,10 @@ export function Landing() {
       <section className="bg-ink text-white">
         <div className="mx-auto grid max-w-wide gap-x-16 gap-y-10 px-4 py-14 sm:py-20 md:grid-cols-2">
           {[
-            ['Pick the course', 'Play any public course you like and book the tee time yourself. Everyone pays for their own tee time, at the course.'],
+            ['Talk first', 'Tap a player’s name to see their record and send them a message. When you join a round, the group gets its own chat to settle the course and the time.'],
             ['Agree on the score', 'One side reports the result and the other confirms it. If the loser reports it, it’s final right away. If someone doesn’t answer within a day, it’s final too. A dispute holds the money until an organizer decides.'],
             ['Get paid when you win', 'For paid matches, each stake is held on the player’s card and charged once the match is set. The winner gets the whole pot. If the match doesn’t fill, nobody is charged.'],
-            ['Know the cost first', 'Our fee is added on top of the stake and shown before you join. Come alone or bring a partner.'],
+            ['Know the cost first', 'A $20 match costs $23. The winner gets the full $40, and the $3 covers card charges, holding the money and paying it out. Free events cost nothing.'],
           ].map(([h, b]) => (
             <div key={h}>
               <h2 className="text-3xl text-white">{h}</h2>
@@ -101,12 +101,11 @@ export function Landing() {
 
       <footer className="bg-sky">
         <div className="mx-auto max-w-wide px-4 py-14 sm:py-20">
-          <p className="font-display text-[clamp(1.8rem,4.6vw,3.7rem)] font-black leading-[1.1] tracking-tight">
-            Swope Memorial, Minor Park, Shamrock Hills, Tomahawk Hills, Heart of America, Drumm Farm, Royal Meadows,
-            Painted Hills, Tiffany Greens, Blue Springs
+          <p className="max-w-[18em] font-display text-[clamp(1.8rem,4.6vw,3.7rem)] font-black leading-[1.1] tracking-tight">
+            Any course, any day. You pick both.
           </p>
-          <Link to="/courses" className="mt-5 inline-flex min-h-11 items-center text-lg font-bold underline underline-offset-4">
-            See every Kansas City course
+          <Link to="/how" className="mt-5 inline-flex min-h-11 items-center text-lg font-bold underline underline-offset-4">
+            Read the rules, strokes and fees
           </Link>
           <div className="mt-10 border-t-[3px] border-ink pt-5">
             <p className="text-sm">Free to join. You must be 18 or older and use your real name.</p>

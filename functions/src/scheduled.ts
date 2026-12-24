@@ -22,6 +22,8 @@ import { tourSweep } from './tour';
 import { attendanceSweep } from './attendance';
 import { dollars } from './engine/money';
 import { notify } from './lib/notify';
+import { teeText } from './lib/when';
+import { reopenSlot } from './lib/reopen';
 import { settleNoShow } from './noshow';
 import { voidMatch } from './organizer';
 import { accountPayoutsEnabled, isInsufficientFunds, payout as stripePayout, stripeEnabled } from './lib/stripe';
@@ -282,6 +284,7 @@ async function remindBeforeDeadlines(now: number) {
     if (m.deadlineReminderSent) continue;
     const deadlineMs = (m.scheduling?.deadline as Timestamp | null)?.toMillis() ?? 0;
     if (deadlineMs <= now) continue; // enforcement handles the past
+    const setTime = (m.scheduling?.defaultTime as Timestamp | null)?.toMillis() ?? null;
     const responded = new Set((m.scheduling?.availabilityLog ?? []).map((l: any) => l.entryId));
     let sent = false;
     for (const entryId of m.entryIds as string[]) {
@@ -290,8 +293,10 @@ async function remindBeforeDeadlines(now: number) {
       for (const u of e?.userIds ?? []) {
         await notify({
           userId: u,
-          title: 'Match deadline tomorrow',
-          body: 'Post at least 3 dates you can play before the deadline. No response counts as a forfeit.',
+          title: setTime ? 'Your tee time locks tomorrow' : 'Match deadline tomorrow',
+          body: setTime
+            ? `You play ${teeText(setTime)}. If that doesn’t work, agree on another time with your opponent today.`
+            : 'Post at least 3 dates you can play before the deadline. No response counts as a forfeit.',
           deadlineCritical: true,
           link: `/matches/${d.id}`,
         });
@@ -315,7 +320,8 @@ export async function enforceSchedulingDeadlines(now: number) {
     // Higher seed = better = lower seed number.
     const seeds = await Promise.all(entryIds.map(async (id) => ({ id, seed: ((await db.doc(`entries/${id}`).get()).data() as any)?.seed ?? 999 })));
     const higher = seeds.sort((a, b) => a.seed - b.seed)[0].id;
-    const outcome = resolveAtDeadline(entryIds, log, higher, now);
+    const setTime = (m.scheduling.defaultTime as Timestamp | null)?.toMillis() ?? null;
+    const outcome = resolveAtDeadline(entryIds, log, higher, now, setTime);
 
     // A single match that lost its tee time: nobody pays for a day that never
     // got set, unless the side that called it off is the one that went quiet.
@@ -335,14 +341,13 @@ export async function enforceSchedulingDeadlines(now: number) {
     } else if (outcome.kind === 'scheduleReady') {
       await lockMatchTime(d.id, outcome.at);
       // Silence picked the time (§P1) — both sides must hear WHICH time.
-      const when = new Date(outcome.at).toLocaleString('en-US', {
-        weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
-        timeZone: 'America/Chicago',
-      });
+      const when = teeText(outcome.at);
       for (const id of entryIds) {
         const e = (await db.doc(`entries/${id}`).get()).data() as any;
         for (const u of e?.userIds ?? []) {
-          await notify({ userId: u, title: 'Your match has a tee time', body: `You both said you could play ${when}, so that's your tee time. Pick the course on the match page.`, deadlineCritical: true, link: `/matches/${d.id}` });
+          await notify({ userId: u, title: 'Your match has a tee time', body: outcome.at === setTime
+            ? `You play ${when}. Pick the course on the match page and book it.`
+            : `You both said you could play ${when}, so that's your tee time. Pick the course on the match page.`, deadlineCritical: true, link: `/matches/${d.id}` });
         }
       }
     } else if (outcome.kind === 'noOverlap' && !m.noOverlapNoticeSent) {
@@ -474,7 +479,7 @@ async function weatherSweep(now: number) {
           weatherVoided: true,
           'scheduling.agreedTime': null,
           'scheduling.availabilityLog': [],
-          'scheduling.deadline': Timestamp.fromMillis(now + 2 * 86_400_000),
+          ...reopenSlot(m, now),
         });
         const entryIds = m.entryIds as [string, string];
         for (const id of entryIds) {

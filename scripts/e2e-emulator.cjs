@@ -1094,7 +1094,8 @@ async function main() {
   check('week 1 stop exists immediately', stops1.size === 1 && stops1.docs[0].data().weekNumber === 1);
   check('week 1 plays the first rotation course', stops1.docs[0].data().placeId === 'netCourse');
 
-  check('a league week gives strokes for its net standings', (await db.doc(`tournaments/${stops1.docs[0].data().tournamentId}`).get()).data().handicapAllowanceOverride?.percent === 0.9);
+  const freeWeek = (await db.doc(`tournaments/${stops1.docs[0].data().tournamentId}`).get()).data();
+  check('a free league week has no strokes and one set of standings', freeWeek.strokes === 'none' && !freeWeek.handicapAllowanceOverride && freeWeek.divisionMode === 'grossOnly', freeWeek);
   const { netAllowanceFor } = require(path + '/lib/lib/matchgen.js');
   check('strokes only where a net division needs them',
     netAllowanceFor({ scoring: 'strokePlay', handicapAllowance: null }, 'both')?.percent === 0.9 &&
@@ -2054,6 +2055,75 @@ async function main() {
     await call(fns.reportNoShow, 'ak4', { matchId: 'akn' });
     const n = (await db.doc('matches/akn').get()).data();
     check('the other player gets a day to answer', n.status === 'awaitingConfirmation' && n.result.winnerEntryId === 'akn_a' && !!n.result.noShow);
+  }
+
+  // ================= A bracket with a set tee time each week =================
+  {
+    console.log('\nWeekly tee times');
+    const { enforceSchedulingDeadlines } = require(path + '/lib/scheduled.js');
+    const H = 3600000, D = 24 * H;
+    const said = async (p) => { try { await p; return ''; } catch (e) { return e.message; } };
+    for (const [u, i] of [['wk1', 3], ['wk2', 6], ['wk3', 9], ['wk4', 12]]) await makeUser(u, `Weekly ${i}`, i);
+    const make = (over = {}) => call(fns.createTournament, 'org1', {
+      formatId: 'singlesMatch', name: 'Saturday Cup', description: '', entryFeeCents: 0, adminFeePercent: 0, payoutTable: [],
+      divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'cashPurse', minEntries: 4, maxEntries: 4,
+      registrationOpens: Date.now() - 1000, registrationCloses: Date.now() + H, structure: 'bracket', roundDeadlineDays: 7, firstRoundAt: tee(6), ...over,
+    });
+    check('round one needs 4 days after entries close', /4 days/.test(await said(make({ firstRoundAt: tee(2) }))));
+    const { tournamentId: w } = await make();
+    await call(fns.publishTournament, 'org1', { tournamentId: w });
+    const e = {};
+    for (const u of ['wk1', 'wk2', 'wk3', 'wk4']) e[u] = (await call(fns.enterTournament, u, { tournamentId: w })).entryId;
+    await call(fns.closeRegistration, 'org1', { tournamentId: w });
+    const get = async (id) => (await db.doc(`matches/${id}`).get()).data();
+    const [a, b] = [`${w}_r1_m0`, `${w}_r1_m1`];
+    const m = await get(a);
+    check('each match starts with the set tee time', m.scheduling.defaultTime.toMillis() === tee(6) && m.scheduling.deadline.toMillis() === tee(6) - 2 * D, m.scheduling);
+    check('a time after the cutoff is refused', /has to be played by/.test(await said(call(fns.submitAvailability, 'wk1', { matchId: a, dates: [tee(11)] }))));
+    check('no extension on a set tee time', /set tee time/.test(await said(call(fns.useExtension, 'wk1', { matchId: a }))));
+    await call(fns.submitAvailability, 'wk1', { matchId: a, dates: [tee(5)] });
+    await call(fns.setAgreedTime, 'wk4', { matchId: a, agreedTime: tee(5) });
+    check('one suggested time, tapped, moves the match', (await get(a)).scheduling.agreedTime.toMillis() === tee(5));
+    await db.doc(`matches/${b}`).update({ 'scheduling.deadline': HOUR_AGO() });
+    await enforceSchedulingDeadlines(Date.now());
+    const quiet = await get(b);
+    check('nobody answers: the set time stands and nobody forfeits', quiet.status === 'scheduled' && quiet.scheduling.agreedTime.toMillis() === tee(6), quiet);
+    for (const [id, u, v] of [[a, 'wk1', 'wk4'], [b, 'wk2', 'wk3']]) {
+      await win(u, { matchId: id, winnerEntryId: e[u], margin: '2&1' });
+      await call(fns.confirmResult, v, { matchId: id });
+    }
+    const fin = (await get(`${w}_r2_m0`)).scheduling;
+    const gap = fin.defaultTime.toMillis() - tee(6);
+    check('the final is a week later', Math.abs(gap - 7 * D) <= H, gap / D);
+
+    const { roundSlot } = require(path + '/lib/engine/roundslots.js');
+    const oct30 = Date.UTC(2027, 9, 30, 15); // Saturday 10 AM, a week before clocks go back
+    check('10 AM stays 10 AM through a clock change', roundSlot(oct30, 3, oct30).defaultTime === Date.UTC(2027, 10, 13, 16));
+  }
+
+  // ================= Messages between players =================
+  {
+    console.log('\nMessages');
+    const said = async (p) => { try { await p; return ''; } catch (e) { return e.message; } };
+    for (const u of ['msga', 'msgb', 'msgc', 'msgd']) await makeUser(u, `Player ${u.slice(-1).toUpperCase()}`, 10);
+    const send = (from, to, text = 'Saturday at 9?') => said(call(fns.sendDirectMessage, from, { to, text }));
+    const thread = db.doc('threads/dm_msga_msgb');
+    check('a first message goes through', (await send('msga', 'msgb')) === '');
+    check('it names both players', (await thread.get()).data().names.msgb === 'Player B');
+    check('a second waits for an answer', /once Player B answers/.test(await send('msga', 'msgb')));
+    check('the answer goes through', (await send('msgb', 'msga', 'Yes')) === '');
+    check('then either can write', (await send('msga', 'msgb')) === '' && (await send('msga', 'msgb')) === '');
+    check('nothing blank, and nothing to yourself', !!(await send('msga', 'msgb', '  ')) && !!(await send('msga', 'msga')));
+    await call(fns.blockUser, 'msgb', { blockedId: 'msga' });
+    check('a block stops both sides', /isn’t taking messages/.test(await send('msga', 'msgb')) && /You blocked/.test(await send('msgb', 'msga')));
+    await db.doc('users/msgc').update({ messagesFrom: 'played' });
+    check('a stranger cannot reach someone who only hears from people they played', /isn’t taking messages/.test(await send('msga', 'msgc')));
+    await db.doc('threads/sharedround').set({ memberIds: ['msga', 'msgc'], kind: 'round', title: 'x', link: '/' });
+    check('someone they played with can', (await send('msga', 'msgc')) === '');
+    for (let i = 0; i < 10; i++) await makeUser(`msgx${i}`, `X ${i}`, 10);
+    const tries = [];
+    for (let i = 0; i < 10; i++) tries.push(await send('msga', `msgx${i}`));
+    check('ten new conversations a day', tries.filter((t) => t === '').length === 8 && /10 new conversations/.test(tries[9]), tries);
   }
 
   console.log(`\n========== ${pass} passed, ${fail} failed ==========`);

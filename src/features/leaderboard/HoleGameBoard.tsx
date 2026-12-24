@@ -17,6 +17,7 @@ import {
   useUsers,
   type TournamentWithId,
 } from '@/features/tournaments/useTournaments';
+import { EntryLinks } from '@/components/PlayerLink';
 import type { Course } from '@/types/models';
 
 const TITLE: Record<HoleGame, string> = {
@@ -58,6 +59,10 @@ export function HoleGameBoard({ tournament, game, holes: totalHoles }: { tournam
     const e = entries.find((x) => x.id === entryId);
     return e ? entryDisplay(e, users).name : 'Player';
   };
+  const who = (entryId: string) => {
+    const e = entries.find((x) => x.id === entryId);
+    return e ? <EntryLinks entry={e} users={users} /> : 'Player';
+  };
   const pool = tournament.entryFeeCents * cards.length;
   const lines = potLines(game, pool, tournament.sidePots);
   const paid = over && pool > 0 ? payPots(pool, pots) : null;
@@ -89,7 +94,7 @@ export function HoleGameBoard({ tournament, game, holes: totalHoles }: { tournam
             return (
               <div key={c.entryId} className="flex items-center justify-between gap-3 py-2">
                 <span className="min-w-0">
-                  <span className="block truncate text-ink">{name(c.entryId)}</span>
+                  <span className="block truncate text-ink">{who(c.entryId)}</span>
                   <span className="text-sm text-ink-soft">
                     {over ? (
                       won > 0 && <>Gets <Num>{formatCents(won)}</Num></>

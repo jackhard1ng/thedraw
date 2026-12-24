@@ -61,8 +61,14 @@ export function resolveAtDeadline(
   log: AvailabilityEntry[],
   higherSeedEntryId: string,
   now = Date.now(),
+  /** The round's set tee time. With one, nobody forfeits for staying quiet. */
+  defaultTime: number | null = null,
 ): SchedulingOutcome {
   const [a, b] = entryIds;
+  if (defaultTime != null) {
+    const datesOf = (id: string) => log.find((l) => l.entryId === id)?.dates ?? [];
+    return { kind: 'scheduleReady', at: findOverlap(datesOf(a), datesOf(b), now) ?? defaultTime };
+  }
   const subA = log.find((l) => l.entryId === a && l.dates.length >= MIN_DATES);
   const subB = log.find((l) => l.entryId === b && l.dates.length >= MIN_DATES);
 

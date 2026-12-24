@@ -10,12 +10,15 @@
  *   matches/{id}     — match chat (both captains)
  *   tournaments/{id} — field chat (all entered captains)
  *   tourSeries/{id}  — league chat (everyone who has entered a week)
+ *   dm_{a}_{b}       — one player to another (messages.ts)
  */
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
-import { db, Timestamp } from './shared';
+import { db, Timestamp, threadLabel } from './shared';
 import { notify } from './lib/notify';
 
 async function threadParticipants(threadId: string): Promise<string[]> {
+  const direct = (await db.doc(`threads/${threadId}`).get()).data() as { kind?: string; memberIds: string[] } | undefined;
+  if (direct?.kind === 'direct') return direct.memberIds;
   const post = await db.doc(`roundPosts/${threadId}`).get();
   if (post.exists) {
     const p = post.data() as { createdBy: string; joinedUserIds: string[] };
@@ -59,6 +62,20 @@ export const onChatMessage = onDocumentCreated(
     if (!msg) return;
     const threadId = event.params.threadId;
 
+    // The newest message, for the list on the Messages page.
+    const threadRef = db.doc(`threads/${threadId}`);
+    const at = (event.data!.data() as { createdAt?: Timestamp }).createdAt ?? Timestamp.now();
+    // Chats from before the Messages page have no name yet.
+    const label = (await threadRef.get()).data()?.kind ? null : await threadLabel(threadId);
+    const isDirect = await db.runTransaction(async (tx) => {
+      const thread = (await tx.get(threadRef)).data() as { kind?: string; last?: { at: Timestamp } } | undefined;
+      // Two sent together can arrive here in either order.
+      if (thread && !(thread.last && thread.last.at.toMillis() > at.toMillis())) {
+        tx.update(threadRef, { ...(label ?? {}), last: { by: msg.authorId, name: msg.authorName, text: msg.text.slice(0, 120), at } });
+      }
+      return thread?.kind === 'direct';
+    });
+
     const participants = [...new Set(await threadParticipants(threadId))].filter(
       (u) => u !== msg.authorId,
     );
@@ -66,7 +83,9 @@ export const onChatMessage = onDocumentCreated(
 
     const matchSnap = await db.doc(`matches/${threadId}`).get();
     const isMatch = matchSnap.exists;
-    const link = (await db.doc(`roundPosts/${threadId}`).get()).exists
+    const link = isDirect
+      ? `/messages/to/${msg.authorId}`
+      : (await db.doc(`roundPosts/${threadId}`).get()).exists
       ? `/post/${threadId}`
       : isMatch
         ? `/matches/${threadId}`
@@ -102,7 +121,7 @@ export const onChatMessage = onDocumentCreated(
       }
       await notify({
         userId,
-        title: `${msg.authorName} in your group chat`,
+        title: isDirect ? `Message from ${msg.authorName}` : `${msg.authorName} in your group chat`,
         body: msg.text.slice(0, 120),
         // Match coordination is time-sensitive and the web can't push — a
         // match-thread message rides SMS (hourly-throttled, except game day)

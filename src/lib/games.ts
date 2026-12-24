@@ -15,6 +15,18 @@ const RULES = {
     'Two against two, hole by hole. Everyone plays their own ball, and each team counts its better score. The lower one wins the hole.',
 };
 
+/** Every game's rules, for the How it works page. */
+export const GAME_RULES: [name: string, rule: string][] = [
+  ['Match play', 'You against one opponent, hole by hole. The lower score wins the hole and ties are halved. Whoever wins more holes wins. "3&2" means you were 3 up with 2 to play, so it ended there.'],
+  ['2v2 best ball', RULES.bestBall],
+  ['Two-player scramble', 'You and your partner both hit, pick the better shot, and both play from there until the ball is in the hole.'],
+  ['Lowest score', 'Count every stroke. The lowest total wins. Leagues and one-day events are usually played this way.'],
+  ['Skins', RULES.skins],
+  ['Nassau', RULES.nassau],
+  ['Split Sixes', RULES.sixes],
+  ['Throw Out Three', RULES.dropThree],
+];
+
 export function gameRules(format: Pick<Format, 'scoring' | 'bestBall'> | undefined): string | null {
   if (!format) return null;
   if (format.bestBall) return RULES.bestBall;

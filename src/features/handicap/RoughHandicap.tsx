@@ -1,30 +1,36 @@
 /**
- * Type in recent scores, pick the course and tees for each, and see a rough
- * handicap. Used on its own page and at sign-up. The scores are kept on this
+ * Type in your last five scores and see a handicap estimate. The course is
+ * optional and makes it closer; without one we go by a par of 72. Used on its own page and at sign-up. The scores are kept on this
  * device until they're saved, so a visitor can try it before making an account.
  */
 import { useEffect, useMemo, useState } from 'react';
 import { Num } from '@/components/ui';
 import { loadCourses, loadScorecards, type Scorecard } from '@/lib/courseDirectory';
 import { formatIndex } from '@/lib/handicap';
-import { bestOf, MAX_SCORES, MIN_SCORES, roughHandicap, type RatedScore, type RoughRound } from '@/lib/roughHandicap';
+import { MIN_SCORES, roughHandicap, type RatedScore, type RoughRound } from '@/lib/roughHandicap';
 
 const KEY = 'thedraw.roughRounds';
-const ELSEWHERE = 'elsewhere';
+const ROUNDS = 5;
 
 /** A line as it's being filled in. */
 export interface Line {
-  course: string; // a course id, ELSEWHERE, or blank
+  course: string; // a course id, or blank for one we don't rate
   tee: string; // "m:Blue" or "w:Red"
   par: string;
   score: string;
 }
 
-const blank = (last?: Line): Line => ({ course: last?.course ?? '', tee: last?.tee ?? '', par: last?.par ?? '72', score: '' });
+const blank = (): Line => ({ course: '', tee: '', par: '72', score: '' });
+
+/** Always at least five rows, however many were saved. */
+const fill = (had: Line[]) => [...had, ...Array.from({ length: Math.max(0, ROUNDS - had.length) }, blank)];
+
+/** A sensible first guess at the tees: the middle set on the card. */
+const middleTee = (card: Scorecard | undefined) => (card?.tees?.length ? `m:${card.tees[Math.floor(card.tees.length / 2)][0]}` : '');
 
 export const linesFrom = (rounds: RoughRound[]): Line[] =>
   rounds.map((r) => ({
-    course: r.placeId ?? ELSEWHERE,
+    course: r.placeId ?? '',
     tee: r.tee ? `${r.women ? 'w' : 'm'}:${r.tee}` : '',
     par: String(r.par),
     score: String(r.score),
@@ -51,7 +57,7 @@ function finished(lines: Line[], cards: Cards): { rounds: RoughRound[]; rated: R
   for (const l of lines) {
     const score = Number(l.score);
     if (!Number.isInteger(score) || score < 50 || score > 200) continue;
-    if (l.course === ELSEWHERE) {
+    if (!cards[l.course]) {
       const par = Number(l.par);
       if (!Number.isInteger(par) || par < 54 || par > 75) continue;
       rounds.push({ placeId: null, tee: null, women: false, par, score });
@@ -77,8 +83,7 @@ export function RoughHandicap({
 }) {
   const [lines, setLines] = useState<Line[]>(() => {
     const had = stored();
-    if (had.length) return had;
-    return start?.length ? start : [blank(), blank(), blank()];
+    return fill(had.length ? had : (start ?? []));
   });
   const [cards, setCards] = useState<Cards | null>(null);
   const [names, setNames] = useState<[string, string][]>([]);
@@ -118,111 +123,66 @@ export function RoughHandicap({
   if (!cards) return <p className="text-sm text-ink-soft">Loading courses…</p>;
 
   const need = MIN_SCORES - rated.length;
-  const { best } = bestOf(rated.length);
   return (
     <div>
-      <ol className="space-y-3">
+      <ol className="border-b-2 border-ink">
         {lines.map((l, i) => {
           const card = cards[l.course];
           return (
-            <li key={i} className="rounded-md border border-rule p-3">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-ink">Round {i + 1}</span>
-                {lines.length > 1 && (
-                  <button
-                    type="button"
-                    className="text-sm text-ink-soft underline underline-offset-2"
-                    aria-label={`Remove round ${i + 1}`}
-                    onClick={() => update(lines.filter((_, j) => j !== i))}
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
+            <li key={i} className="grid grid-cols-[6.5rem_1fr] gap-2 border-t-2 border-ink py-3">
+              <input
+                className="field-input tnum text-lg font-bold"
+                inputMode="numeric"
+                placeholder={`Round ${i + 1}`}
+                aria-label={`18-hole score for round ${i + 1}`}
+                value={l.score}
+                onChange={(e) => edit(i, { score: e.target.value.trim() })}
+              />
               <select
-                className="field-input mt-2"
-                aria-label={`Course for round ${i + 1}`}
+                className="field-input min-w-0"
+                aria-label={`Course for round ${i + 1}, optional`}
                 value={l.course}
-                onChange={(e) => edit(i, { course: e.target.value, tee: '' })}
+                onChange={(e) => edit(i, { course: e.target.value, tee: middleTee(cards[e.target.value]) })}
               >
-                <option value="">Pick a course</option>
+                <option value="">Course (optional)</option>
                 {names.map(([id, name]) => (
                   <option key={id} value={id}>{name}</option>
                 ))}
-                <option value={ELSEWHERE}>Somewhere else</option>
               </select>
-              <div className="mt-2 grid grid-cols-[1fr_6rem] gap-2">
-                {l.course === ELSEWHERE ? (
-                  <label className="flex items-center gap-2 text-sm text-ink-soft">
-                    Par
-                    <input
-                      className="field-input tnum"
-                      inputMode="numeric"
-                      aria-label={`Course par for round ${i + 1}`}
-                      value={l.par}
-                      onChange={(e) => edit(i, { par: e.target.value.trim() })}
-                    />
-                  </label>
-                ) : (
-                  <select
-                    className="field-input"
-                    aria-label={`Tees for round ${i + 1}`}
-                    value={l.tee}
-                    disabled={!card}
-                    onChange={(e) => edit(i, { tee: e.target.value })}
-                  >
-                    <option value="">Tees</option>
-                    {card?.tees?.map(([n, y]) => (
-                      <option key={`m${n}`} value={`m:${n}`}>{`${n}, ${y.toLocaleString()} yards`}</option>
-                    ))}
-                    {card?.women && (
-                      <optgroup label="Women's ratings">
-                        {card.women.map(([n, y]) => (
-                          <option key={`w${n}`} value={`w:${n}`}>{`${n}, ${y.toLocaleString()} yards`}</option>
-                        ))}
-                      </optgroup>
-                    )}
-                  </select>
-                )}
-                <input
-                  className="field-input tnum"
-                  inputMode="numeric"
-                  placeholder="Score"
-                  aria-label={`18-hole score for round ${i + 1}`}
-                  value={l.score}
-                  onChange={(e) => edit(i, { score: e.target.value.trim() })}
-                />
-              </div>
+              {card && (
+                <select
+                  className="field-input col-start-2 min-w-0"
+                  aria-label={`Tees for round ${i + 1}`}
+                  value={l.tee}
+                  onChange={(e) => edit(i, { tee: e.target.value })}
+                >
+                  {card.tees?.map(([n, y]) => (
+                    <option key={`m${n}`} value={`m:${n}`}>{`${n} tees, ${y.toLocaleString()} yards`}</option>
+                  ))}
+                  {card.women && (
+                    <optgroup label="Women's ratings">
+                      {card.women.map(([n, y]) => (
+                        <option key={`w${n}`} value={`w:${n}`}>{`${n} tees, ${y.toLocaleString()} yards`}</option>
+                      ))}
+                    </optgroup>
+                  )}
+                </select>
+              )}
             </li>
           );
         })}
       </ol>
-      {lines.length < MAX_SCORES && (
-        <button
-          type="button"
-          className="mt-3 text-sm text-tournament underline underline-offset-2"
-          onClick={() => update([...lines, blank(lines[lines.length - 1])])}
-        >
-          Add another round
-        </button>
-      )}
 
-      <div className="mt-4 rounded-md bg-paper-sunken p-4" aria-live="polite">
+      <div className={`mt-4 p-4 ${index === null ? 'border-[3px] border-ink bg-white' : 'bg-ink text-white'}`} aria-live="polite">
         {index === null ? (
-          <p className="text-sm text-ink-soft">
-            {need === 1 ? 'One more score' : `${need} more scores`} and you'll see your rough handicap.
+          <p>
+            {need === 1 ? 'One more score' : `${need} more scores`} and you'll see your estimate. Five is best.
           </p>
         ) : (
           <>
-            <p className="text-sm text-ink-soft">Rough handicap</p>
-            <p className="font-display text-3xl text-ink"><Num>{formatIndex(index)}</Num></p>
-            <p className="mt-1 text-sm text-ink-soft">
-              From your best {best === 1 ? 'round' : `${best} rounds`} of {rated.length}.{' '}
-              {rated.length < 8
-                ? 'A few more scores will make it a lot closer.'
-                : rated.length < MAX_SCORES
-                  ? 'More scores make it closer, up to 20.'
-                  : ''}
+            <p className="font-display text-5xl font-extrabold text-white"><Num>{formatIndex(index)}</Num></p>
+            <p className="mt-1">
+              An estimate from {rated.length} scores. It's not verified, and it's never used for strokes.
             </p>
           </>
         )}

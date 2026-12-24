@@ -24,16 +24,16 @@ import { relativeDays } from '@/lib/format';
 import {
   bracketSize,
   entriesRemainingAt,
-  entryDisplay,
   useTournaments,
 } from '@/features/tournaments/useTournaments';
+import { EntryLinks } from '@/components/PlayerLink';
 import { OrderOfMerit } from './OrderOfMerit';
 import type { Entry, Match, User } from '@/types/models';
 
 interface FeedItem {
   id: string;
-  winner: string;
-  loser: string;
+  winner: Entry | null;
+  loser: Entry | null;
   margin: string;
   round: string;
   at: number;
@@ -74,10 +74,14 @@ export function ResultsFeed() {
   );
 }
 
+const Name = ({ entry, users, className = '' }: { entry: Entry | null; users: Record<string, User>; className?: string }) =>
+  entry ? <EntryLinks entry={entry} users={users} className={`relative z-10 ${className}`} /> : <span>Player</span>;
+
 function Feed() {
   const { profile } = useAuth();
   const marketId = profile?.marketId ?? 'kc';
   const tournaments = useTournaments(marketId);
+  const [people, setPeople] = useState<Record<string, User>>({});
   const [items, setItems] = useState<FeedItem[] | null>(null);
 
   const tKey = (tournaments ?? [])
@@ -121,15 +125,17 @@ function Feed() {
         const size = sizeByTournament.get(m.data.tournamentId) ?? 2;
         return {
           id: m.id,
-          winner: winEntry ? entryDisplay(winEntry, users).name : '-',
-          loser: loseEntry ? entryDisplay(loseEntry, users).name : '-',
+          winner: winEntry ?? null,
+          loser: loseEntry ?? null,
           margin: m.data.result.margin ?? '',
           round: roundLabel(entriesRemainingAt(m.data.round, size)),
           at: m.data.result.confirmedAt?.toMillis() ?? m.data.result.submittedAt?.toMillis() ?? 0,
         };
       });
       feed.sort((a, b) => b.at - a.at);
-      if (!cancelled) setItems(feed);
+      if (cancelled) return;
+      setPeople(users);
+      setItems(feed);
     })().catch(() => {
       if (!cancelled) setItems([]);
     });
@@ -149,18 +155,17 @@ function Feed() {
       ) : (
         <div className="space-y-2">
           {items.map((it) => (
-            <Card key={it.id} className="p-3">
-              <Link to={`/m/${it.id}`} className="block">
+            <Card key={it.id} className="relative p-3">
               <p className="text-ink">
-                <span className="font-display text-tournament">
-                  {it.winner}
-                </span>{' '}
-                beat {it.loser} <Num>{it.margin}</Num>
+                <Name entry={it.winner} users={people} className="font-display font-bold" /> beat{' '}
+                <Name entry={it.loser} users={people} />{' '}
+                <Link to={`/m/${it.id}`} aria-label="Open this match" className="after:absolute after:inset-0">
+                  <Num>{it.margin}</Num>
+                </Link>
               </p>
               <p className="mt-0.5 text-xs text-ink-faint">
-                {it.round} · {relativeDays(new Date(it.at))}
+                {it.round}, {relativeDays(new Date(it.at))}
               </p>
-              </Link>
             </Card>
           ))}
         </div>

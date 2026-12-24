@@ -84,6 +84,8 @@ export interface CreateTournamentInput {
   registrationCloses: number;
   eligibility?: Partial<Eligibility>;
   structure: TournamentStructure;
+  /** Match play brackets: round one's set tee time, then one round a week. */
+  firstRoundAt?: number | null;
   roundDeadlineDays: number;
   fromRequestId?: string;
   placeId?: string | null;
@@ -234,15 +236,8 @@ export const ensureCourse = httpsCallable<
   { created: boolean }
 >(functions, 'ensureCourse');
 
-// ---- Enter the Draw — one-tap matching into a group with a named booker ----
-export const enterDraw = httpsCallable<
-  { day: string; willingToBook?: boolean },
-  { requestId: string; alreadyIn: boolean }
->(functions, 'enterDraw');
-export const leaveDraw = httpsCallable<{ day: string }, { ok: boolean }>(
-  functions,
-  'leaveDraw',
-);
+// ---- Messages to one player --------------------------------------------------
+export const sendDirectMessage = httpsCallable<{ to: string; text: string }, { ok: boolean }>(functions, 'sendDirectMessage');
 
 // ---- Run it back: clone a completed round for next week, group pre-invited -
 export const rerunPost = httpsCallable<{ postId: string }, { postId: string }>(
@@ -358,6 +353,7 @@ export const createTourSeries = httpsCallable<
       placeIds: string[];
       flights?: { min: number; max: number }[];
       countBest?: number;
+      holes?: 9 | 18;
     };
   },
   { seriesId: string }

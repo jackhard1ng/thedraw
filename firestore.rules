@@ -61,6 +61,12 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phone', 'fcmTokens', 'age']);
         allow delete: if false;
       }
+      // users/{uid}/reads/{threadId}: when they last opened each chat.
+      match /reads/{threadId} {
+        allow read: if isSelf(userId);
+        allow create, update: if isSelf(userId) && request.resource.data.keys().hasOnly(['at']);
+        allow delete: if false;
+      }
       allow create: if isSelf(userId)
         && request.resource.data.role == 'member'
         && request.resource.data.status == 'active'
@@ -153,13 +159,16 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/threads/$(threadId)).data.memberIds;
     }
     match /threads/{threadId} {
-      allow read: if isThreadMember(threadId);
+      // From the doc itself, so a player can list every chat they're in.
+      allow read: if isSignedIn() && request.auth.uid in resource.data.memberIds;
       allow write: if false; // membership is function-maintained
     }
     match /threads/{threadId}/messages/{messageId} {
       allow read: if isThreadMember(threadId);
       allow create: if isActive()
         && isThreadMember(threadId)
+        // One player writing to another goes through sendDirectMessage.
+        && !threadId.matches('dm_.*')
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.text is string
         && request.resource.data.text.size() <= 2000;

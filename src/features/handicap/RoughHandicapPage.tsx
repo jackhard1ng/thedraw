@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { doc, getDoc } from 'firebase/firestore';
-import { Button, SectionHeader, Spinner } from '@/components/ui';
+import { Button, Spinner } from '@/components/ui';
 import { useAuth } from '@/context/AuthContext';
 import { saveRoughHandicap } from '@/lib/callable';
 import { db } from '@/lib/firebase';
@@ -45,9 +45,9 @@ export function RoughHandicapPage() {
   const verified = !!profile?.handicap.verifiedAt;
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
-      <SectionHeader>Rough handicap</SectionHeader>
+      <h1 className="mb-2 text-3xl">Estimate your handicap</h1>
       <p className="text-sm text-ink-soft">
-        No GHIN? Enter your last few 18-hole scores and the tees you played. Three is enough to start, and more is better.
+        Put in what you shot in your last five 18-hole rounds. Adding the course makes it closer.
       </p>
       <div className="mt-4">
         {start === null ? (
@@ -88,8 +88,15 @@ export function RoughHandicapPage() {
       </div>
 
       <div className="mt-6 space-y-2 text-sm text-ink-soft">
-        <p><strong className="font-medium text-ink">What it counts for:</strong> joining games without strokes that are open to your handicap, and finding players near your level.</p>
-        <p><strong className="font-medium text-ink">What it doesn't:</strong> it isn't a GHIN or an official handicap. Paid games with strokes still need a verified GHIN. Other players see it marked as a rough estimate.</p>
+        <p><strong className="font-medium text-ink">What it counts for:</strong> finding players near your level and joining games with a handicap range.</p>
+        <p><strong className="font-medium text-ink">What it doesn't:</strong> strokes, in any game. It isn't verified, and other players see it marked as an estimate. Games with strokes need a verified GHIN.</p>
+        <p>
+          Tee ratings are from the{' '}
+          <a href="https://ncrdb.usga.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">USGA</a>, copied December
+          2026. Some course data is from{' '}
+          <a href="https://opengolfapi.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">OpenGolfAPI</a>, used
+          under the Open Database License.
+        </p>
       </div>
     </div>
   );
