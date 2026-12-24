@@ -23,6 +23,8 @@
 export {
   joinRound,
   leaveRound,
+  cancelRound,
+  editRound,
   submitReport,
   blockUser,
   unblockUser,
@@ -43,6 +45,7 @@ export {
   submitAvailability,
   useExtension,
   setAgreedTime,
+  setMatchCourse,
   submitResult,
   confirmResult,
   disputeResult,
@@ -73,9 +76,9 @@ export {
 
 export { confirmAttendance, joinWaitlist, markNoShow } from './attendance';
 export { hostPrizes, markHostPrizePaid } from './hostprizes';
-export { followUser, unfollowUser, requestEvent, searchPlayers } from './social';
+export { followUser, unfollowUser, requestEvent, searchPlayers, onUserNamed } from './social';
 
-export { updateMyIndex } from './profile';
+export { updateMyIndex, setHandicapSource } from './profile';
 
 export { createInstantEvent } from './instant';
 
@@ -102,4 +105,4 @@ export { ratePlayer } from './feedback';
 
 export { setTeeCost, markTeeShare } from './teecost';
 
-export { tick } from './scheduled';
+export { tick, confirmTick } from './scheduled';

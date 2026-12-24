@@ -115,14 +115,12 @@ service cloud.firestore {
         && request.resource.data.slotsFilled >= 1
         && request.resource.data.slotsFilled < request.resource.data.slotsTotal
         && request.resource.data.joinedUserIds.size() == 0
-        && request.resource.data.status == 'open';
-      // Owner may edit descriptive fields or cancel; join/leave is function-only,
-      // so joinedUserIds and slotsFilled must be unchanged on a client update.
-      allow update: if isActive()
-        && resource.data.createdBy == request.auth.uid
-        && request.resource.data.joinedUserIds == resource.data.joinedUserIds
-        && request.resource.data.slotsFilled == resource.data.slotsFilled;
-      allow delete: if false; // cancel by setting status, never hard-delete
+        && request.resource.data.status == 'open'
+        && (request.resource.data.timing.fixedTime == null
+            || request.resource.data.timing.fixedTime > request.time);
+      // Joining, editing and cancelling are functions, because each one has to
+      // tell the other people in the round.
+      allow update, delete: if false;
     }
 
     // ---- chat: message per post/match/tournament thread ----
@@ -153,8 +151,17 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create: if isActive()
         && request.resource.data.userId == request.auth.uid
-        && request.resource.data.source == 'selfReported';
-      allow update, delete: if isSelf(resource.data.userId)
+        && request.resource.data.source == 'selfReported'
+        && request.resource.data.attestedBy == null
+        && request.resource.data.holes in [9, 18]
+        && request.resource.data.totalScore is int
+        // Between 2.5 and 12 a hole, the same bounds functions use.
+        && request.resource.data.totalScore * 2 >= request.resource.data.holes * 5
+        && request.resource.data.totalScore <= request.resource.data.holes * 12
+        && request.resource.data.playedAt <= request.time + duration.value(1, 'd');
+      // Never editable: an edit could mark a round attested by its own player.
+      allow update: if false;
+      allow delete: if isSelf(resource.data.userId)
         && resource.data.source == 'selfReported';
     }
 
@@ -190,6 +197,13 @@ service cloud.firestore {
     match /matches/{id}            { allow read: if true; allow write: if false; }
     match /scorecards/{id}         { allow read: if true; allow write: if false; }
     match /scoreGroups/{id}        { allow read: if true; allow write: if false; }
+    // The card a winner photographs. It can show names and signatures, so only
+    // the people in the match and that market's organizers see it.
+    match /scorecardPhotos/{id} {
+      allow get: if isSignedIn()
+        && (request.auth.uid in resource.data.memberIds || isOrganizerOf(resource.data.marketId));
+      allow list, write: if false;
+    }
     match /teams/{id}              { allow read: if true; allow write: if false; }
     match /awards/{id}             { allow read: if true; allow write: if false; }
     match /playerResults/{id}      { allow read: if true; allow write: if false; }

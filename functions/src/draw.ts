@@ -23,6 +23,24 @@ import { notify } from './lib/notify';
 export const MAX_INDEX_SPREAD = 8;
 const REQUEST_TTL_DAYS = 7;
 
+/**
+ * Is this player already in a round on the next `day`? They'd be booked twice
+ * if the draw gave them another group.
+ */
+export async function alreadyPlaying(uid: string, day: string, now: number): Promise<boolean> {
+  const end = nextOccurrenceEnd(day, now);
+  const posts = db.collection('roundPosts');
+  const [hosting, joined] = await Promise.all([
+    posts.where('createdBy', '==', uid).where('status', 'in', ['open', 'full']).get(),
+    posts.where('joinedUserIds', 'array-contains', uid).where('status', 'in', ['open', 'full']).get(),
+  ]);
+  return [...hosting.docs, ...joined.docs].some((d) => {
+    const p = d.data() as { timing: { fixedTime: Timestamp | null }; targetDate?: Timestamp };
+    const at = (p.timing.fixedTime ?? p.targetDate)?.toMillis();
+    return at != null && at > end - 86_400_000 && at <= end;
+  });
+}
+
 export const enterDraw = onCall<{
   day: string; // "saturday" | "sunday" | ...
   willingToBook?: boolean;
@@ -41,6 +59,10 @@ export const enterDraw = onCall<{
     .where('status', '==', 'open')
     .get();
   if (!existing.empty) return { requestId: existing.docs[0].id, alreadyIn: true };
+  if (await alreadyPlaying(uid, day, Date.now())) {
+    const name = day[0].toUpperCase() + day.slice(1);
+    throw new HttpsError('failed-precondition', `You already have a round this ${name}. Leave it first if you want a different group.`);
+  }
 
   const ref = await db.collection('playRequests').add({
     marketId: user.marketId,
@@ -108,6 +130,13 @@ export function nextOccurrenceEnd(day: string, fromMs: number): number {
 
 /** Hourly: expire stale requests, then match what can be matched. */
 export async function drawSweep(now: number) {
+  // Anyone who found a round for that day on their own is done looking.
+  const looking = await db.collection('playRequests').where('status', '==', 'open').get();
+  for (const d of looking.docs) {
+    const r = d.data() as { userId: string; day: string };
+    if (await alreadyPlaying(r.userId, r.day, now)) await d.ref.update({ status: 'withdrawn' });
+  }
+
   const stale = await db
     .collection('playRequests')
     .where('status', '==', 'open')

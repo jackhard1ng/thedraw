@@ -35,7 +35,7 @@ import {
   FREE_ELIGIBILITY,
   type EligibilityRules,
 } from './engine/eligibility';
-import { itemizeEntry } from './engine/money';
+import { isStake, itemizeEntry, VERIFIED_STAKE_CENTS } from './engine/money';
 import { createBracketMatches, createPodMatches, createScorecards, netAllowanceFor } from './lib/matchgen';
 import { makePods } from './engine/pods';
 import {
@@ -107,6 +107,8 @@ export const createTournament = onCall(async (req) => {
     roundDeadlineDays: number;
     placeId?: string | null; // designated course (enables net at that course)
     fromRequestId?: string;
+    /** Whether handicaps count. 'none' plays everyone straight up. */
+    strokes?: 'full' | 'none';
     /** One-day event: the first tee time. Players are asked to confirm before it. */
     startsAt?: number | null;
     /** Cash the host puts up, in cents, by place. Only for a free event. */
@@ -117,7 +119,6 @@ export const createTournament = onCall(async (req) => {
   if (!Number.isInteger(d.entryFeeCents) || d.entryFeeCents < 0) {
     throw new HttpsError('invalid-argument', 'entryFeeCents must be a non-negative integer.');
   }
-  if (d.entryFeeCents % 100 !== 0) throw new HttpsError('invalid-argument', 'Use a whole dollar entry fee.');
   if (!isPaid) requirePromoter(user);
   const hostPurse = d.hostPurse ?? [];
   if (hostPurse.length > 0) {
@@ -143,7 +144,6 @@ export const createTournament = onCall(async (req) => {
     }
   }
   // A free event has no pot — its share grid is moot, so skip the sum check.
-  if (isPaid) validatePayoutTable(d.payoutTable, d.prizeType === 'cashPurse');
   // Prizes put up by the organizer/sponsor: shown before entry, never pooled.
   let sponsoredPrizes: { place: number; description: string; value: string }[] | null = null;
   if (Array.isArray(d.sponsoredPrizes) && d.sponsoredPrizes.length > 0) {
@@ -156,6 +156,14 @@ export const createTournament = onCall(async (req) => {
   }
 
   const format = await getFormat(d.formatId);
+  if (isPaid && !isStake(d.entryFeeCents, format.teamSize)) {
+    throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200 a player.');
+  }
+  // Skins split the pot over the skins won, so there's no table to publish.
+  if (isPaid && format.scoring !== 'skins') validatePayoutTable(d.payoutTable, d.prizeType === 'cashPurse');
+  if (d.strokes === 'none' && (d.divisionMode !== 'grossOnly' || d.payoutTable.some((r) => r.division === 'net'))) {
+    throw new HttpsError('invalid-argument', 'A net prize needs strokes. Turn strokes on, or pay the lowest score only.');
+  }
   if (isPaid && !format.eligibleForMoney) {
     throw new HttpsError('failed-precondition', 'This format is not eligible for money events.');
   }
@@ -164,7 +172,7 @@ export const createTournament = onCall(async (req) => {
   // its published purse would quietly flow to the gross winner — the exact
   // player the net division exists to protect would fund the shark's prize.
   const hasNetRows = d.payoutTable.some((r) => r.division === 'net');
-  if ((hasNetRows || d.divisionMode === 'netOnly') && format.scoring !== 'matchPlay') {
+  if ((hasNetRows || d.divisionMode === 'netOnly') && format.scoring === 'strokePlay') {
     const netCourseId = format.designatedCourses?.[0] ?? d.placeId ?? null;
     const course = netCourseId
       ? ((await db.doc(`courses/${netCourseId}`).get()).data() as
@@ -193,6 +201,7 @@ export const createTournament = onCall(async (req) => {
   const eligibility: EligibilityRules = {
     ...base,
     ...(isPaid && !indexLoadBearing ? { requiresVerifiedIndex: false } : {}),
+    ...(isPaid && d.entryFeeCents / format.teamSize >= VERIFIED_STAKE_CENTS ? { requiresGhinVerified: true } : {}),
     ...(d.eligibility ?? {}),
   };
 
@@ -207,7 +216,8 @@ export const createTournament = onCall(async (req) => {
     adminFeePercent: d.adminFeePercent ?? 0,
     payoutTable: d.payoutTable,
     divisionMode: d.divisionMode,
-    handicapAllowanceOverride: netAllowanceFor(format, d.divisionMode),
+    strokes: d.strokes ?? 'full',
+    handicapAllowanceOverride: d.strokes === 'none' ? null : netAllowanceFor(format, d.divisionMode),
     doubleDipRule: d.doubleDipRule,
     prizeType: d.prizeType,
     sponsoredPrizes,
@@ -274,6 +284,13 @@ interface EntryRequest {
 }
 
 export const enterTournament = onCall<EntryRequest>(async (req) => enterFor(requireAuth(req.auth), req.data));
+
+/** Skins are decided hole by hole, so totals and missing holes work differently. */
+export async function isSkinsEvent(tournamentId: string): Promise<boolean> {
+  const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as { formatId?: string } | undefined;
+  if (!t?.formatId) return false;
+  return ((await db.doc(`formats/${t.formatId}`).get()).data() as { scoring?: string } | undefined)?.scoring === 'skins';
+}
 
 /** Enter `uid` as captain. Also used when a partner accepts an invite to a free event. */
 export async function enterFor(uid: string, { tournamentId, partnerId, teamId, teamName }: EntryRequest) {
@@ -826,7 +843,8 @@ export async function runClose(tournamentId: string) {
 
     // An instant net event overrides the format's (null) allowance with its
     // stored percent so the net division actually gets strokes.
-    const allowance = t.handicapAllowanceOverride ?? format?.handicapAllowance ?? null;
+    // A net event with strokes switched off plays straight up.
+    const allowance = t.strokes === 'none' ? null : t.handicapAllowanceOverride ?? format?.handicapAllowance ?? null;
     await createScorecards(
       tournamentId,
       entries.map((e) => ({

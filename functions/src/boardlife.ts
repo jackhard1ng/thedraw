@@ -48,11 +48,11 @@ export async function boardSweep(now: number) {
     };
     await d.ref.update({ status: 'completed' });
 
-    // Reputation + attestation nudge — only if anyone actually joined.
+    // Nudge the group to log scores, only if anyone actually joined. Attendance
+    // isn't touched here: the round counts when a groupmate vouches for it.
     const group = [p.createdBy, ...p.joinedUserIds];
     if (p.joinedUserIds.length > 0) {
       for (const u of group) {
-        await writeReputation(u, 'committed', null, now);
         await notify({
           userId: u,
           title: 'How was the round?',
@@ -310,6 +310,8 @@ export const attestRound = onCall<{ roundId: string }>(async (req) => {
   }
 
   await rRef.update({ source: 'attested', attestedBy: uid });
+  // Both at once, so a round nobody logged never reads as a missed one.
+  await writeReputation(round.userId, 'committed', null, Date.now());
   await writeReputation(round.userId, 'played', null, Date.now());
   return { ok: true };
 });

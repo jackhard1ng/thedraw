@@ -5,6 +5,11 @@
  */
 export type Cents = number;
 
+/** The stakes players can pick, per player. $200 is for verified handicaps only. */
+export const STAKES_CENTS = [2000, 5000, 10000, 20000];
+export const VERIFIED_STAKE_CENTS = 20000;
+export const isStake = (entryFeeCents: Cents, teamSize = 1) => STAKES_CENTS.includes(entryFeeCents / teamSize);
+
 /** "$34", or "$22.50" when a tie leaves cents. */
 export const dollars = (c: Cents) => `$${(c / 100).toFixed(c % 100 ? 2 : 0)}`;
 

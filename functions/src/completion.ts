@@ -8,9 +8,10 @@
  */
 import { db, FieldValue, Timestamp, getPrivate, writeLedger } from './shared';
 import { computePayouts, type PayoutRow, type Standings } from './engine/payout';
-import { dollars as money, itemizeEntry } from './engine/money';
+import { dollars as money, itemizeEntry, splitPurse } from './engine/money';
 import { HOST_OWED } from './hostprizes';
-import { payout as stripePayout, refundIntent, stripeEnabled } from './lib/stripe';
+import { accountPayoutsEnabled, isInsufficientFunds, payout as stripePayout, refundIntent, stripeEnabled } from './lib/stripe';
+import { countSkins, skinsByHole } from './engine/skins';
 import { rankPod } from './engine/pods';
 import { notify } from './lib/notify';
 
@@ -57,6 +58,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
   const entries: EntryLite[] = entriesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
 
   let standings: Standings = { gross: [], net: [] };
+  let skins: Map<string, number> | null = null;
   const awardsToWrite: { entryId: string; placement: string; flight: string | null; path: any[] }[] = [];
 
   if (format?.scoring === 'matchPlay') {
@@ -69,6 +71,12 @@ export async function maybeCompleteTournament(tournamentId: string) {
     if (!done) return;
     standings = done.standings;
     awardsToWrite.push(...done.awards);
+  } else if (format?.scoring === 'skins') {
+    const done = await completeSkins(tournamentId, entries, t.placeId ?? null, format.holes ?? 18);
+    if (!done) return;
+    skins = done.skins;
+    standings = done.standings;
+    awardsToWrite.push(...done.awards);
   } else {
     const done = await completeStrokePlay(tournamentId, entries, format?.rounds ?? 1);
     if (!done) return;
@@ -77,7 +85,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
   }
 
   // CLAIM completion before any money moves. The last two confirms, or a
-  // confirm racing the 48h auto-confirm sweep, can both get here; only the one
+  // confirm racing the auto-confirm job, can both get here; only the one
   // that flips inProgress → completing pays. A crash mid-payout is re-claimable
   // after 10 minutes — every transfer and ledger row below is idempotent.
   const claimed = await db.runTransaction(async (tx) => {
@@ -88,7 +96,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
   });
   if (!claimed) return;
 
-  // Nobody posted a score (every card DNF): there's no winner to pay, so the
+  // Nobody posted a score, or every skin was tied: there's no winner to pay, so the
   // captured entries go back in full instead of the pot sitting on the platform.
   const isCashEvent = t.entryFeeCents > 0 && t.prizeType === 'cashPurse';
   if (isCashEvent && standings.gross.length === 0 && standings.net.length === 0) {
@@ -103,7 +111,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
       }
       await db.doc(`entries/${e.id}`).update({ paymentStatus: 'refunded' });
       for (const u of e.userIds) {
-        await notify({ userId: u, title: `${t.name}: no scores posted`, body: 'Nobody in the field posted a score, so there\'s no result. Every entry was refunded in full.', deadlineCritical: true, link: `/tournaments/${tournamentId}` });
+        await notify({ userId: u, title: `${t.name}: refunded`, body: `${skins ? 'Nobody won a skin' : 'Nobody posted a score'}, so there's no winner. Every entry was refunded in full.`, deadlineCritical: true, link: `/tournaments/${tournamentId}` });
       }
     }
     await tRef.update({ status: 'cancelled' });
@@ -119,7 +127,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
     const activeCount = entries.filter((e) => e.status !== 'withdrawn').length;
     // The fee was charged on top, so every stake goes to the prizes.
     const pool = t.entryFeeCents * activeCount;
-    assignments = computePayouts(pool, t.payoutTable as PayoutRow[], standings, t.doubleDipRule);
+    assignments = skins ? skinsPayouts(pool, skins) : computePayouts(pool, t.payoutTable as PayoutRow[], standings, t.doubleDipRule);
   }
   // Prize money the host put up. A place nobody finished in stays with the
   // host rather than growing someone else's published prize.
@@ -200,7 +208,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
         let stripeRef = 'pending-onboarding';
         if (stripeEnabled() && orgPriv.stripeConnectId) {
           try {
-            const tr = await stripePayout({ amountCents: orgCut, destinationConnectId: orgPriv.stripeConnectId, tournamentId, toUserId: market.marketOrganizerId, idempotencyKey: `orgshare-${tournamentId}` });
+            const tr = await stripePayout({ amountCents: orgCut, destinationConnectId: orgPriv.stripeConnectId, tournamentId, toUserId: market.marketOrganizerId, idempotencyKey: `orgshare_${tournamentId}` });
             stripeRef = tr.id;
           } catch (err) {
             console.error(`organizer share failed: ${(err as Error).message}`);
@@ -221,6 +229,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
         const payoutKey = `payout_${tournamentId}_${a.entryId}_${member}_${a.division}${a.place}`;
         const memberPriv = await getPrivate(member);
         let stripeRef = 'pending-onboarding';
+        let settleAttempt = 0;
         if (stripeEnabled() && memberPriv.stripeConnectId) {
           try {
             const tr = await stripePayout({ amountCents: share, destinationConnectId: memberPriv.stripeConnectId, tournamentId, toUserId: member, idempotencyKey: payoutKey });
@@ -233,16 +242,21 @@ export async function maybeCompleteTournament(tournamentId: string) {
               link: '/winnings',
             });
           } catch (err) {
-            // Connect account exists but can't receive yet (onboarding
-            // unfinished). The row stays pending; the hourly settle sweep
-            // retries until it lands — and the winner is told what to do.
+            // Two different reasons, and only one is the winner's to fix. Card
+            // payments take a couple of days to clear before Stripe lets us
+            // send them on; or the account never finished setup. The row stays
+            // pending either way and the hourly sweep retries until it lands.
             console.error(`payout failed for ${member}: ${(err as Error).message}`);
+            if (isInsufficientFunds(err)) settleAttempt = 1;
+            const ready = await accountPayoutsEnabled(memberPriv.stripeConnectId).catch(() => memberPriv.connectOnboarded);
             await notify({
               userId: member,
-              title: `You won ${dollars}: action needed`,
-              body: `${t.name}: finish payout setup to receive your prize. It retries automatically once you're set up.`,
+              title: ready ? `You won ${dollars}` : `You won ${dollars}: finish payout setup`,
+              body: ready
+                ? `${t.name}: it's sent to you automatically once the card payments clear, usually within 2 business days.`
+                : `${t.name}: Stripe needs a few more details before it can pay you. Your prize is sent automatically after that.`,
               deadlineCritical: true,
-              link: '/payouts',
+              link: ready ? '/winnings' : '/payouts',
             });
           }
         } else {
@@ -254,7 +268,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
             link: '/payouts',
           });
         }
-        await writeLedger({ type: 'payout', amountCents: share, fromUserId: null, toUserId: member, tournamentId, matchId: null, stripeRef, note: `${a.division} place ${a.place}${members.length > 1 ? ` (team split ${i + 1}/${members.length})` : ''}` }, payoutKey);
+        await writeLedger({ type: 'payout', amountCents: share, fromUserId: null, toUserId: member, tournamentId, matchId: null, stripeRef, note: skins ? `skins won: ${skins.get(a.entryId)}` : `${a.division} place ${a.place}${members.length > 1 ? ` (team split ${i + 1}/${members.length})` : ''}`, settleAttempt }, payoutKey);
       }
     }
   }
@@ -274,7 +288,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
   // Recent form for the player card. Never allowed to block completion or
   // payouts — a failed history write is logged, not thrown.
   try {
-    await writePlayerResults(tournamentId, t, format, entries, awardsToWrite, memberShare);
+    await writePlayerResults(tournamentId, t, format, entries, awardsToWrite, memberShare, skins);
   } catch (err) {
     console.error(`playerResults write failed for ${tournamentId}: ${(err as Error).message}`);
   }
@@ -311,6 +325,7 @@ async function writePlayerResults(
   entries: EntryLite[],
   awards: { entryId: string; placement: string }[],
   memberShare: Map<string, number>,
+  skins: Map<string, number> | null,
 ) {
   const active = entries.filter((e) => e.status !== 'withdrawn');
   if (active.length === 0) return;
@@ -323,6 +338,7 @@ async function writePlayerResults(
   type Outcome = 'won' | 'lost' | 'placed' | 'dnf';
   const rows = new Map<string, { outcome: Outcome; label: string; opp: EntryLite[]; gross: number | null }>();
   const isMatch = format?.scoring === 'matchPlay';
+  const isSkins = format?.scoring === 'skins';
   const isPods = !isMatch && (t.structure === 'pods' || format?.advancement === 'roundRobin');
 
   if (isMatch || isPods) {
@@ -359,6 +375,11 @@ async function writePlayerResults(
           gross: null,
         });
       }
+    }
+  } else if (isSkins) {
+    for (const e of active) {
+      const n = skins?.get(e.id) ?? 0;
+      rows.set(e.id, { outcome: n > 0 ? 'won' : 'placed', label: n === 0 ? 'No skins' : `${n} skin${n === 1 ? '' : 's'}`, opp: [], gross: null });
     }
   } else {
     // Stroke play: rank by total gross within the player's flight (or the field).
@@ -492,6 +513,36 @@ async function completePods(tournamentId: string, entries: EntryLite[]) {
     }
   }
   return { standings: { gross: winners, net: [] } as Standings, awards };
+}
+
+// --- skins ------------------------------------------------------------------
+async function completeSkins(tournamentId: string, entries: EntryLite[], placeId: string | null, totalHoles: number) {
+  const snap = await db.collection('scorecards').where('tournamentId', '==', tournamentId).get();
+  const cards = snap.docs.map((d) => d.data() as { entryId: string; status: string; holes: number[] | null; courseHandicap: number | null });
+  const settled = cards.filter((c) => c.status === 'complete' || c.status === 'dnf').length;
+  if (settled < entries.filter((e) => e.status !== 'withdrawn').length) return null;
+
+  const course = placeId ? ((await db.doc(`courses/${placeId}`).get()).data() as { holeHandicapOrder: number[] | null } | undefined) : undefined;
+  const played = cards.filter((c) => c.status === 'complete').map((c) => ({ entryId: c.entryId, holes: c.holes ?? [], courseHandicap: c.courseHandicap }));
+  const skins = countSkins(played.length ? skinsByHole(played, course?.holeHandicapOrder ?? null, totalHoles) : []);
+
+  // Most skins first; equal counts share a place.
+  const ladder: string[][] = [];
+  for (const [id, n] of [...skins].sort((a, b) => b[1] - a[1])) {
+    const last = ladder[ladder.length - 1];
+    if (last && skins.get(last[0]) === n) last.push(id);
+    else ladder.push([id]);
+  }
+  const awards = (ladder[0] ?? []).map((id) => ({ entryId: id, placement: 'champion', flight: null, path: [] as any[] }));
+  return { skins, standings: { gross: ladder, net: [] } as Standings, awards };
+}
+
+/** Every skin is worth the same share of the pot. */
+function skinsPayouts(pool: number, skins: Map<string, number>) {
+  const won = [...skins].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const total = won.reduce((a, [, n]) => a + n, 0);
+  const cents = splitPurse(pool, won.map(([, n]) => (n / total) * 100));
+  return won.map(([entryId], i) => ({ entryId, amountCents: cents[i], division: 'skins', place: 1 }));
 }
 
 // --- stroke play -----------------------------------------------------------

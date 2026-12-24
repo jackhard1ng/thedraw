@@ -120,6 +120,21 @@ FORMATS.push(
     eligibleForMoney: true,
   },
   {
+    // Win a hole outright, win a skin. The pot is split over the skins won.
+    // Strokes on or off is the event's choice, not the format's.
+    id: 'skins',
+    name: 'Skins',
+    teamSize: 1,
+    scoring: 'skins',
+    handicapAllowance: null,
+    advancement: 'singleRound',
+    holes: 18,
+    groupSize: 4,
+    flightBy: 'individualIndex',
+    requiresWitness: true,
+    eligibleForMoney: true,
+  },
+  {
     // Two against two, hole by hole. Each team plays a scramble.
     id: 'twoVTwoMatch',
     name: '2v2 Scramble Match',
@@ -134,7 +149,7 @@ FORMATS.push(
   },
   {
     id: 'headsUpNine',
-    name: '9-Hole Heads-Up (net)',
+    name: '9-Hole Match',
     teamSize: 1,
     scoring: 'matchPlay',
     // null (NOT {type:'none'}) means FULL handicap difference for match play —
@@ -163,7 +178,7 @@ const TEMPLATES = [
     // if nobody takes it, every hold is released and nobody is charged.
     id: 'headsUp',
     marketId: 'kc',
-    name: 'Heads-Up Match',
+    name: '1v1 Match, 9 Holes',
     formatId: 'headsUpNine',
     fieldSize: 2,
     fieldSizeMin: 2,
@@ -171,7 +186,6 @@ const TEMPLATES = [
     entryFeeMaxCents: 20000,
     allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 6,
-    requiresGhinAboveCents: 10000, // $100+/player → stricter eligibility
     active: true,
   },
   {
@@ -187,7 +201,6 @@ const TEMPLATES = [
     entryFeeMaxCents: 0,
     allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 0,
-    requiresGhinAboveCents: 999999,
     active: false,
   },
   {
@@ -196,7 +209,7 @@ const TEMPLATES = [
     // the club champion.
     id: 'cdNine',
     marketId: 'kc',
-    name: 'C/D Nine (15.1+ only)',
+    name: 'Nine for 15.1 and Up',
     formatId: 'twilightNine',
     indexRange: [15.1, 54],
     fieldSize: 8,
@@ -205,7 +218,6 @@ const TEMPLATES = [
     entryFeeMaxCents: 5000,
     allowedPayoutShapes: ['70_30', 'winnerTakeAll'],
     adminFeePercent: 6,
-    requiresGhinAboveCents: 7500,
     active: true,
   },
   {
@@ -221,7 +233,6 @@ const TEMPLATES = [
     entryFeeMaxCents: 10000,
     allowedPayoutShapes: ['60_30_10', '70_30', 'winnerTakeAll'],
     adminFeePercent: 6,
-    requiresGhinAboveCents: 7500,
     // Gross + net divisions so a mixed 8–22 crew all have a chance. Net uses
     // the course rating when supported, else full-index net.
     netCapable: true,
@@ -238,7 +249,6 @@ const TEMPLATES = [
     entryFeeMaxCents: 20000,
     allowedPayoutShapes: ['winnerTakeAll', '70_30', '60_30_10'],
     adminFeePercent: 6,
-    requiresGhinAboveCents: 7500,
     netCapable: true,
     netAllowancePercent: 0.9,
     active: true,
@@ -246,14 +256,29 @@ const TEMPLATES = [
   {
     id: 'headToHead',
     marketId: 'kc',
-    name: 'Head-to-Head Match',
+    name: '1v1 Match, 18 Holes',
     formatId: 'singlesMatch',
     fieldSize: 2,
     entryFeeMinCents: 2000,
-    entryFeeMaxCents: 10000,
+    entryFeeMaxCents: 20000,
     allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 6,
-    requiresGhinAboveCents: 7500,
+    active: true,
+  },
+  {
+    // One group, 18 holes. Runs with three if nobody takes the last spot.
+    id: 'skins',
+    marketId: 'kc',
+    name: 'Skins Game',
+    formatId: 'skins',
+    fieldSize: 4,
+    fieldSizeMin: 3,
+    entryFeeMinCents: 2000,
+    entryFeeMaxCents: 20000,
+    allowedPayoutShapes: ['skins'],
+    adminFeePercent: 6,
+    netCapable: true,
+    netAllowancePercent: 0.9,
     active: true,
   },
   {
@@ -267,20 +292,18 @@ const TEMPLATES = [
     entryFeeMaxCents: 0,
     allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 0,
-    requiresGhinAboveCents: 999999,
     active: false,
   },
   {
     id: 'twoVTwoScramble',
     marketId: 'kc',
-    name: '2v2 Match',
+    name: '2v2 Scramble Match',
     formatId: 'twoVTwoMatch',
     fieldSize: 2, // two team entries
-    entryFeeMinCents: 4000,
-    entryFeeMaxCents: 20000,
+    entryFeeMinCents: 4000, // per team, so $20 to $200 a player
+    entryFeeMaxCents: 40000,
     allowedPayoutShapes: ['winnerTakeAll'],
     adminFeePercent: 6,
-    requiresGhinAboveCents: 7500,
     active: true,
   },
   {
@@ -289,7 +312,7 @@ const TEMPLATES = [
     // pair has a genuine chance against the 4/7 pair.
     id: 'scrambleSix',
     marketId: 'kc',
-    name: 'Scramble Sunday (up to 6 teams)',
+    name: 'Scramble Sunday',
     formatId: 'twoManScramble',
     fieldSize: 6, // team entries
     fieldSizeMin: 3,
@@ -297,7 +320,6 @@ const TEMPLATES = [
     entryFeeMaxCents: 16000,
     allowedPayoutShapes: ['70_30', '60_30_10'],
     adminFeePercent: 6,
-    requiresGhinAboveCents: 7500,
     active: true,
   },
 ];
@@ -311,7 +333,6 @@ TEMPLATES.push({
   entryFeeMaxCents: 10000,
   allowedPayoutShapes: ['winnerTakeAll', '70_30'],
   adminFeePercent: 6,
-  requiresGhinAboveCents: 7500,
   active: true,
 });
 

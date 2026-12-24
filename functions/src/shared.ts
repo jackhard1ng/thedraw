@@ -157,6 +157,8 @@ export async function writeLedger(row: {
   matchId: string | null;
   stripeRef: string;
   note: string;
+  /** Times a transfer was turned down for uncleared funds; see settlePendingPayouts. */
+  settleAttempt?: number;
 }, id?: string) {
   if (!Number.isInteger(row.amountCents)) {
     throw new HttpsError('internal', 'Ledger amounts must be integer cents.');

@@ -9,7 +9,7 @@ import { itemizeEntry } from './engine/money';
 import { refundIntent, stripeEnabled } from './lib/stripe';
 import { finalizeMatch } from './matches';
 import { maybeCompleteTournament } from './completion';
-import { isValidMargin, loserOf } from './engine/scoring';
+import { parseMargin, loserOf } from './engine/scoring';
 import { notify } from './lib/notify';
 
 export const verifyHandicap = onCall<{ userId: string; source: 'ghin' | 'thirdParty' | 'self'; note?: string }>(async (req) => {
@@ -155,12 +155,13 @@ export const resolveDispute = onCall<{ matchId: string; winnerEntryId: string; m
     throw new HttpsError('failed-precondition', 'This match doesn’t need a ruling (it isn’t disputed or overdue).');
   }
   await assertNotCompetitor(uid, match.entryIds);
-  if (!isValidMargin(req.data.margin) || !loserOf(match.entryIds, req.data.winnerEntryId)) {
+  const margin = parseMargin(req.data.margin);
+  if (!margin || !loserOf(match.entryIds, req.data.winnerEntryId)) {
     throw new HttpsError('invalid-argument', 'Provide a valid winner and margin.');
   }
   await mRef.update({
     'result.winnerEntryId': req.data.winnerEntryId,
-    'result.margin': req.data.margin,
+    'result.margin': margin,
     'result.disputed': false,
     // Permanent marker so the match page can say "ruled by an organizer" —
     // clearing `disputed` alone would erase the history from view.
@@ -179,7 +180,7 @@ export const resolveDispute = onCall<{ matchId: string; winnerEntryId: string; m
       await notify({
         userId: u,
         title: 'Dispute ruled',
-        body: `An organizer reviewed the dispute and finalized the result (${req.data.margin}). The ruling is on the match page.`,
+        body: `An organizer reviewed the dispute and finalized the result (${margin}). The ruling is on the match page.`,
         deadlineCritical: true,
         link: `/matches/${req.data.matchId}`,
       });

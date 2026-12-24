@@ -22,6 +22,7 @@ import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, Timestamp, requireAuth, requireOrganizer, requirePromoter, getUser } from './shared';
 import { DEFAULT_PAID_ELIGIBILITY, FREE_ELIGIBILITY } from './engine/eligibility';
 import { notify } from './lib/notify';
+import { isStake } from './engine/money';
 import { netAllowanceFor } from './lib/matchgen';
 
 const WEEK_MS = 7 * 86_400_000;
@@ -84,7 +85,9 @@ export const createTourSeries = onCall<{
     if (!s.placeIds?.length) {
       throw new HttpsError('invalid-argument', 'Pick at least one course for the rotation.');
     }
-    if ((s.entryFeeCents ?? 0) % 100 !== 0) throw new HttpsError('invalid-argument', 'Use a whole dollar entry fee.');
+    if (s.entryFeeCents && !isStake(s.entryFeeCents)) {
+      throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200.');
+    }
     if (!s.entryFeeCents) requirePromoter(user);
     const feePct = s.adminFeePercent ?? 6;
     if (feePct < 0 || feePct > 30) {
@@ -289,6 +292,8 @@ export const createTourStop = onCall<{
   if (!Number.isInteger(d.entryFeeCents) || d.entryFeeCents < 0) {
     throw new HttpsError('invalid-argument', 'entryFeeCents must be a non-negative integer.');
   }
+  if (!d.entryFeeCents) requirePromoter(user);
+  else if (!isStake(d.entryFeeCents)) throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200.');
   if (d.entryFeeCents > 0) {
     const market = (await db.doc(`markets/${user.marketId}`).get()).data() as
       | { paidEventsEnabled: boolean }

@@ -33,6 +33,8 @@ interface MatchDoc {
   entryIds: string[];
   status: string;
   rules?: MatchRules;
+  /** What the event was created with; the starting point before the two sides agree. */
+  eventStrokes?: 'full' | 'none';
   result?: { holes?: unknown[] | null };
 }
 
@@ -89,7 +91,7 @@ export const proposeMatchRules = onCall<{
   const mine = await sideOf(uid, first);
   // In a bigger event the other players have a stake in this result too, so
   // two people can't trade away the strokes everyone entered under.
-  if (strokes !== 'full') {
+  if (strokes !== (first.eventStrokes ?? 'full')) {
     const t = (await db.doc(`tournaments/${first.tournamentId}`).get()).data() as { maxEntries: number } | undefined;
     if (!t || t.maxEntries > 2) {
       throw new HttpsError('failed-precondition', 'Strokes are set by the event, the same for everyone in it.');
@@ -117,7 +119,7 @@ export const agreeMatchRules = onCall<{ matchId: string; version: number }>(asyn
   const done = await db.runTransaction(async (tx) => {
     const m = (await tx.get(ref)).data() as MatchDoc;
     assertOpen(m);
-    const cur = m.rules ?? { ...STANDARD, agreed: [], version: 0 };
+    const cur = m.rules ?? { ...STANDARD, strokes: m.eventStrokes ?? 'full', agreed: [], version: 0 };
     if (cur.version !== req.data.version) {
       throw new HttpsError('failed-precondition', 'The rules just changed. Read them again before you agree.');
     }

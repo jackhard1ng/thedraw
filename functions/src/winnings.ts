@@ -65,5 +65,35 @@ export const myWinnings = onCall<Record<string, never>>(async (req) => {
     }
   }
 
-  return { totalCents, waitingCents, hostOwesCents, payoutsStarted, payoutsReady, prizes };
+  const pending = await pendingWins(uid);
+  return { pending, totalCents, waitingCents, hostOwesCents, payoutsStarted, payoutsReady, prizes };
 });
+
+/**
+ * A win that's been reported but not confirmed yet. Shown right away with the
+ * time it becomes final, because the winner looks before the loser answers.
+ * One-match events only: in a bigger event the money waits on later rounds.
+ */
+async function pendingWins(uid: string) {
+  const entries = await db.collection('entries').where('userIds', 'array-contains', uid).where('status', '==', 'active').get();
+  const found = await Promise.all(
+    entries.docs.map(async (d) => {
+      const e = d.data() as { tournamentId: string; userIds: string[] };
+      const t = (await db.doc(`tournaments/${e.tournamentId}`).get()).data() as
+        | { name: string; status: string; entryFeeCents: number; maxEntries: number }
+        | undefined;
+      if (t?.status !== 'inProgress' || t.maxEntries !== 2 || !t.entryFeeCents) return null;
+      const m = (await db.doc(`matches/${e.tournamentId}_r1_m0`).get()).data() as
+        | { status: string; result: { winnerEntryId: string | null; disputed?: boolean; confirmDeadline?: Timestamp } }
+        | undefined;
+      if (m?.status !== 'awaitingConfirmation' || m.result.winnerEntryId !== d.id) return null;
+      return {
+        matchId: `${e.tournamentId}_r1_m0`,
+        eventName: t.name,
+        amountCents: Math.floor((t.entryFeeCents * 2) / e.userIds.length),
+        confirmsAt: m.result.disputed ? null : m.result.confirmDeadline?.toMillis() ?? null,
+      };
+    }),
+  );
+  return found.filter((x): x is NonNullable<typeof x> => x !== null);
+}
