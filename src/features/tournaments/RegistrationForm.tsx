@@ -1,11 +1,12 @@
 /**
  * Registration inputs. For team formats (teamSize > 1 on the format doc) we
  * collect a partner via NAME SEARCH — nobody knows a userId — plus an optional
- * team name. The money reality is stated where it applies: the captain pays
- * the full team entry; prizes pay each member their half individually.
+ * team name. Each partner accepts and pays their own half, and prizes pay each
+ * member their half individually.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatIndex } from '@/lib/handicap';
+import { formatCents } from '@/lib/money';
 import { Field, Num, Spinner } from '@/components/ui';
 import { searchPlayers } from '@/lib/callable';
 
@@ -23,12 +24,15 @@ interface Hit {
 
 export function RegistrationForm({
   teamSize,
+  halfCents,
   value,
   onChange,
   acceptedPartner,
   children,
 }: {
   teamSize: number;
+  /** What each partner pays, fee included. 0 for a free event. */
+  halfCents: number;
   /** A friend who accepted this captain's invite link. */
   acceptedPartner?: { id: string; name: string } | null;
   /** The invite panel, shown until a partner is picked. */
@@ -159,8 +163,9 @@ export function RegistrationForm({
         />
       </Field>
       <p className="rounded-sm border border-rule bg-paper-sunken p-3 text-xs text-ink-soft">
-        You pay the full team entry on your card; if you win, the prize pays
-        each of you your share individually. No settling up afterward.
+        {halfCents > 0
+          ? `You each pay your own ${formatCents(halfCents)}. Your partner has 24 hours to accept and pay after you do. If they don't, the spot is released and nobody is charged. If you win, you're each paid your half.`
+          : "Your partner has to accept before your team is in. Your spot isn't held until they do."}
       </p>
     </div>
   );

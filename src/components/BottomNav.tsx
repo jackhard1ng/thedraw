@@ -52,7 +52,7 @@ const BASE: NavItem[] = [
   { to: '/me', label: 'Me' },
 ];
 
-export function BottomNav() {
+function useNavItems() {
   const { profile, fbUser } = useAuth();
   const items = [...BASE];
   // A visitor has no profile yet, so that tab is where they make an account.
@@ -61,9 +61,37 @@ export function BottomNav() {
   if (profile && profile.role !== 'member') {
     items.splice(3, 0, { to: '/organizer', label: 'Organize' });
   }
+  return items;
+}
+
+/** The same links across the top of a wide screen, where the bottom bar is hidden. */
+export function TopNav() {
+  return (
+    <nav className="hidden items-center gap-6 md:flex" aria-label="Main">
+      {useNavItems().map((it) => (
+        <NavLink
+          key={it.to}
+          to={it.to}
+          end={it.end}
+          onClick={it.to === '/join' ? () => rememberPage() : undefined}
+          className={({ isActive }) =>
+            `border-b-2 py-1 font-display text-base font-medium ${
+              isActive ? 'border-white text-white' : 'border-transparent text-white/85 hover:text-white'
+            }`
+          }
+        >
+          {it.label}
+        </NavLink>
+      ))}
+    </nav>
+  );
+}
+
+export function BottomNav() {
+  const items = useNavItems();
 
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-paper-raised/95 backdrop-blur">
+    <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-rule bg-paper-raised/95 backdrop-blur md:hidden">
       <div className="mx-auto flex max-w-sheet">
         {items.map((it) => (
           <NavLink

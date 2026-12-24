@@ -20,6 +20,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { formatIndex } from '@/lib/handicap';
 import type {
   Entry,
   Format,
@@ -74,6 +75,10 @@ export function useTournaments(
   }, [marketId, statusKey]);
   return rows;
 }
+
+/** A game whose creator never took their own spot has nobody in it to play, so only they see it. */
+export const isJoinable = (t: TournamentWithId, uid: string | undefined) =>
+  !t.isInstant || t.entryIds?.length > 0 || t.createdBy === uid;
 
 /** Tournaments open for entry in any city, for the map. */
 export function useTournamentsAnywhere(): TournamentWithId[] {
@@ -318,16 +323,18 @@ export function useFormat(id: string | undefined): Format | null {
   return fmt;
 }
 
+/** A side's handicap as a golfer reads it. Partners are listed, never added up. */
+export const entryIndexes = (e: Pick<Entry, 'combinedIndex' | 'indexes'>) =>
+  (e.indexes?.length ? e.indexes : [e.combinedIndex]).map(formatIndex).join(' and ');
+
 /** Display name + frozen index for an entry. Prefers the denormalized names
  * (public-page safe); falls back to a users lookup for legacy entries. */
 export function entryDisplay(
   entry: EntryWithId | Entry,
   users: Record<string, User>,
-): { name: string; index: number } {
-  if (entry.teamName) return { name: entry.teamName, index: entry.combinedIndex };
-  if (entry.displayNames?.length) {
-    return { name: entry.displayNames.join(' / '), index: entry.combinedIndex };
-  }
-  const names = entry.userIds.map((uid) => users[uid]?.displayName ?? '-');
-  return { name: names.join(' / '), index: entry.combinedIndex };
+): { name: string; index: number; indexText: string } {
+  const names = entry.displayNames?.length
+    ? entry.displayNames
+    : entry.userIds.map((uid) => users[uid]?.displayName ?? '-');
+  return { name: entry.teamName || names.join(' / '), index: entry.combinedIndex, indexText: entryIndexes(entry) };
 }

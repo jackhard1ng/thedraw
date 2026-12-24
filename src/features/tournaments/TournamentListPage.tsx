@@ -13,8 +13,11 @@ import { Badge, Card, Num, Spinner } from '@/components/ui';
 import type { BadgeTone } from '@/components/ui';
 import { formatCents, itemizeEntry } from '@/lib/money';
 import { formatTeeTime, relativeDays } from '@/lib/format';
+import { formatIndex, rangeLabel } from '@/lib/handicap';
+import { canTake, DEFAULT_GAME_FILTERS, GameFilterBar, type GameFilters } from './GameFilterBar';
 import type { Tournament, TournamentStatus } from '@/types/models';
 import {
+  isJoinable,
   useFormats,
   useTournaments,
   useUserEntries,
@@ -57,10 +60,13 @@ function TournamentCard({
   formatName: string;
   teamSize: number;
 }) {
+  const stake = t.entryFeeCents / teamSize;
+  // A player's own game says who they'd be up against. The format repeats its name.
+  const what = t.isInstant ? (t.gameName && t.gameName !== t.name ? t.gameName : null) : formatName;
   const field = t.entryIds?.length ?? 0;
   const free = t.entryFeeCents === 0;
   const isFull = t.status === 'filled' || (t.status === 'open' && field >= t.maxEntries);
-  const price = itemizeEntry(t.entryFeeCents, t.adminFeePercent, { teamSize, maxEntries: t.maxEntries }).chargeCents;
+  const price = itemizeEntry(stake, t.adminFeePercent, { teamSize: 1, maxEntries: t.maxEntries }).chargeCents;
   return (
     <Card className="p-4">
       <Link to={`/tournaments/${t.id}`} className="block">
@@ -69,7 +75,13 @@ function TournamentCard({
             <p className="truncate font-display text-ink">
               {t.name}
             </p>
-            <p className="text-sm text-ink-soft">{formatName}</p>
+            {what && what !== t.name && <p className="text-sm text-ink-soft">{what}</p>}
+            {t.creatorName && (
+              <p className="text-sm text-ink">
+                {t.creatorName}
+                {t.creatorIndex != null && <Num className="text-ink-soft"> ({formatIndex(t.creatorIndex)})</Num>}
+              </p>
+            )}
           </div>
           <Badge tone={isFull ? 'neutral' : statusTone(t.status)}>{isFull ? 'Full' : STATUS_LABEL[t.status]}</Badge>
         </div>
@@ -77,16 +89,19 @@ function TournamentCard({
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-soft">
           <span>
             {free ? (
-              <span className="text-pine">Free</span>
+              <span className="text-pine">Free to enter</span>
             ) : (
-              <Num className="text-ink">{formatCents(price)}</Num>
-            )}{' '}
-            to enter
+              <>
+                <Num className="text-ink">{formatCents(stake)}</Num> stake{teamSize > 1 ? ' each' : ''},{' '}
+                <Num>{formatCents(price)}</Num> with the fee
+              </>
+            )}
           </span>
           <span>
             <Num>{field}</Num>/<Num>{t.maxEntries}</Num> {teamSize > 1 ? 'teams' : 'players'}
           </span>
           {t.strokes && <span>{STROKES_LABEL[t.strokes]}</span>}
+          {t.eligibility?.indexRange && <span>Handicaps {rangeLabel(t.eligibility.indexRange)}</span>}
           {purseTotal(t) > 0 && (
             <span className="font-medium text-ink">
               <Num>{formatCents(purseTotal(t))}</Num> in prizes
@@ -168,12 +183,18 @@ export function TournamentListPage() {
   const tournaments = useTournaments(marketId, TAB_STATUSES[tab]);
   const formats = useFormats();
 
+  const [filters, setFilters] = useState<GameFilters>(DEFAULT_GAME_FILTERS);
+  const uid = fbUser?.uid;
+  const all = useMemo(
+    () => tournaments?.filter((t) => tab !== 'open' || isJoinable(t, uid)) ?? null,
+    [tournaments, tab, uid],
+  );
   const sorted = useMemo(() => {
-    if (!tournaments) return null;
-    return [...tournaments].sort(
-      (a, b) => a.registrationCloses.toMillis() - b.registrationCloses.toMillis(),
-    );
-  }, [tournaments]);
+    if (!all) return null;
+    return all
+      .filter((t) => tab !== 'open' || canTake(t, formats[t.formatId]?.teamSize ?? 1, filters, profile))
+      .sort((a, b) => a.registrationCloses.toMillis() - b.registrationCloses.toMillis());
+  }, [all, tab, filters, formats, profile]);
 
   return (
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
@@ -215,8 +236,25 @@ export function TournamentListPage() {
         ))}
       </div>
 
+      {tab === 'open' && !!all?.length && (
+        <GameFilterBar filters={filters} setFilters={setFilters} hasIndex={!!profile} />
+      )}
+
       {sorted === null ? (
         <Spinner />
+      ) : sorted.length === 0 && all!.length > 0 ? (
+        <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">
+          <p className="font-display text-ink-soft">No games match those filters</p>
+          <p className="mt-1 text-sm text-ink-soft">Start one the way you want it, and it opens for others to join.</p>
+          <div className="mt-4 flex justify-center gap-3">
+            <Link to="/tournaments/new-game" className="btn-primary">
+              Start a game
+            </Link>
+            <button type="button" className="btn-ghost" onClick={() => setFilters(DEFAULT_GAME_FILTERS)}>
+              Clear filters
+            </button>
+          </div>
+        </div>
       ) : sorted.length === 0 ? (
         <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">
           <p className="font-display text-ink-soft">

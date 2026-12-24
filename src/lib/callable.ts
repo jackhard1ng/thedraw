@@ -99,8 +99,19 @@ export const cancelTournament = httpsCallable<{ tournamentId: string }, { ok: bo
 // Enter: singles or a team (partnerId for a one-off, teamId for a persistent team).
 export const enterTournament = httpsCallable<
   { tournamentId: string; partnerId?: string; teamId?: string; teamName?: string },
-  { entryId: string; clientSecret: string | null; paymentMode: 'authorize' | 'setup' | null }
+  {
+    /** Null when a free team is waiting for the partner to accept (`invited`). */
+    entryId: string | null;
+    clientSecret: string | null;
+    paymentMode: 'authorize' | 'setup' | null;
+    invited?: string;
+  }
 >(functions, 'enterTournament');
+// Paid teams: a partner accepts by opening their own card form.
+export const payMyShare = httpsCallable<
+  { entryId: string },
+  { entryId: string; clientSecret: string | null; paymentMode: 'authorize' | 'setup' }
+>(functions, 'payMyShare');
 // After Stripe Elements succeeds, this verifies with Stripe and flips the
 // entry to its real payment state (authorized / methodSaved).
 export const confirmEntryPayment = httpsCallable<
@@ -306,6 +317,7 @@ export const createInstantEvent = httpsCallable<
     payoutShape: string; // key from the template's allowedPayoutShapes
     name?: string;
     strokes?: 'full' | 'none' | 'either';
+    within?: number | null; // who can join: this close to the creator's handicap
   },
   { tournamentId: string }
 >(functions, 'createInstantEvent');

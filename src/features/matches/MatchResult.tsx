@@ -32,6 +32,7 @@ export function ResultForm({
   myEntryId,
   oppEntryId,
   oppName,
+  team,
   holes,
   paid,
   onError,
@@ -40,6 +41,7 @@ export function ResultForm({
   myEntryId: string;
   oppEntryId: string;
   oppName: string;
+  team: boolean;
   holes: number;
   paid: boolean;
   onError: (m: string | null) => void;
@@ -76,7 +78,7 @@ export function ResultForm({
       <Field label="Who won?" group>
         <Choice
           options={[
-            { value: 'me', label: 'I won' },
+            { value: 'me', label: team ? 'We won' : 'I won' },
             { value: 'opp', label: <span className="truncate">{oppName} won</span> },
           ]}
           value={who}
@@ -109,7 +111,7 @@ export function ResultForm({
       {who && (
         <p className="text-sm text-ink-soft">
           {who === 'me'
-            ? `${oppName} gets 24 hours to confirm or dispute it. If they do nothing, it's final.`
+            ? `${oppName} ${team ? 'get' : 'gets'} 24 hours to confirm or dispute it. If they do nothing, it's final.`
             : `This makes the result final right away${paid ? ` and pays ${oppName}` : ''}. You can't undo it.`}
         </p>
       )}
@@ -119,7 +121,7 @@ export function ResultForm({
         disabled={busy || !who || !margin || (who === 'me' && !photo)}
         onClick={submit}
       >
-        {busy ? 'Sending…' : who === 'opp' ? 'Report my loss' : 'Report the result'}
+        {busy ? 'Sending…' : who === 'opp' ? (team ? 'Report our loss' : 'Report my loss') : 'Report the result'}
       </Button>
     </div>
   );

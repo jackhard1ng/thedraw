@@ -6,7 +6,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, FieldValue, Timestamp, requireAuth, requireOrganizer, getUser, writeLedger } from './shared';
 import { itemizeEntry } from './engine/money';
-import { refundIntent, stripeEnabled } from './lib/stripe';
+import { refundShares, type PayableEntry } from './entrypay';
 import { finalizeMatch } from './matches';
 import { maybeCompleteTournament } from './completion';
 import { parseMargin, loserOf } from './engine/scoring';
@@ -108,17 +108,16 @@ export const voidUnplayedMatch = onCall<{ matchId: string; note?: string }>(asyn
     throw new HttpsError('failed-precondition', 'Only a single-match event can be voided. Rule a winner for a bracket match.');
   }
   const format = (await db.doc(`formats/${t.formatId}`).get()).data() as { teamSize?: number } | undefined;
-  const { chargeCents } = itemizeEntry(t.entryFeeCents ?? 0, t.adminFeePercent ?? 0, {
+  const teamCharge = itemizeEntry(t.entryFeeCents ?? 0, t.adminFeePercent ?? 0, {
     teamSize: format?.teamSize ?? 1,
     maxEntries: t.maxEntries,
-  });
+  }).chargeCents;
   for (const d of live) {
-    const e = d.data() as { paymentStatus: string; paymentIntentId?: string | null; userIds: string[] };
-    if (e.paymentStatus === 'captured' && e.paymentIntentId && stripeEnabled()) {
-      await refundIntent(e.paymentIntentId, `refund-${d.id}`);
+    const e = d.data() as PayableEntry & { userIds: string[] };
+    for (const back of await refundShares(d.id, e, true)) {
       await writeLedger(
-        { type: 'refund', amountCents: chargeCents, fromUserId: null, toUserId: e.userIds[0], tournamentId: match.tournamentId, matchId: req.data.matchId, stripeRef: e.paymentIntentId, note: 'match voided by organizer, full refund' },
-        `voidrefund_${d.id}`,
+        { type: 'refund', amountCents: e.shares ? teamCharge / Object.keys(e.shares).length : teamCharge, fromUserId: null, toUserId: back.uid, tournamentId: match.tournamentId, matchId: req.data.matchId, stripeRef: back.paymentIntentId, note: 'match voided by organizer, full refund' },
+        `voidrefund_${d.id}${e.shares ? `_${back.uid}` : ''}`,
       );
     }
     await d.ref.update({ paymentStatus: t.entryFeeCents > 0 && e.paymentStatus === 'captured' ? 'refunded' : e.paymentStatus });

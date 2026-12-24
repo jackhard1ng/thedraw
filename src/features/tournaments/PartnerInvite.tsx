@@ -18,6 +18,9 @@ export interface PartnerInviteDoc {
   captainName: string;
   partnerId: string | null;
   partnerName: string | null;
+  /** Picked by name from the search, so only they can accept. */
+  invitedId?: string | null;
+  invitedName?: string | null;
   status: 'open' | 'accepted';
 }
 
@@ -88,7 +91,7 @@ export function InviteFriend({
         Send them a link. They make a free account and they're on your team.{' '}
         {free
           ? "You're both entered as soon as they accept."
-          : "We'll text you when they accept, then you pay to lock in your spot."}{' '}
+          : "We'll text you when they accept. Then you pay your half, and they pay theirs."}{' '}
         Your spot isn't held until then.
       </p>
       <Button variant="ghost" className="mt-3 w-full" disabled={busy} onClick={send}>
@@ -125,7 +128,7 @@ export function AcceptInvite({ inviteId, eventName }: { inviteId: string; eventN
 
   if (invite === undefined || (invite && invite.captainId === fbUser?.uid)) return null;
   const mine = !!fbUser && invite?.partnerId === fbUser.uid;
-  if (!invite || (invite.status === 'accepted' && !mine)) {
+  if (!invite || (fbUser && invite.invitedId && invite.invitedId !== fbUser.uid) || (invite.status === 'accepted' && !mine)) {
     return (
       <Card className="mt-4 p-4">
         <p className="text-sm text-ink">This invite has already been used or is no longer valid.</p>

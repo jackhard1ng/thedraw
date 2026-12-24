@@ -37,6 +37,7 @@ export {
   cancelTournament,
   enterTournament,
   confirmEntryPayment,
+  payMyShare,
   withdrawEntry,
   closeRegistration,
 } from './tournaments';

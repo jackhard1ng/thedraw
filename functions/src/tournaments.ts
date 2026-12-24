@@ -20,12 +20,10 @@ import {
   requireOrganizer,
   requirePromoter,
   getUser,
-  getPrivate,
-  setPrivate,
+  type UserDoc,
   addThreadMembers,
   removeThreadMembers,
   deriveStats,
-  writeLedger,
   mostPlayed,
 } from './shared';
 import {
@@ -37,22 +35,25 @@ import {
 import { isStake, itemizeEntry, VERIFIED_STAKE_CENTS } from './engine/money';
 import { createBracketMatches, createPodMatches, createScorecards, netAllowanceFor } from './lib/matchgen';
 import { makePods } from './engine/pods';
+import { stripeEnabled } from './lib/stripe';
 import {
-  authorizeEntryFee,
-  captureIntent,
-  chargeSavedMethod,
-  createSetupIntent,
-  refundIntent,
-  retrievePaymentIntent,
-  retrieveSetupIntent,
-  voidIntent,
-  ensureCustomer,
-  stripeEnabled,
-} from './lib/stripe';
+  captureShares,
+  checkPayment,
+  DeclinedShare,
+  openPayment,
+  overallStatus,
+  READY,
+  refundShares,
+  sharePatch,
+  voidShares,
+  type PayableEntry,
+  type Share,
+} from './entrypay';
 import { fillFromWaitlist } from './attendance';
 import { notify } from './lib/notify';
 
 interface FormatDoc {
+  handicapAllowance?: unknown;
   id: string;
   teamSize: number;
   scoring: string;
@@ -60,6 +61,51 @@ interface FormatDoc {
   rounds?: number;
   designatedCourses?: string[];
   eligibleForMoney: boolean;
+}
+
+/** Whether anyone gets strokes, so a made-up handicap would be worth money. */
+export function usesStrokes(
+  format: { scoring: string; handicapAllowance?: unknown },
+  strokes: string | undefined,
+  net = false,
+): boolean {
+  if (strokes === 'none') return false;
+  const allowance = format.handicapAllowance as { type?: string } | null | undefined;
+  if (allowance?.type === 'none') return false;
+  return net || format.scoring === 'matchPlay' || allowance != null;
+}
+
+export const isGhinVerified = (u: { handicap: { source: string; verifiedAt: unknown } }) =>
+  u.handicap.source === 'ghin' && !!u.handicap.verifiedAt;
+
+const GAP_MS = 4 * 3_600_000;
+
+/** Nobody can be in two games at once: another one within 4 hours stops the entry. */
+export async function assertFree(uid: string, startsAt: number, exceptId: string | null, who: 'you' | 'partner' = 'you') {
+  const mine = await db.collection('entries').where('userIds', 'array-contains', uid).get();
+  const ids = [
+    ...new Set(
+      mine.docs
+        .map((d) => d.data() as { tournamentId: string; status: string })
+        .filter((e) => e.status === 'active' && e.tournamentId !== exceptId)
+        .map((e) => e.tournamentId),
+    ),
+  ];
+  if (ids.length === 0) return;
+  const games = await db.getAll(...ids.map((id) => db.doc(`tournaments/${id}`)));
+  const clash = games.some((g) => {
+    const t = g.data() as { status: string; startsAt?: Timestamp } | undefined;
+    if (!t?.startsAt || !['open', 'filled', 'closing', 'inProgress'].includes(t.status)) return false;
+    return Math.abs(t.startsAt.toMillis() - startsAt) < GAP_MS;
+  });
+  if (clash) {
+    throw new HttpsError(
+      'failed-precondition',
+      who === 'you'
+        ? 'You’re already in a game around that time. Leave that one first, or pick another time.'
+        : 'Your partner is already in a game around that time.',
+    );
+  }
 }
 
 async function getFormat(formatId: string): Promise<FormatDoc> {
@@ -192,16 +238,18 @@ export const createTournament = onCall(async (req) => {
   // lowest score wins, there is nothing to fake (Jack's rule).
   const indexLoadBearing =
     (d.eligibility?.indexRange ?? null) != null ||
-    format.scoring === 'matchPlay' ||
-    (format as { handicapAllowance?: unknown }).handicapAllowance != null ||
-    d.divisionMode !== 'grossOnly';
+    d.divisionMode !== 'grossOnly' ||
+    usesStrokes(format, d.strokes);
 
   const base = isPaid ? DEFAULT_PAID_ELIGIBILITY : FREE_ELIGIBILITY;
   const eligibility: EligibilityRules = {
     ...base,
-    ...(isPaid && !indexLoadBearing ? { requiresVerifiedIndex: false } : {}),
-    ...(isPaid && d.entryFeeCents / format.teamSize >= VERIFIED_STAKE_CENTS ? { requiresGhinVerified: true } : {}),
     ...(d.eligibility ?? {}),
+    // Last, so nothing above can loosen it: money on a handicap needs a checked one.
+    ...(isPaid && !indexLoadBearing ? { requiresVerifiedIndex: false } : {}),
+    ...(isPaid && (indexLoadBearing || d.entryFeeCents / format.teamSize >= VERIFIED_STAKE_CENTS)
+      ? { requiresGhinVerified: true }
+      : {}),
   };
 
   const ref = db.collection('tournaments').doc();
@@ -282,7 +330,21 @@ interface EntryRequest {
   teamName?: string;
 }
 
-export const enterTournament = onCall<EntryRequest>(async (req) => enterFor(requireAuth(req.auth), req.data));
+export const enterTournament = onCall<EntryRequest>(async (req) => {
+  const uid = requireAuth(req.auth);
+  const { tournamentId, partnerId, teamName } = req.data;
+  // A free team has no card to ask for, so the partner is asked directly. On a
+  // paid one, accepting is paying their own half (payMyShare).
+  if (partnerId) {
+    const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as { entryFeeCents: number } | undefined;
+    if (t?.entryFeeCents === 0) {
+      const { askPartner } = await import('./partners');
+      const inviteId = await askPartner(uid, tournamentId, partnerId, teamName);
+      return { entryId: null, clientSecret: null, paymentMode: null, invited: inviteId };
+    }
+  }
+  return enterFor(uid, req.data);
+});
 
 /** Skins are decided hole by hole, so totals and missing holes work differently. */
 export async function isSkinsEvent(tournamentId: string): Promise<boolean> {
@@ -290,6 +352,10 @@ export async function isSkinsEvent(tournamentId: string): Promise<boolean> {
   if (!t?.formatId) return false;
   return ((await db.doc(`formats/${t.formatId}`).get()).data() as { scoring?: string } | undefined)?.scoring === 'skins';
 }
+
+/** What one player puts in: a team's entry is quoted per side, and each partner pays half. */
+const perPlayer = (t: { entryFeeCents: number; adminFeePercent: number; maxEntries: number }, teamSize: number) =>
+  itemizeEntry(t.entryFeeCents / teamSize, t.adminFeePercent, { teamSize: 1, maxEntries: t.maxEntries });
 
 /** Enter `uid` as captain. Also used when a partner accepts an invite to a free event. */
 export async function enterFor(uid: string, { tournamentId, partnerId, teamId, teamName }: EntryRequest) {
@@ -335,26 +401,29 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
   }
 
   const isPaid = t.entryFeeCents > 0;
-  const stats = await deriveStats(uid, now);
-  const elig = checkEligibility(
-    {
-      displayName: user.displayName,
-      age: user.age,
-      isAdult: (user as { isAdult?: boolean }).isAdult,
-      status: user.status,
-      handicap: {
-        index: user.handicap.index,
-        source: user.handicap.source,
-        verifiedAtMs: user.handicap.verifiedAt ? user.handicap.verifiedAt.toMillis() : null,
+  const startsAt = (t as { startsAt?: Timestamp }).startsAt?.toMillis();
+  const problems = async (id: string, u: UserDoc) =>
+    checkEligibility(
+      {
+        displayName: u.displayName,
+        age: u.age,
+        isAdult: u.isAdult,
+        status: u.status,
+        handicap: {
+          index: u.handicap.index,
+          source: u.handicap.source,
+          verifiedAtMs: u.handicap.verifiedAt ? u.handicap.verifiedAt.toMillis() : null,
+        },
+        stripeCustomerId: null, // unused: cards are collected inline at entry
       },
-      stripeCustomerId: null, // unused: cards are collected inline at entry
-    },
-    t.eligibility,
-    isPaid,
-    stats,
-    now,
-  );
-  if (!elig.eligible) throw new HttpsError('failed-precondition', elig.reasons.join(' '));
+      t.eligibility,
+      isPaid,
+      await deriveStats(id, now),
+      now,
+    ).reasons;
+  const mine = await problems(uid, user);
+  if (mine.length > 0) throw new HttpsError('failed-precondition', mine.join(' '));
+  if (startsAt) await assertFree(uid, startsAt, tournamentId);
 
   const format = await getFormat(t.formatId);
 
@@ -377,15 +446,20 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
   if (format.teamSize > 1) {
     if (!partnerId) throw new HttpsError('invalid-argument', 'This format needs a partner.');
     const partner = await getUser(partnerId);
+    if (partnerId === uid) throw new HttpsError('invalid-argument', 'Pick a partner other than yourself.');
     if (partner.status === 'banned') throw new HttpsError('failed-precondition', 'Partner is not eligible.');
+    const [x, y] = await Promise.all([db.doc(`blocks/${uid}_${partnerId}`).get(), db.doc(`blocks/${partnerId}_${uid}`).get()]);
+    if (x.exists || y.exists) throw new HttpsError('permission-denied', 'You can’t enter with this player.');
+    // The same rules for both: a partner's handicap moves the strokes too.
+    const theirs = await problems(partnerId, partner);
+    if (theirs.length > 0) {
+      throw new HttpsError('failed-precondition', `${partner.displayName} can’t enter yet. ${theirs.join(' ')}`);
+    }
+    if (startsAt) await assertFree(partnerId, startsAt, tournamentId, 'partner');
     userIds.push(partnerId);
     displayNames.push(partner.displayName);
     indexes.push(effIndex(partner));
     combinedIndex = effIndex(user) + effIndex(partner); // frozen sum (§4)
-  }
-
-  if (partnerId && partnerId === uid) {
-    throw new HttpsError('invalid-argument', 'Pick a partner other than yourself.');
   }
 
   const entryRef = db.collection('entries').doc();
@@ -421,6 +495,10 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
       seed: 0,
       paymentIntentId: null,
       paymentStatus: isPaid ? 'pending' : 'captured',
+      // One share per partner. Each pays their own; see entrypay.ts.
+      ...(isPaid && players.length > 1
+        ? { shares: Object.fromEntries(players.map((p) => [p, { paymentStatus: 'pending' }])) }
+        : {}),
       status: 'active',
       createdAt: Timestamp.now(),
     });
@@ -442,46 +520,23 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
       await backOutEntry(tournamentId, entryRef.id);
       throw new HttpsError('failed-precondition', 'Payments are not configured yet.');
     }
-    const AUTH_HOLD_MAX_MS = 5 * 86_400_000;
-    const closesMs = (t.registrationCloses as Timestamp).toMillis();
-    paymentMode = closesMs - Date.now() > AUTH_HOLD_MAX_MS ? 'setup' : 'authorize';
     // EVERYTHING that can fail is inside the try, so a failure backs the entry
     // out instead of leaving a 'pending' phantom that holds a seat.
     try {
-      const priv = await getPrivate(uid);
-      const customerId = await ensureCustomer(priv.stripeCustomerId, {
+      const opened = await openPayment({
         uid,
-        phone: priv.phone,
         name: user.displayName,
+        amountCents: perPlayer(t, format.teamSize).chargeCents,
+        closesMs: t.registrationCloses.toMillis(),
+        tournamentId,
+        entryId: entryRef.id,
       });
-      if (customerId !== priv.stripeCustomerId) {
-        await setPrivate(uid, { stripeCustomerId: customerId });
-      }
-      if (paymentMode === 'authorize') {
-        const pi = await authorizeEntryFee({
-          amountCents: itemizeEntry(t.entryFeeCents, t.adminFeePercent, {
-            teamSize: format.teamSize,
-            maxEntries: t.maxEntries,
-          }).chargeCents,
-          customerId,
-          tournamentId,
-          entryId: entryRef.id,
-        });
-        clientSecret = pi.client_secret ?? null;
-        await entryRef.update({
-          paymentIntentId: pi.id,
-          paymentStatus: 'pendingAuthorization',
-          paymentMode,
-        });
-      } else {
-        const si = await createSetupIntent(customerId);
-        clientSecret = si.client_secret ?? null;
-        await entryRef.update({
-          setupIntentId: si.id,
-          paymentStatus: 'pendingAuthorization',
-          paymentMode,
-        });
-      }
+      clientSecret = opened.clientSecret;
+      paymentMode = opened.paymentMode;
+      await entryRef.update({
+        ...sharePatch({ captainId: uid, paymentStatus: '', ...(players.length > 1 ? { shares: {} } : {}) }, uid, opened.share),
+        paymentStatus: 'pendingAuthorization',
+      });
     } catch (e) {
       await backOutEntry(tournamentId, entryRef.id);
       throw new HttpsError('internal', `Payment setup failed: ${(e as Error).message}`);
@@ -505,46 +560,98 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
 // Verifies against Stripe (never trusts the client) and flips the entry to its
 // real payment state. An entry left at pendingAuthorization lapses at close.
 // ---------------------------------------------------------------------------
+type EntryDoc = PayableEntry & {
+  tournamentId: string;
+  userIds: string[];
+  displayNames: string[];
+  status: string;
+};
+
 export const confirmEntryPayment = onCall<{ entryId: string }>(async (req) => {
   const uid = requireAuth(req.auth);
   const eRef = db.doc(`entries/${req.data.entryId}`);
-  const e = (await eRef.get()).data() as
-    | {
-        tournamentId: string;
-        captainId: string;
-        paymentMode?: 'authorize' | 'setup';
-        paymentIntentId: string | null;
-        setupIntentId?: string;
-        paymentStatus: string;
-      }
-    | undefined;
+  const e = (await eRef.get()).data() as EntryDoc | undefined;
   if (!e) throw new HttpsError('not-found', 'Entry not found.');
-  if (e.captainId !== uid) throw new HttpsError('permission-denied', 'Not your entry.');
-  if (e.paymentStatus !== 'pendingAuthorization') return { status: e.paymentStatus };
+  const share: Share | undefined = e.shares ? e.shares[uid] : e.captainId === uid ? e : undefined;
+  if (!share) throw new HttpsError('permission-denied', 'Not your entry.');
+  if (e.status !== 'active') throw new HttpsError('failed-precondition', 'This spot was already released.');
+  if (share.paymentStatus !== 'pendingAuthorization') return { status: share.paymentStatus };
 
-  if (e.paymentMode === 'setup' && e.setupIntentId) {
-    const si = await retrieveSetupIntent(e.setupIntentId);
-    if (si.status !== 'succeeded' || !si.payment_method) {
-      throw new HttpsError('failed-precondition', 'Card was not saved. Try again.');
+  const paid = await checkPayment(share);
+  if (!paid) throw new HttpsError('failed-precondition', 'Payment was not completed. Try again.');
+
+  // Two partners can finish at the same moment, so the team's own status is
+  // worked out from both shares inside the transaction.
+  const { teamReady } = await db.runTransaction(async (tx) => {
+    const cur = (await tx.get(eRef)).data() as EntryDoc | undefined;
+    if (!cur || cur.status !== 'active') throw new HttpsError('failed-precondition', 'This spot was already released.');
+    if (!cur.shares) {
+      tx.update(eRef, { ...paid });
+      return { teamReady: true };
     }
-    await eRef.update({
-      paymentStatus: 'methodSaved',
-      paymentMethodId: typeof si.payment_method === 'string' ? si.payment_method : si.payment_method.id,
+    const shares = { ...cur.shares, [uid]: { ...cur.shares[uid], ...paid } };
+    const status = overallStatus(shares);
+    tx.update(eRef, {
+      ...sharePatch(cur, uid, paid),
+      paymentStatus: status,
+      // The partner's day to answer starts once the captain is really in.
+      ...(uid === cur.captainId ? { askedAt: Timestamp.now() } : {}),
     });
-    await maybeLockWhenFull(e.tournamentId); // last paid seat → lock now (#2)
-    return { status: 'methodSaved' };
-  }
+    return { teamReady: status === 'authorized' };
+  });
 
-  if (e.paymentIntentId) {
-    const pi = await retrievePaymentIntent(e.paymentIntentId);
-    if (pi.status !== 'requires_capture') {
-      throw new HttpsError('failed-precondition', 'Payment was not completed. Try again.');
-    }
-    await eRef.update({ paymentStatus: 'authorized' });
-    await maybeLockWhenFull(e.tournamentId); // last paid seat → lock now (#2)
-    return { status: 'authorized' };
+  if (e.shares) {
+    const t = (await db.doc(`tournaments/${e.tournamentId}`).get()).data() as { name: string };
+    const other = e.userIds.find((u) => u !== uid)!;
+    const myName = e.displayNames[e.userIds.indexOf(uid)];
+    await notify({
+      userId: other,
+      title: teamReady ? `Your team is in` : `${myName} wants you as a partner`,
+      body: teamReady
+        ? `You and ${myName} have both paid your half for ${t.name}.`
+        : `${myName} put you on their team for ${t.name} and paid their half. Accept and pay yours within 24 hours, or say no.`,
+      deadlineCritical: true,
+      link: `/tournaments/${e.tournamentId}`,
+    });
   }
-  throw new HttpsError('failed-precondition', 'No payment on this entry.');
+  if (teamReady) await maybeLockWhenFull(e.tournamentId); // last paid seat → lock now (#2)
+  return { status: paid.paymentStatus as string };
+});
+
+/** A partner accepting a paid team: opens the card form for their own half. */
+export const payMyShare = onCall<{ entryId: string }>(async (req) => {
+  const uid = requireAuth(req.auth);
+  const user = await requireActive(uid);
+  const eRef = db.doc(`entries/${req.data.entryId}`);
+  const e = (await eRef.get()).data() as EntryDoc | undefined;
+  const share = e?.shares?.[uid];
+  if (!e || !share) throw new HttpsError('permission-denied', 'Not your entry.');
+  if (e.status !== 'active') throw new HttpsError('failed-precondition', 'This spot was already released.');
+  if (READY.includes(share.paymentStatus)) throw new HttpsError('failed-precondition', 'You already paid your half.');
+  if (!stripeEnabled()) throw new HttpsError('failed-precondition', 'Payments are not configured yet.');
+  const t = (await db.doc(`tournaments/${e.tournamentId}`).get()).data() as {
+    status: string;
+    formatId: string;
+    entryFeeCents: number;
+    adminFeePercent: number;
+    maxEntries: number;
+    registrationCloses: Timestamp;
+    startsAt?: Timestamp;
+  };
+  if (t.status !== 'open') throw new HttpsError('failed-precondition', 'Registration is closed.');
+  if (t.startsAt) await assertFree(uid, t.startsAt.toMillis(), e.tournamentId);
+  // A form they opened and closed before leaves nothing behind.
+  await voidShares(eRef.id, { ...e, shares: { [uid]: share } });
+  const opened = await openPayment({
+    uid,
+    name: user.displayName,
+    amountCents: perPlayer(t, (await getFormat(t.formatId)).teamSize).chargeCents,
+    closesMs: t.registrationCloses.toMillis(),
+    tournamentId: e.tournamentId,
+    entryId: eRef.id,
+  });
+  await eRef.update(sharePatch(e, uid, opened.share));
+  return { entryId: eRef.id, clientSecret: opened.clientSecret, paymentMode: opened.paymentMode };
 });
 
 async function backOutEntry(tournamentId: string, entryId: string) {
@@ -552,35 +659,41 @@ async function backOutEntry(tournamentId: string, entryId: string) {
   await db.doc(`entries/${entryId}`).delete();
 }
 
+/** Either partner can pull the team out before entries close, including to say no to an invite. */
 export const withdrawEntry = onCall<{ entryId: string }>(async (req) => {
   const uid = requireAuth(req.auth);
   const eRef = db.doc(`entries/${req.data.entryId}`);
-  const e = (await eRef.get()).data() as
-    | { tournamentId: string; captainId: string; paymentIntentId: string | null; paymentStatus: string }
-    | undefined;
+  const e = (await eRef.get()).data() as EntryDoc | undefined;
   if (!e) throw new HttpsError('not-found', 'Entry not found.');
-  if (e.captainId !== uid) throw new HttpsError('permission-denied', 'Only the captain can withdraw.');
-  const t = (await db.doc(`tournaments/${e.tournamentId}`).get()).data() as { status: string } | undefined;
+  if (!e.userIds.includes(uid)) throw new HttpsError('permission-denied', 'Not your entry.');
+  if (e.status !== 'active') return { ok: true };
+  const t = (await db.doc(`tournaments/${e.tournamentId}`).get()).data() as { status: string; name: string } | undefined;
   if (t?.status !== 'open') throw new HttpsError('failed-precondition', 'Too late to withdraw.');
 
-  if (
-    e.paymentIntentId &&
-    (e.paymentStatus === 'authorized' || e.paymentStatus === 'pendingAuthorization') &&
-    stripeEnabled()
-  ) {
-    try {
-      await voidIntent(e.paymentIntentId); // release the hold; no charge
-    } catch (err) {
-      // The withdrawal still stands; the hold falls off on its own within days.
-      console.error(`void on withdraw failed for ${req.data.entryId}: ${(err as Error).message}`);
-    }
+  await releaseEntry(req.data.entryId, e, {});
+  const paid = Object.values(e.shares ?? {}).some((s) => READY.includes(s.paymentStatus));
+  for (const other of e.userIds.filter((u) => u !== uid)) {
+    // A partner who was never asked yet has nothing to hear about.
+    if (e.shares && !paid) continue;
+    await notify({
+      userId: other,
+      title: `Your team is out of ${t.name}`,
+      body: `${e.displayNames[e.userIds.indexOf(uid)] ?? 'Your partner'} pulled out, so your spot was released.${e.shares ? ' You were not charged.' : ''} You can enter again with someone else.`,
+      deadlineCritical: true,
+      link: `/tournaments/${e.tournamentId}`,
+    });
   }
-  await db.doc(`tournaments/${e.tournamentId}`).update({ entryIds: FieldValue.arrayRemove(req.data.entryId) });
-  await eRef.update({ status: 'withdrawn' });
-  await removeThreadMembers(e.tournamentId, (e as unknown as { userIds?: string[] }).userIds ?? [uid]);
   await fillFromWaitlist(e.tournamentId);
   return { ok: true };
 });
+
+/** Give the seat back and let go of every hold. */
+export async function releaseEntry(entryId: string, e: PayableEntry & { tournamentId: string; userIds: string[] }, why: Record<string, unknown>) {
+  await voidShares(entryId, e);
+  await db.doc(`tournaments/${e.tournamentId}`).update({ entryIds: FieldValue.arrayRemove(entryId) });
+  await db.doc(`entries/${entryId}`).update({ status: 'withdrawn', ...why });
+  await removeThreadMembers(e.tournamentId, e.userIds);
+}
 
 // ---------------------------------------------------------------------------
 // closeRegistration — capture or void, seed, and build the draw. Normally fired
@@ -610,7 +723,7 @@ async function maybeLockWhenFull(tournamentId: string) {
   const snap = await db.collection('entries').where('tournamentId', '==', tournamentId).where('status', '==', 'active').get();
   if (snap.size < t.maxEntries) return;
   const ready = snap.docs.filter((d) =>
-    ['authorized', 'methodSaved', 'captured'].includes((d.data() as { paymentStatus: string }).paymentStatus),
+    READY.includes((d.data() as { paymentStatus: string }).paymentStatus),
   );
   if (ready.length < t.maxEntries) return;
   await runClose(tournamentId);
@@ -645,22 +758,23 @@ export async function runClose(tournamentId: string) {
   // committed money, so they don't count toward the field and aren't seeded.
   // ANY status that isn't payment-ready lapses (incl. a 'pending' left by a
   // setup failure), so no seat counts a fee that was never collected.
-  const READY = ['authorized', 'methodSaved', 'captured'];
   if (isPaid) {
     const lapsed = entries.filter((e) => !READY.includes(e.paymentStatus));
     for (const e of lapsed) {
-      if (e.paymentIntentId && stripeEnabled()) {
-        try { await voidIntent(e.paymentIntentId); } catch { /* nothing was held */ }
-      }
+      await voidShares(e.id, e);
       await db.doc(`entries/${e.id}`).update({ status: 'withdrawn', paymentStatus: 'lapsed' });
       await tRef.update({ entryIds: FieldValue.arrayRemove(e.id) });
-      await notify({
-        userId: e.captainId,
-        title: `${t.name}: entry dropped`,
-        body: 'Your card details were never completed, so your spot was released. You were not charged.',
-        deadlineCritical: true,
-        link: `/tournaments/${tournamentId}`,
-      });
+      for (const u of e.userIds as string[]) {
+        await notify({
+          userId: u,
+          title: `${t.name}: entry dropped`,
+          body: e.shares
+            ? 'Both partners have to pay their half before entries close, so your spot was released. You were not charged.'
+            : 'Your card details were never completed, so your spot was released. You were not charged.',
+          deadlineCritical: true,
+          link: `/tournaments/${tournamentId}`,
+        });
+      }
     }
     entries = entries.filter((e) => READY.includes(e.paymentStatus));
   }
@@ -679,10 +793,7 @@ export async function runClose(tournamentId: string) {
     return;
   }
 
-  const { prizeCents, adminCents, chargeCents } = itemizeEntry(t.entryFeeCents, t.adminFeePercent, {
-    teamSize: (await getFormat(t.formatId)).teamSize,
-    maxEntries: t.maxEntries,
-  });
+  const teamSize = (await getFormat(t.formatId)).teamSize;
 
   // Collect the money — capture holds, charge saved methods. Per-entry
   // isolation: one declined card drops THAT entry, never jams the event.
@@ -690,43 +801,28 @@ export async function runClose(tournamentId: string) {
     const paidOk: typeof entries = [];
     for (const e of entries) {
       try {
-        let stripeRef = '';
-        if (e.paymentStatus === 'authorized' && e.paymentIntentId) {
-          await captureIntent(e.paymentIntentId, `capture-${e.id}`); // idempotent
-          stripeRef = e.paymentIntentId;
-        } else if (e.paymentStatus === 'methodSaved' && e.paymentMethodId) {
-          const captainPriv = await getPrivate(e.captainId);
-          const pi = await chargeSavedMethod({
-            amountCents: chargeCents,
-            customerId: captainPriv.stripeCustomerId as string,
-            paymentMethodId: e.paymentMethodId,
-            tournamentId,
-            entryId: e.id,
-          });
-          stripeRef = pi.id;
-          // Keep the in-memory entry in sync too: the refund path below reads it.
-          e.paymentIntentId = pi.id;
-          await db.doc(`entries/${e.id}`).update({ paymentIntentId: pi.id });
-        } else if (e.paymentStatus === 'captured') {
-          paidOk.push(e); // already collected (retry-safe)
-          continue;
-        } else {
-          continue;
-        }
-        await db.doc(`entries/${e.id}`).update({ paymentStatus: 'captured' });
-        await writeLedger({ type: 'entryFee', amountCents: prizeCents, fromUserId: e.captainId, toUserId: null, tournamentId, matchId: null, stripeRef, note: 'entry → prize fund' });
-        await writeLedger({ type: 'adminFee', amountCents: adminCents, fromUserId: e.captainId, toUserId: null, tournamentId, matchId: null, stripeRef, note: 'entry → administration' });
+        // An entry with no shares is paid by one person, whatever its size.
+        const cost = e.shares
+          ? perPlayer(t, teamSize)
+          : itemizeEntry(t.entryFeeCents, t.adminFeePercent, { teamSize, maxEntries: t.maxEntries });
+        await captureShares(tournamentId, e.id, e, cost);
         paidOk.push(e);
       } catch (err) {
         await db.doc(`entries/${e.id}`).update({ status: 'withdrawn', paymentStatus: 'captureFailed' });
         await tRef.update({ entryIds: FieldValue.arrayRemove(e.id) });
-        await notify({
-          userId: e.captainId,
-          title: `${t.name}: card declined`,
-          body: 'Your entry fee could not be collected, so your spot was released. Update your card and re-enter if registration reopens.',
-          deadlineCritical: true,
-          link: `/tournaments/${tournamentId}`,
-        });
+        const whose = err instanceof DeclinedShare ? err.uid : e.captainId;
+        for (const u of e.userIds as string[]) {
+          await notify({
+            userId: u,
+            title: `${t.name}: card declined`,
+            body:
+              u === whose
+                ? 'Your entry fee could not be collected, so your spot was released. Update your card and re-enter if registration reopens.'
+                : 'Your partner’s card was declined, so your team’s spot was released. You get back anything you paid.',
+            deadlineCritical: true,
+            link: `/tournaments/${tournamentId}`,
+          });
+        }
         console.error(`capture failed for entry ${e.id}: ${(err as Error).message}`);
       }
     }
@@ -736,12 +832,9 @@ export async function runClose(tournamentId: string) {
     // charged and cancel. Nobody pays for an event that didn't run.
     if (entries.length < t.minEntries) {
       for (const e of entries) {
-        const piId = e.paymentIntentId as string | null;
-        if (piId) {
-          try { await refundIntent(piId); } catch (err) { console.error(`refund failed for ${e.id}: ${(err as Error).message}`); }
-        }
+        await refundShares(e.id, e);
         await db.doc(`entries/${e.id}`).update({ paymentStatus: 'refunded' });
-        await notify({ userId: e.captainId, title: `${t.name} cancelled`, body: 'Too many payment failures left the field short. Your full payment was refunded, fee included.', deadlineCritical: true, link: `/tournaments/${tournamentId}` });
+        for (const u of e.userIds as string[]) await notify({ userId: u, title: `${t.name} cancelled`, body: 'Too many payment failures left the field short. Your full payment was refunded, fee included.', deadlineCritical: true, link: `/tournaments/${tournamentId}` });
       }
       await tRef.update({ status: 'cancelled' });
       return;
@@ -909,16 +1002,6 @@ async function voidAllAuthorizations(tournamentId: string) {
   if (!stripeEnabled()) return;
   const entries = await db.collection('entries').where('tournamentId', '==', tournamentId).get();
   for (const d of entries.docs) {
-    const e = d.data() as { paymentIntentId: string | null; paymentStatus: string };
-    if (
-      e.paymentIntentId &&
-      (e.paymentStatus === 'authorized' || e.paymentStatus === 'pendingAuthorization')
-    ) {
-      try {
-        await voidIntent(e.paymentIntentId);
-      } catch (err) {
-        console.error(`void failed for ${d.id}: ${(err as Error).message}`);
-      }
-    }
+    await voidShares(d.id, d.data() as PayableEntry);
   }
 }

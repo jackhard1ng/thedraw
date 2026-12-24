@@ -22,8 +22,9 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, Timestamp, requireAuth, requireActive, requirePromoter, addThreadMembers } from './shared';
 import { isDaylightTeeTime } from './engine/scheduling';
+import { assertFree, isGhinVerified, usesStrokes } from './tournaments';
 import { isStake, VERIFIED_STAKE_CENTS } from './engine/money';
-import { HIGH_STAKES_ELIGIBILITY, DEFAULT_PAID_ELIGIBILITY, FREE_ELIGIBILITY } from './engine/eligibility';
+import { rangeLabel, HIGH_STAKES_ELIGIBILITY, DEFAULT_PAID_ELIGIBILITY, FREE_ELIGIBILITY } from './engine/eligibility';
 
 /** Payout shape presets (addendum §3). Keys are the template's allowed list. */
 export const PAYOUT_SHAPES: Record<string, { place: number; sharePercent: number }[]> = {
@@ -72,10 +73,13 @@ export const createInstantEvent = onCall<{
    * you before the first tee. Everything else is on or off.
    */
   strokes?: 'full' | 'none' | 'either';
+  /** Only players this close to the creator's handicap can join. Leave out for anyone. */
+  within?: number | null;
 }>(async (req) => {
   const uid = requireAuth(req.auth);
   const user = await requireActive(uid);
-  const { templateId, placeId, startsAt, entryFeeCents, payoutShape, strokes = 'full' } = req.data;
+  const { templateId, placeId, startsAt, entryFeeCents, payoutShape, within = null } = req.data;
+  const asked = req.data.strokes ?? 'full';
 
   const tpl = (await db.doc(`eventTemplates/${templateId}`).get()).data() as TemplateDoc | undefined;
   if (!tpl || !tpl.active) throw new HttpsError('not-found', 'Template not available.');
@@ -120,16 +124,37 @@ export const createInstantEvent = onCall<{
   }
 
   const format = (await db.doc(`formats/${tpl.formatId}`).get()).data() as
-    | { scoring: string; handicapAllowance: { type?: string } | { percent?: number } | null; teamSize?: number }
+    | { scoring: string; handicapAllowance: { type?: string } | null; teamSize?: number }
     | undefined;
   const teamSize = Math.max(1, format?.teamSize ?? 1);
   if (entryFeeCents > 0 && !isStake(entryFeeCents, teamSize)) {
     throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200 a player.');
   }
   const isMatch = format?.scoring === 'matchPlay' && tpl.fieldSize === 2;
-  if (!['full', 'none', 'either'].includes(strokes) || (strokes === 'either' && !isMatch)) {
+  if (!['full', 'none', 'either'].includes(asked) || (asked === 'either' && !isMatch)) {
     throw new HttpsError('invalid-argument', 'Say whether the game is played with strokes.');
   }
+  // A game whose format gives no strokes says so, whatever was asked for.
+  const strokes = format && usesStrokes(format, asked, !!tpl.netCapable) ? asked : 'none';
+  if (within != null && ![3, 5, 8].includes(within)) {
+    throw new HttpsError('invalid-argument', 'Pick who can join from the list.');
+  }
+  // The creator plays too, so they have to be able to get into their own game.
+  const mine = user.handicap.index;
+  if (tpl.indexRange && (mine < tpl.indexRange[0] || mine > tpl.indexRange[1])) {
+    throw new HttpsError('failed-precondition', `This game is for handicaps ${rangeLabel(tpl.indexRange)}. Yours doesn’t fit, so pick another one.`);
+  }
+  // Money on a handicap needs a checked one: strokes, or a game for a band.
+  const needsGhin = entryFeeCents > 0 && (strokes !== 'none' || !!tpl.indexRange);
+  if (needsGhin && !isGhinVerified(user)) {
+    throw new HttpsError(
+      'failed-precondition',
+      strokes !== 'none'
+        ? 'Playing for money with strokes needs a verified GHIN handicap. Pick “No strokes”, or get verified on the Me page.'
+        : 'This game needs a verified GHIN handicap. You can get verified on the Me page.',
+    );
+  }
+  await assertFree(uid, startsAt, null);
 
   // NET DIVISION for a mixed crew. A net-capable stroke template splits the
   // purse gross + net: gross crowns the best golf straight up, net gives the
@@ -165,21 +190,19 @@ export const createInstantEvent = onCall<{
   // The top stake is for verified handicaps, compared PER PLAYER, not per team
   // entry: a $40 scramble team is a $20 game to each player.
   const highStakes = entryFeeCents / teamSize >= VERIFIED_STAKE_CENTS;
-  if (highStakes && !(user.handicap.source === 'ghin' && user.handicap.verifiedAt)) {
+  if (highStakes && !isGhinVerified(user)) {
     throw new HttpsError('failed-precondition', 'The $200 stake is for players with a verified GHIN handicap.');
   }
-  // LOW-STAKES CREW RELAXATION: a sub-threshold instant event is a game among
-  // people who know each other (bounded downside, self-policing field), so it
-  // waives the 14-day apprenticeship AND self-declared indexes are fine — even
-  // for net. Sandbagging a $20 game among friends isn't the threat model;
-  // anonymous high-stakes net is, and that keeps the full gate below.
+  // Under $200, a game with no strokes is open to anyone: lowest score wins and
+  // there's no handicap to fake. So it skips the 14-day wait and the index check.
   let eligibility: Record<string, unknown>;
   if (highStakes) {
     eligibility = { ...HIGH_STAKES_ELIGIBILITY };
   } else if (entryFeeCents > 0) {
     eligibility = {
       ...DEFAULT_PAID_ELIGIBILITY,
-      requiresVerifiedIndex: (tpl.indexRange ?? null) != null, // tier bands still verify
+      requiresVerifiedIndex: false,
+      requiresGhinVerified: needsGhin,
       minEventsCompleted: 0,
       minAttendanceRate: 0,
       minAccountAgeDays: 0,
@@ -190,6 +213,10 @@ export const createInstantEvent = onCall<{
   }
   // Tier-banded templates ("C/D only") carry their band into eligibility.
   if (tpl.indexRange) eligibility.indexRange = tpl.indexRange;
+  else if (within != null) {
+    const r = (n: number) => Math.round(n * 10) / 10;
+    eligibility.indexRange = [r(mine - within), r(mine + within)];
+  }
 
   // Registration closes shortly before the round so authorize/capture works the
   // same as any tournament (capture at close, void under minimum).
@@ -199,6 +226,9 @@ export const createInstantEvent = onCall<{
   await ref.set({
     marketId: user.marketId,
     formatId: tpl.formatId,
+    gameName: tpl.name, // still says what it is after a custom name
+    creatorName: user.displayName, // public, like on a posted round
+    creatorIndex: mine,
     createdBy: uid, // creator MAY compete — the platform takes the fee, not them
     createdFromTemplateId: templateId,
     name: req.data.name?.slice(0, 80) || tpl.name,

@@ -313,6 +313,10 @@ export interface Tournament {
   startsAt?: Ts;
   placeId?: string | null;
   isInstant?: boolean;
+  /** Player-started games: which game it is, and who started it. */
+  gameName?: string;
+  creatorName?: string;
+  creatorIndex?: number;
   /** Shown before you join. 'either': the two sides settle it before the first tee. */
   strokes?: StrokesSetting;
   /** Cash the host puts up, in cents by place. Free events only. */
@@ -347,10 +351,13 @@ export interface Entry {
   teamName: string | null;
   captainId: string;
   combinedIndex: number; // FROZEN at registration — never recalculated
+  indexes?: number[]; // each player's own, same order as userIds
   flight: string | null; // assigned from combinedIndex, also frozen
   seed: number;
   paymentIntentId: string | null;
   paymentStatus: PaymentStatus;
+  /** Paid teams: each partner's own payment. The team is in once both are ready. */
+  shares?: Record<string, { paymentStatus: PaymentStatus }>;
   status: EntryStatus;
 }
 

@@ -10,7 +10,7 @@
  * enterTournament callable, which is the authoritative eligibility + money gate.
  * The client eligibility check here is a courtesy that greys out the button.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
@@ -28,18 +28,20 @@ import {
 } from '@/components/ui';
 import { formatCents, itemizeEntry } from '@/lib/money';
 import { relativeDays, formatTeeTime } from '@/lib/format';
-import { formatIndex } from '@/lib/handicap';
+import { rangeLabel } from '@/lib/handicap';
 import { GLOSSARY, strokesRule } from '@/lib/education';
+import { AMATEUR_NOTE } from '@/lib/money';
 import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import {
   checkEligibility,
   type DerivedStats,
 } from '@/lib/eligibility';
-import { confirmEntryPayment, enterTournament, withdrawEntry } from '@/lib/callable';
+import { confirmEntryPayment, enterTournament, payMyShare, withdrawEntry } from '@/lib/callable';
 import { PayoutNudge } from '@/features/payments/PayoutNudge';
 import { PaymentSheet } from '@/features/payments/PaymentSheet';
 import type { Format, Scoring, StrokesSetting } from '@/types/models';
 import {
+  entryIndexes,
   useFormat,
   useTournament,
   useTournamentEntries,
@@ -105,7 +107,11 @@ function FormatExplainer({
           { singleRound: 'one round', cumulative: 'several rounds', roundRobin: 'round robin' }[format.advancement as string] ?? ''
         )}
       </p>
-      <p>{SCORING_BLURB[format.scoring]}</p>
+      <p>
+        {format.scoring === 'matchPlay' && format.teamSize > 1
+          ? 'Played hole by hole against another team. Partners play a scramble: you both hit, pick the better ball and play from there. The lower team score wins the hole, and ties are halved.'
+          : SCORING_BLURB[format.scoring]}
+      </p>
 
       {/* The stroke rule, stated before anyone pays — never buried (§5). */}
       <p
@@ -130,10 +136,7 @@ function FormatExplainer({
       </p>
       {indexRange ? (
         <p className="text-xs text-ink-soft">
-          Open to indexes{' '}
-          <span className="tnum">
-            {indexRange[0].toFixed(1)}–{indexRange[1] >= 40 ? 'up' : indexRange[1].toFixed(1)}
-          </span>. Your handicap is locked in when the draw is made.
+          Open to handicaps <span className="tnum">{rangeLabel(indexRange)}</span>. Your handicap is locked in when the draw is made.
         </p>
       ) : straightUp && format.scoring === 'strokePlay' ? (
         <p className="text-xs text-pine">
@@ -198,7 +201,12 @@ export function TournamentDetailPage() {
     clientSecret: string;
     paymentMode: 'authorize' | 'setup';
   } | null>(null);
+  const payRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (pendingPayment) payRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [pendingPayment]);
   const [justEntered, setJustEntered] = useState(false);
+  const [asked, setAsked] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
 
   // Best-effort derived stats for the courtesy eligibility check. The Cloud
@@ -259,14 +267,17 @@ export function TournamentDetailPage() {
     (tournament.payoutTable ?? []).every((r) => r.place === 1);
   const hasAddedPrize =
     tournament.prizeType === 'sponsoredPrizes' && (tournament.sponsoredPrizes?.length ?? 0) > 0;
-  const item = itemizeEntry(tournament.entryFeeCents, tournament.adminFeePercent, {
-    teamSize: format?.teamSize ?? 1,
+  const teamSize = format?.teamSize ?? 1;
+  // What one player pays. Partners each pay their own half.
+  const item = itemizeEntry(tournament.entryFeeCents / teamSize, tournament.adminFeePercent, {
+    teamSize: 1,
     maxEntries: tournament.maxEntries,
   });
   const field = tournament.entryIds?.length ?? 0;
   const full = field >= tournament.maxEntries;
   const projectedN = Math.max(field, tournament.minEntries);
-  const projectedPool = item.prizeCents * projectedN;
+  const projectedPool = tournament.entryFeeCents * projectedN;
+  const oneMatch = tournament.maxEntries === 2;
   const hosted = purseTotal(tournament) > 0;
   const runsIt = profile?.role === 'admin' || (profile?.role === 'organizer' && isCreator);
 
@@ -293,11 +304,16 @@ export function TournamentDetailPage() {
       ? checkEligibility(profile, tournament, derived)
       : { eligible: false, reasons: ['Sign in to check eligibility.'] };
 
-  const teamSize = format?.teamSize ?? 1;
   const regValid = teamSize <= 1 || reg.partnerId.length > 0;
   const isMatchPlay = format?.scoring === 'matchPlay';
   const isSkins = format?.scoring === 'skins';
-  const creatorName = creator[tournament.createdBy]?.displayName ?? null;
+  const creatorName = tournament.creatorName ?? creator[tournament.createdBy]?.displayName ?? null;
+  const ready = (s?: string) => ['authorized', 'methodSaved', 'captured'].includes(s ?? '');
+  const myShare = uid ? myEntry?.shares?.[uid]?.paymentStatus : undefined;
+  const partnerIdx = myEntry?.shares ? myEntry.userIds.findIndex((u) => u !== uid) : -1;
+  const partner = partnerIdx >= 0 ? (myEntry!.displayNames?.[partnerIdx] ?? 'Your partner') : null;
+  const needsMyHalf = !!myEntry && !!partner && !ready(myShare);
+  const partnerPaid = partnerIdx >= 0 && ready(myEntry!.shares![myEntry!.userIds[partnerIdx]]?.paymentStatus);
   const startsAt = tournament.startsAt ?? null;
 
   async function onEnter() {
@@ -311,7 +327,9 @@ export function TournamentDetailPage() {
           ? { partnerId: reg.partnerId, teamName: reg.teamName || undefined }
           : {}),
       });
-      if (res.data.clientSecret && res.data.paymentMode) {
+      if (res.data.invited) {
+        setAsked(true); // a free team: in once the partner accepts
+      } else if (res.data.entryId && res.data.clientSecret && res.data.paymentMode) {
         setPendingPayment({
           entryId: res.data.entryId,
           clientSecret: res.data.clientSecret,
@@ -327,9 +345,24 @@ export function TournamentDetailPage() {
     }
   }
 
+  /** Accept a paid team, or finish a card form left half done. */
+  async function onPayShare() {
+    if (!myEntry) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { data } = await payMyShare({ entryId: myEntry.id });
+      if (data.clientSecret) setPendingPayment({ ...data, clientSecret: data.clientSecret });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function onWithdraw() {
     if (!myEntry) return;
-    if (!window.confirm('Withdraw your entry?')) return;
+    if (!window.confirm(partner ? `Take your team out? ${partner} will be told, and nobody is charged.` : 'Withdraw your entry?')) return;
     setBusy(true);
     setError(null);
     try {
@@ -429,8 +462,30 @@ export function TournamentDetailPage() {
         </div>
       )}
 
+      {/* Up top: a partner arrives from a text and has a day to answer. */}
+      {needsMyHalf && !pendingPayment && (
+        <Card className="mt-4 border-tournament p-4">
+          <h2 className="text-xl">
+            {uid === myEntry.captainId ? 'Finish paying your half' : `${partner} wants you as a partner`}
+          </h2>
+          <p className="mt-1 text-sm text-ink-soft">
+            Your half is <Num className="text-ink">{formatCents(item.chargeCents)}</Num>, held now and only charged if
+            the game is on. {partnerPaid ? `${partner} already paid theirs.` : `${partner} pays their own.`}
+          </p>
+          {tournament.status === 'open' && (
+            <div className="mt-4 flex gap-3">
+              <Button variant="primary" className="flex-1" disabled={busy} onClick={onPayShare}>
+                {busy ? '…' : uid === myEntry.captainId ? 'Pay my half' : 'Accept and pay'}
+              </Button>
+              <Button variant="ghost" className="flex-1" disabled={busy} onClick={onWithdraw}>
+                {uid === myEntry.captainId ? 'Withdraw' : 'No thanks'}
+              </Button>
+            </div>
+          )}
+        </Card>
+      )}
+
       {myEntry && <ConfirmSpot tournament={tournament} entry={myEntry} />}
-      {myEntry && !free && ['open', 'filled', 'closing', 'inProgress'].includes(tournament.status) && <PayoutNudge />}
       {runsIt && (
         <HostTools
           tournament={tournament}
@@ -444,9 +499,9 @@ export function TournamentDetailPage() {
         </p>
       )}
 
-      {(tournament.status === 'inProgress' || tournament.status === 'complete') && (
+      {(tournament.status === 'inProgress' || tournament.status === 'complete') && !(oneMatch && isMatchPlay) && (
         <div className="mt-4 flex gap-2">
-          {tournament.structure === 'bracket' ? (
+          {format?.advancement === 'bracket' ? (
             <Button variant="ghost" className="flex-1" onClick={() => nav(`/tournaments/${tournament.id}/bracket`)}>
               View bracket
             </Button>
@@ -462,7 +517,8 @@ export function TournamentDetailPage() {
           round, and the form lives on its own page nothing else linked to. */}
       {myEntry &&
         tournament.status === 'inProgress' &&
-        tournament.structure !== 'bracket' && (
+        !!format &&
+        format.advancement !== 'bracket' && (
           <Button
             variant="primary"
             className="mt-4 w-full"
@@ -534,7 +590,7 @@ export function TournamentDetailPage() {
                 : null
             }
             strokes={tournament.strokes}
-            oneMatch={tournament.maxEntries === 2}
+            oneMatch={oneMatch}
             indexRange={tournament.eligibility.indexRange} />
         ) : (
           <p className="text-sm text-ink-faint">Loading format…</p>
@@ -574,11 +630,13 @@ export function TournamentDetailPage() {
         ) : (
           <PayoutGrid rows={tournament.payoutTable} poolCents={projectedPool} />
         )}
+        {!free && teamSize > 1 && <p className="mt-1 text-sm text-ink-soft">Partners split it evenly, and each is paid their own half.</p>}
         {!free && (
           <p className="mt-1 text-xs text-ink-faint">
             {tournament.maxEntries > 2 && (
               <>
-                That's with <Num>{projectedN}</Num> {teamSize > 1 ? 'teams' : 'players'} in, and it grows as more join.{' '}
+                That's with <Num>{projectedN}</Num> {teamSize > 1 ? 'teams' : 'players'} in
+                {tournament.status === 'open' && projectedN < tournament.maxEntries ? ', and it grows as more join' : ''}.{' '}
               </>
             )}
             {!isSkins && !isMatchPlay && 'Players who tie split those places evenly.'}
@@ -617,6 +675,7 @@ export function TournamentDetailPage() {
             <p className="text-ink">
               <Num className="text-lg">{item.line}</Num>
             </p>
+            {teamSize > 1 && <p className="mt-1 text-sm text-ink-soft">That's per player. Partners each pay their own.</p>}
             <Rule className="my-3" />
             <div className="space-y-1 text-sm">
               <div className="flex justify-between">
@@ -684,7 +743,10 @@ export function TournamentDetailPage() {
                       <Badge tone="neutral">Flt {(e as { flight?: string | null }).flight}</Badge>
                     )}
                   </span>
-                  <Num className="shrink-0 text-ink-faint">{formatIndex(e.combinedIndex)}</Num>
+                  <span className="ml-3 shrink-0 text-right text-ink-faint">
+                    <Num>{entryIndexes(e)}</Num>
+                    {e.shares && !ready(e.paymentStatus) && <span className="block">Waiting on a partner</span>}
+                  </span>
                 </div>
               ))}
           </div>
@@ -731,9 +793,15 @@ export function TournamentDetailPage() {
                   : 'The whole pot goes to the prizes above.'}{' '}
               The fee is already in your price.
             </li>
+            <li>
+              {isMatchPlay
+                ? "When the match is over, one side reports the score and the other confirms it. If the loser reports it, it's final right away. A win typed in needs a photo of the scorecard and gives the other side 24 hours. A dispute holds the money until an organizer decides."
+                : 'Scores are confirmed by someone else in the game before anyone is paid. A dispute holds the money until an organizer decides.'}
+            </li>
             <li>If it doesn't fill or is canceled, the hold is released. You pay nothing.</li>
             <li>{TEE_TIME_NOTE} It isn't part of the stake.</li>
           </ul>
+          <p className="mt-3 border-t border-rule pt-3 text-sm text-ink-soft">{AMATEUR_NOTE}</p>
         </Card>
       )}
 
@@ -755,6 +823,7 @@ export function TournamentDetailPage() {
       )}
 
       {/* Eligibility + enter */}
+      <div ref={payRef} />
       {pendingPayment ? (
         <Card className="p-4">
           <p className="mb-1 font-display text-sm text-ink">
@@ -781,6 +850,11 @@ export function TournamentDetailPage() {
               setJustEntered(true);
             }}
             onCancel={async () => {
+              // On a team, closing the form isn't a no: they can still pay or say no below.
+              if (myEntry?.shares && uid !== myEntry.captainId) {
+                setPendingPayment(null);
+                return;
+              }
               // Abandoning the card form abandons the entry — release the slot
               // instead of leaving a pending entry to lapse at close.
               try {
@@ -792,24 +866,29 @@ export function TournamentDetailPage() {
             }}
           />
         </Card>
-      ) : myEntry ? (
+      ) : needsMyHalf ? null : myEntry ? (
         <div className="space-y-3">
           <div className="rounded-sm border border-pine/40 bg-pine/10 p-3 text-sm text-pine">
-            {myEntry.paymentStatus === 'pendingAuthorization' ? (
+            {partner && !partnerPaid ? (
+              <>
+                Your half is set. Waiting for {partner} to accept and pay theirs. If they don't within 24 hours, your
+                spot is released and you aren't charged.
+              </>
+            ) : myEntry.paymentStatus === 'pendingAuthorization' ? (
               <>Your spot is reserved but payment was never completed. Withdraw and re-enter to fix it.</>
             ) : (
               <>
                 You're in.{' '}
                 {free
                   ? ''
-                  : myEntry.paymentStatus === 'authorized'
+                  : (myShare ?? myEntry.paymentStatus) === 'authorized'
                   ? 'Your stake is held on your card. Charged only once entries close.'
-                  : myEntry.paymentStatus === 'methodSaved'
+                  : (myShare ?? myEntry.paymentStatus) === 'methodSaved'
                     ? 'Your card is saved. Charged only once entries close.'
                     : myEntry.paymentStatus === 'captured'
                       ? 'Entries are closed and your stake is in the pot.'
                       : ''}
-                {myEntry.seed ? (
+                {myEntry.seed && !oneMatch ? (
                   <>
                     {' '}Seed <Num>{myEntry.seed}</Num>.
                   </>
@@ -822,6 +901,10 @@ export function TournamentDetailPage() {
               {busy ? '…' : 'Withdraw entry'}
             </Button>
           )}
+        </div>
+      ) : asked ? (
+        <div className="rounded-sm border border-pine/40 bg-pine/10 p-4 text-sm text-ink">
+          We asked your partner. You're both in as soon as they accept, and we'll tell you when they do.
         </div>
       ) : justEntered ? (
         <div className="rounded-sm border border-pine/40 bg-pine/10 p-4 text-sm text-pine">
@@ -869,6 +952,7 @@ export function TournamentDetailPage() {
           {teamSize > 1 && (
             <RegistrationForm
               teamSize={teamSize}
+              halfCents={free ? 0 : item.chargeCents}
               value={reg}
               onChange={setReg}
               acceptedPartner={
@@ -905,9 +989,11 @@ export function TournamentDetailPage() {
                     : `Enter for ${formatCents(item.chargeCents)}`}
           </Button>
           )}
-          {error && <p className="text-sm text-error">{error}</p>}
         </div>
       )}
+      {error && <p className="mt-3 text-sm text-error">{error}</p>}
+      {/* Last on the page: it matters once you win, not before you know when you tee off. */}
+      {myEntry && !free && ['open', 'filled', 'closing', 'inProgress'].includes(tournament.status) && <PayoutNudge />}
     </div>
   );
 }

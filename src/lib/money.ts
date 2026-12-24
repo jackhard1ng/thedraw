@@ -14,6 +14,10 @@ export const STAKES_CENTS = [2000, 5000, 10000, 20000];
 /** The top stake needs a verified GHIN handicap. */
 export const VERIFIED_STAKE_CENTS = 20000;
 
+/** From the USGA's amateur status rules, checked December 2026. */
+export const AMATEUR_NOTE =
+  'Keeping amateur status? The USGA lets amateurs take prize money only in competitions without strokes, up to $1,000. Check its rules before you play for money.';
+
 /** Parse a user-typed dollar amount ("25", "25.50", "$25") into integer cents. */
 export function dollarsToCents(input: string | number): Cents {
   if (typeof input === 'number') {

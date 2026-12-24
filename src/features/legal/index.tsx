@@ -15,6 +15,7 @@
  * These pages must resolve for SIGNED-OUT visitors (Stripe/app-store crawlers,
  * a shared link), so they're mounted in both route trees in App.tsx.
  */
+import { AMATEUR_NOTE } from '@/lib/money';
 import { Link, Route, useNavigate } from 'react-router-dom';
 import { Card, Rule } from '@/components/ui';
 
@@ -112,6 +113,16 @@ export function TermsPage() {
           events are promotions run by The Draw and have no stake or fee. See the{' '}
           <Link to="/refunds" className="underline">Refund &amp; Cancellation Policy</Link>{' '}
           for withdrawals and no-shows.
+        </p>
+        <p>
+          In a team game each partner pays their own half on their own card. The
+          team is in once both have, and prizes are paid to each partner. If a
+          partner hasn’t accepted and paid within 24 hours, the spot is released
+          and nobody is charged.
+        </p>
+        <p>
+          Playing for money with handicap strokes needs a verified GHIN handicap.
+          {' '}{AMATEUR_NOTE}
         </p>
         <p>
           <strong>Everyone pays for their own tee time.</strong> You pay the
@@ -265,7 +276,8 @@ export function RefundsPage() {
         <p>
           You can withdraw any time until the field locks, at the entry deadline,
           or the moment a game fills (a one-on-one match locks as soon as your
-          opponent joins). Your hold is released and you are not charged.
+          opponent joins). Your hold is released and you are not charged. If either
+          partner takes a team out, both holds are released.
         </p>
       </div>
 

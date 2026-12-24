@@ -18,7 +18,7 @@ export interface PreMatchCard {
 // Keyed by the number of competitors STILL ALIVE entering the round. Two left
 // is the Final; four is the Semifinal; sixteen is the Round of 16.
 const ROUND_NAMES: Record<number, string> = {
-  2: 'Final',
+  2: 'Final round',
   4: 'Semifinal',
   8: 'Quarterfinal',
   16: 'Round of 16',
@@ -37,6 +37,13 @@ export function roundLabel(entriesRemaining: number): string {
  */
 export function preMatchCard(args: {
   entriesRemaining: number;
+  /** Two sides, one match: there's no bracket to name a round of. */
+  oneMatch?: boolean;
+  /** Two partners a side, so "get" and "play". */
+  teams?: boolean;
+  /** How to print each side's handicap, when it's more than one number. */
+  youIndexText?: string;
+  oppIndexText?: string;
   youName: string;
   oppName: string;
   youIndex: number;
@@ -90,7 +97,7 @@ export function preMatchCard(args: {
       ? 'It comes out even, so nobody gets strokes.'
       : youGets
         ? `You get ${strokes} stroke${strokes === 1 ? '' : 's'}.`
-        : `${oppName} gets ${strokes} stroke${strokes === 1 ? '' : 's'}.`;
+        : `${oppName} ${args.teams ? 'get' : 'gets'} ${strokes} stroke${strokes === 1 ? '' : 's'}.`;
 
   // Where the strokes fall: named holes when we have the course card; the
   // printed scorecard's handicap row otherwise — never left unstated.
@@ -126,15 +133,15 @@ export function preMatchCard(args: {
       const leftover = strokes - best.covered;
       const receiver = youGets ? 'you' : oppName;
       teeAlternative =
-        `Or level it by tees: ${receiver} play${youGets ? '' : 's'} the ${best.fwd} tees while the other plays the ${best.back}` +
+        `Or level it by tees: ${receiver} play${youGets || args.teams ? '' : 's'} the ${best.fwd} tees while the other plays the ${best.back}` +
         `. That covers ${best.covered} of the ${strokes} strokes` +
         (leftover > 0 ? `, with ${leftover} still taken on the hardest hole${leftover === 1 ? '' : 's'}.` : ', dead even, no strokes.');
     }
   }
 
   return {
-    heading: `${roundLabel(entriesRemaining)} · ${youName} vs. ${oppName}`,
-    indexes: `You: ${formatIndex(youIndex)}, ${oppName}: ${formatIndex(oppIndex)}`,
+    heading: `${args.oneMatch ? '' : `${roundLabel(entriesRemaining)} · `}${youName} vs. ${oppName}`,
+    indexes: `You: ${args.youIndexText ?? formatIndex(youIndex)}, ${oppName}: ${args.oppIndexText ?? formatIndex(oppIndex)}`,
     strokes: strokesLine,
     strokeHoles,
     teeAlternative,

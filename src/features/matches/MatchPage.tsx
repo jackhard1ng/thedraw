@@ -114,8 +114,8 @@ export function MatchPage() {
   const youEntry = myEntry ?? twoEntries[0];
   const oppEntry = twoEntries.find((e) => e.id !== youEntry?.id) ?? twoEntries[1];
 
-  const you = youEntry ? entryDisplay(youEntry, users) : { name: 'You', index: 0 };
-  const opp = oppEntry ? entryDisplay(oppEntry, users) : { name: 'Opponent', index: 0 };
+  const you = youEntry ? entryDisplay(youEntry, users) : { name: 'You', index: 0, indexText: '' };
+  const opp = oppEntry ? entryDisplay(oppEntry, users) : { name: 'Opponent', index: 0, indexText: '' };
 
   const size = bracketSize(entryList?.length ?? 2);
   const remaining = entriesRemainingAt(match.round, size);
@@ -130,6 +130,10 @@ export function MatchPage() {
     oppHcp: oppEntry ? hcp[oppEntry.id] : 0,
     agreedStrokes: strokeRule === 'full' ? null : strokeRule,
     entriesRemaining: remaining,
+    oneMatch: tournament?.maxEntries === 2,
+    teams: (oppEntry?.userIds.length ?? 1) > 1,
+    youIndexText: you.indexText,
+    oppIndexText: opp.indexText,
     youName: you.name,
     oppName: opp.name,
     youIndex: you.index,
@@ -240,8 +244,6 @@ export function MatchPage() {
         />
       )}
 
-      {myEntry && uid && stake > 0 && !['voided', 'voidedWeather'].includes(match.status) && <PayoutNudge />}
-
       {myEntry && uid && match.status === 'scheduled' && <TeeCost scope="match" id={match.id} uid={uid} />}
 
       {myEntry && uid && match.status === 'complete' && (
@@ -346,6 +348,7 @@ export function MatchPage() {
                       myEntryId={myEntry.id}
                       oppEntryId={oppEntry.id}
                       oppName={opp.name}
+                      team={myEntry.userIds.length > 1}
                       holes={format?.holes ?? 18}
                       paid={stake > 0}
                       onError={setError}
@@ -385,6 +388,7 @@ export function MatchPage() {
                 myEntryId={myEntry.id}
                 oppEntryId={oppEntry.id}
                 oppName={opp.name}
+                team={myEntry.userIds.length > 1}
                 holes={format?.holes ?? 18}
                 paid={stake > 0}
                 onError={setError}
@@ -451,6 +455,8 @@ export function MatchPage() {
 
         {error && <p className="mt-3 text-sm text-error">{error}</p>}
       </div>
+
+      {myEntry && stake > 0 && !['voided', 'voidedWeather'].includes(match.status) && <PayoutNudge />}
 
       {/* The coordination surface (Jack's rule: organizing a tee time needs a
           conversation, not just an availability log). Competitors only. */}

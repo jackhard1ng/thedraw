@@ -156,9 +156,17 @@ export function BoardPage() {
       ) : visible.length === 0 && filtersOn ? (
         <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">
           <p className="font-display text-ink-soft">No rounds match those filters</p>
-          <Button variant="ghost" className="mt-3" onClick={() => setFilters(DEFAULT_FILTERS)}>
-            Clear filters
-          </Button>
+          <p className="mt-1 text-sm text-ink-soft">
+            Post the round you're looking for, or use "Need a group?" above and we'll match you with one.
+          </p>
+          <div className="mt-4 flex justify-center gap-3">
+            <Link to="/post/new" className="btn-primary">
+              Post a round
+            </Link>
+            <Button variant="ghost" onClick={() => setFilters(DEFAULT_FILTERS)}>
+              Clear filters
+            </Button>
+          </div>
         </div>
       ) : visible.length === 0 ? (
         <div className="rounded-sm border border-dashed border-rule-strong p-8 text-center">

@@ -44,6 +44,12 @@ export interface EligResult {
   reasons: string[];
 }
 
+const plus = (i: number) => (i < 0 ? `+${Math.abs(i).toFixed(1)}` : i.toFixed(1));
+
+/** "5.2 to 21.2", or "15.1 and up" when there's no real ceiling. */
+export const rangeLabel = ([lo, hi]: [number, number]) =>
+  hi >= 54 ? `${plus(lo)} and up` : `${plus(lo)} to ${plus(hi)}`;
+
 export function checkEligibility(
   user: EligUser,
   rules: EligibilityRules,
@@ -68,11 +74,11 @@ export function checkEligibility(
   if (rules.requiresCompleteProfile && !profileComplete) {
     reasons.push('Complete your profile (real name, age 18+).');
   }
-  if (rules.requiresVerifiedIndex && user.handicap.source === 'self') {
+  if (rules.requiresVerifiedIndex && !rules.requiresGhinVerified && user.handicap.verifiedAtMs == null) {
     reasons.push('A verified handicap index is required.');
   }
   if (rules.requiresGhinVerified && (user.handicap.source !== 'ghin' || !user.handicap.verifiedAtMs)) {
-    reasons.push('This stake is for players with a verified GHIN handicap.');
+    reasons.push('This game needs a verified GHIN handicap.');
   }
   // Freshness only matters where the index matters — an open gross event
   // doesn't care how stale (or absent) a handicap record is. And only a
@@ -87,7 +93,7 @@ export function checkEligibility(
     reasons.push(`Re-verify your handicap within the last ${rules.maxHandicapVerificationAgeDays} days.`);
   }
   if (rules.indexRange && (user.handicap.index < rules.indexRange[0] || user.handicap.index > rules.indexRange[1])) {
-    reasons.push(`Index must be within ${rules.indexRange[0]}–${rules.indexRange[1]}.`);
+    reasons.push(`This game is for handicaps ${rangeLabel(rules.indexRange)}.`);
   }
 
   // Verified GHIN fast-tracks the apprenticeship gate — an established club

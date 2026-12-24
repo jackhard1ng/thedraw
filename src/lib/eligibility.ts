@@ -10,7 +10,7 @@
  * The function is the source of truth; the client copy is a courtesy.
  */
 import type { Eligibility, Handicap, Tournament, User } from '@/types/models';
-import { freshness } from '@/lib/handicap';
+import { formatIndex, freshness, rangeLabel } from '@/lib/handicap';
 
 export interface DerivedStats {
   eventsCompleted: number; // from events/matches, never stored on user
@@ -61,14 +61,14 @@ export function checkEligibility(
     reasons.push('Complete your profile (real name, age 18+).');
   }
 
-  if (e.requiresVerifiedIndex && user.handicap.source === 'self') {
+  if (e.requiresVerifiedIndex && !e.requiresGhinVerified && user.handicap.verifiedAt == null) {
     reasons.push(
       'A verified handicap index is required. Request verification from the Handicap section of your profile.',
     );
   }
 
   if (e.requiresGhinVerified && !(user.handicap.source === 'ghin' && user.handicap.verifiedAt)) {
-    reasons.push('This event requires a GHIN-verified index.');
+    reasons.push('This game needs a verified GHIN handicap. Add your GHIN number on the Me page and ask to be verified.');
   }
 
   // Freshness only matters where the index matters (mirrors the server rule) —
@@ -90,7 +90,7 @@ export function checkEligibility(
 
   if (!indexInRange(user.handicap, e.indexRange)) {
     reasons.push(
-      `Index must be within ${e.indexRange![0]}–${e.indexRange![1]} for this flight.`,
+      `This game is for handicaps ${rangeLabel(e.indexRange!)}. Yours is ${formatIndex(user.handicap.index)}.`,
     );
   }
 

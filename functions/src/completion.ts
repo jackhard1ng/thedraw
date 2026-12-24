@@ -9,8 +9,9 @@
 import { db, FieldValue, Timestamp, getPrivate, writeLedger } from './shared';
 import { computePayouts, type PayoutRow, type Standings } from './engine/payout';
 import { dollars as money, itemizeEntry, splitPurse } from './engine/money';
+import { refundShares, type PayableEntry } from './entrypay';
 import { HOST_OWED } from './hostprizes';
-import { accountPayoutsEnabled, isInsufficientFunds, payout as stripePayout, refundIntent, stripeEnabled } from './lib/stripe';
+import { accountPayoutsEnabled, isInsufficientFunds, payout as stripePayout, stripeEnabled } from './lib/stripe';
 import { countSkins, skinsByHole } from './engine/skins';
 import { rankPod } from './engine/pods';
 import { notify } from './lib/notify';
@@ -101,14 +102,8 @@ export async function maybeCompleteTournament(tournamentId: string) {
   const isCashEvent = t.entryFeeCents > 0 && t.prizeType === 'cashPurse';
   if (isCashEvent && standings.gross.length === 0 && standings.net.length === 0) {
     for (const e of entries.filter((x) => x.status !== 'withdrawn')) {
-      const ed = (await db.doc(`entries/${e.id}`).get()).data() as { paymentIntentId?: string | null; paymentStatus?: string; captainId: string } | undefined;
-      if (ed?.paymentStatus === 'captured' && ed.paymentIntentId && stripeEnabled()) {
-        try {
-          await refundIntent(ed.paymentIntentId, `refund-${e.id}`);
-        } catch (err) {
-          console.error(`no-finisher refund failed for ${e.id}: ${(err as Error).message}`);
-        }
-      }
+      const ed = (await db.doc(`entries/${e.id}`).get()).data() as PayableEntry | undefined;
+      if (ed) await refundShares(e.id, ed);
       await db.doc(`entries/${e.id}`).update({ paymentStatus: 'refunded' });
       for (const u of e.userIds) {
         await notify({ userId: u, title: `${t.name}: refunded`, body: `${skins ? 'Nobody won a skin' : 'Nobody posted a score'}, so there's no winner. Every entry was refunded in full.`, deadlineCritical: true, link: `/tournaments/${tournamentId}` });
