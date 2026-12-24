@@ -199,7 +199,7 @@ export function MatchLiveScore({
           {match.scorekeeperUid
             ? (match.result.holes ?? []).length > 0
               ? 'Someone else in the match is keeping score. This updates as they save.'
-              : 'Someone else in the match is keeping score. No holes entered yet.'
+              : 'Someone else in the match is set to keep score. Tap Keep score if you want to do it.'
             : 'Nobody is keeping score yet.'}
         </p>
       )}

@@ -10,7 +10,7 @@
  * enterTournament callable, which is the authoritative eligibility + money gate.
  * The client eligibility check here is a courtesy that greys out the button.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { collection, doc, getDoc, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
@@ -107,7 +107,11 @@ function FormatExplainer({
           { singleRound: 'one round', cumulative: 'several rounds', roundRobin: 'round robin' }[format.advancement as string] ?? ''
         )}
       </p>
-      <p>{SCORING_BLURB[format.scoring]}</p>
+      <p>
+        {format.scoring === 'matchPlay' && format.teamSize > 1
+          ? 'Played hole by hole against another team. Partners play a scramble: you both hit, pick the better ball and play from there. The lower team score wins the hole, and ties are halved.'
+          : SCORING_BLURB[format.scoring]}
+      </p>
 
       {/* The stroke rule, stated before anyone pays — never buried (§5). */}
       <p
@@ -197,6 +201,10 @@ export function TournamentDetailPage() {
     clientSecret: string;
     paymentMode: 'authorize' | 'setup';
   } | null>(null);
+  const payRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (pendingPayment) payRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [pendingPayment]);
   const [justEntered, setJustEntered] = useState(false);
   const [asked, setAsked] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
@@ -304,6 +312,7 @@ export function TournamentDetailPage() {
   const myShare = uid ? myEntry?.shares?.[uid]?.paymentStatus : undefined;
   const partnerIdx = myEntry?.shares ? myEntry.userIds.findIndex((u) => u !== uid) : -1;
   const partner = partnerIdx >= 0 ? (myEntry!.displayNames?.[partnerIdx] ?? 'Your partner') : null;
+  const needsMyHalf = !!myEntry && !!partner && !ready(myShare);
   const partnerPaid = partnerIdx >= 0 && ready(myEntry!.shares![myEntry!.userIds[partnerIdx]]?.paymentStatus);
   const startsAt = tournament.startsAt ?? null;
 
@@ -453,6 +462,29 @@ export function TournamentDetailPage() {
         </div>
       )}
 
+      {/* Up top: a partner arrives from a text and has a day to answer. */}
+      {needsMyHalf && !pendingPayment && (
+        <Card className="mt-4 border-tournament p-4">
+          <h2 className="text-xl">
+            {uid === myEntry.captainId ? 'Finish paying your half' : `${partner} wants you as a partner`}
+          </h2>
+          <p className="mt-1 text-sm text-ink-soft">
+            Your half is <Num className="text-ink">{formatCents(item.chargeCents)}</Num>, held now and only charged if
+            the game is on. {partnerPaid ? `${partner} already paid theirs.` : `${partner} pays their own.`}
+          </p>
+          {tournament.status === 'open' && (
+            <div className="mt-4 flex gap-3">
+              <Button variant="primary" className="flex-1" disabled={busy} onClick={onPayShare}>
+                {busy ? '…' : uid === myEntry.captainId ? 'Pay my half' : 'Accept and pay'}
+              </Button>
+              <Button variant="ghost" className="flex-1" disabled={busy} onClick={onWithdraw}>
+                {uid === myEntry.captainId ? 'Withdraw' : 'No thanks'}
+              </Button>
+            </div>
+          )}
+        </Card>
+      )}
+
       {myEntry && <ConfirmSpot tournament={tournament} entry={myEntry} />}
       {runsIt && (
         <HostTools
@@ -467,9 +499,9 @@ export function TournamentDetailPage() {
         </p>
       )}
 
-      {(tournament.status === 'inProgress' || tournament.status === 'complete') && (
+      {(tournament.status === 'inProgress' || tournament.status === 'complete') && !(oneMatch && isMatchPlay) && (
         <div className="mt-4 flex gap-2">
-          {tournament.structure === 'bracket' ? (
+          {format?.advancement === 'bracket' ? (
             <Button variant="ghost" className="flex-1" onClick={() => nav(`/tournaments/${tournament.id}/bracket`)}>
               View bracket
             </Button>
@@ -485,7 +517,8 @@ export function TournamentDetailPage() {
           round, and the form lives on its own page nothing else linked to. */}
       {myEntry &&
         tournament.status === 'inProgress' &&
-        tournament.structure !== 'bracket' && (
+        !!format &&
+        format.advancement !== 'bracket' && (
           <Button
             variant="primary"
             className="mt-4 w-full"
@@ -597,6 +630,7 @@ export function TournamentDetailPage() {
         ) : (
           <PayoutGrid rows={tournament.payoutTable} poolCents={projectedPool} />
         )}
+        {!free && teamSize > 1 && <p className="mt-1 text-sm text-ink-soft">Partners split it evenly, and each is paid their own half.</p>}
         {!free && (
           <p className="mt-1 text-xs text-ink-faint">
             {tournament.maxEntries > 2 && (
@@ -789,6 +823,7 @@ export function TournamentDetailPage() {
       )}
 
       {/* Eligibility + enter */}
+      <div ref={payRef} />
       {pendingPayment ? (
         <Card className="p-4">
           <p className="mb-1 font-display text-sm text-ink">
@@ -831,27 +866,7 @@ export function TournamentDetailPage() {
             }}
           />
         </Card>
-      ) : myEntry && partner && !ready(myShare) ? (
-        <Card className="border-tournament p-4">
-          <h2 className="text-xl">
-            {uid === myEntry.captainId ? 'Finish paying your half' : `${partner} wants you as a partner`}
-          </h2>
-          <p className="mt-1 text-sm text-ink-soft">
-            Your half is <Num className="text-ink">{formatCents(item.chargeCents)}</Num>, held now and only charged if
-            the game is on. {partnerPaid ? `${partner} already paid theirs.` : `${partner} pays their own.`}
-          </p>
-          {tournament.status === 'open' && (
-            <div className="mt-4 flex gap-3">
-              <Button variant="primary" className="flex-1" disabled={busy} onClick={onPayShare}>
-                {busy ? '…' : uid === myEntry.captainId ? 'Pay my half' : 'Accept and pay'}
-              </Button>
-              <Button variant="ghost" className="flex-1" disabled={busy} onClick={onWithdraw}>
-                {uid === myEntry.captainId ? 'Withdraw' : 'No thanks'}
-              </Button>
-            </div>
-          )}
-        </Card>
-      ) : myEntry ? (
+      ) : needsMyHalf ? null : myEntry ? (
         <div className="space-y-3">
           <div className="rounded-sm border border-pine/40 bg-pine/10 p-3 text-sm text-pine">
             {partner && !partnerPaid ? (

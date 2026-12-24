@@ -83,7 +83,7 @@ export function GameFilterBar({
         ))}
       </Pick>
       <Pick label="Strokes" value={filters.strokes} onChange={(v) => set({ strokes: v as GameFilters['strokes'] })}>
-        <option value="any">Either</option>
+        <option value="any">Strokes or not</option>
         <option value="full">Strokes</option>
         <option value="none">No strokes</option>
       </Pick>
