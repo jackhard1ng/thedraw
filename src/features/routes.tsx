@@ -29,6 +29,8 @@ import { RequestEventForm } from '@/features/organizer/RequestEventForm';
 import { PayoutSetup } from '@/features/payments/PayoutSetup';
 import { WinningsPage } from '@/features/payments/WinningsPage';
 import { SavedCard } from '@/features/payments/SavedCard';
+import { CoursesPage } from '@/features/courses/CoursesPage';
+import { RoughHandicapPage } from '@/features/handicap/RoughHandicapPage';
 
 export const featureRoutes = [
   <Route key="tournaments" path="/tournaments" element={<TournamentListPage />} />,
@@ -49,6 +51,8 @@ export const featureRoutes = [
   <Route key="organizer-verify" path="/organizer/verify" element={<VerifyHandicapPanel />} />,
   <Route key="organizer-requests" path="/organizer/requests" element={<ReviewRequests />} />,
   <Route key="request-event" path="/request-event" element={<RequestEventForm />} />,
+  <Route key="courses" path="/courses" element={<CoursesPage />} />,
+  <Route key="handicap" path="/handicap" element={<RoughHandicapPage />} />,
   <Route key="winnings" path="/winnings" element={<WinningsPage />} />,
   <Route key="payouts" path="/payouts" element={<PayoutSetup />} />,
   <Route key="wallet" path="/wallet" element={<SavedCard />} />,

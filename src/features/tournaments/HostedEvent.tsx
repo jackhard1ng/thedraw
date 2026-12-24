@@ -9,6 +9,9 @@ import type { Entry, Tournament } from '@/types/models';
 import { useTournamentsAnywhere } from './useTournaments';
 
 const HOUR = 3_600_000;
+/** USGA Rule 3: turning away players below a handicap makes it a handicap event, and amateurs can't take cash there. */
+export const cashRisksStatus = (t: Pick<Tournament, 'eligibility'>) => (t.eligibility?.indexRange?.[0] ?? -10) > -10;
+
 export const purseTotal = (t: Pick<Tournament, 'hostPurse'>) => (t.hostPurse ?? []).reduce((a, b) => a + b, 0);
 
 /** Runs a server call and keeps its busy and error state. */
@@ -65,7 +68,10 @@ export function Purse({ tournament }: { tournament: Tournament }) {
         </div>
       ))}
       <p className="pt-2 text-sm text-ink-soft">
-        Put up by the host, who pays winners directly. Ties split the prizes for those places.
+        Put up by the host, who pays winners directly.
+        {cashRisksStatus(tournament) &&
+          ' Keeping amateur status? USGA rules don’t let amateurs take cash in an event with a lowest handicap, so ask the host about pro shop credit instead.'}{' '}
+        Ties split the prizes for those places.
       </p>
     </div>
   );

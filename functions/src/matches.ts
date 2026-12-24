@@ -12,7 +12,8 @@ import { EXTENSION_DAYS, RESULT_CONFIRM_HOURS, MIN_DATES, OVERLAP_MS } from './e
 import { advanceWinner } from './lib/matchgen';
 import { notify } from './lib/notify';
 import { maybeCompleteTournament } from './completion';
-import { isSkinsEvent } from './tournaments';
+import { isHoleGameEvent } from './tournaments';
+import { settleNoShow } from './noshow';
 
 interface MatchDoc {
   tournamentId: string;
@@ -453,6 +454,7 @@ export async function finalizeMatch(matchId: string, confirmedBy: string | null)
   const match = await db.runTransaction(async (tx) => {
     const cur = (await tx.get(ref)).data() as MatchDoc | undefined;
     if (!cur || cur.status === 'complete' || !cur.result?.winnerEntryId) return null;
+    if (cur.result.noShow) return cur; // ends as a forfeit, not a result
     tx.update(ref, {
       status: 'complete',
       'result.confirmedBy': confirmedBy,
@@ -463,6 +465,7 @@ export async function finalizeMatch(matchId: string, confirmedBy: string | null)
   if (!match) return;
   const winner = match.result.winnerEntryId as string;
   const loser = loserOf(match.entryIds, winner);
+  if (match.result.noShow) return forfeitMatch(matchId, loser, winner, 'Didn’t show up.', 'noShow');
   if (loser) await db.doc(`entries/${loser}`).update({ status: 'eliminated' });
 
   // Reputation: everyone who showed up played. And both sides are TOLD the
@@ -508,6 +511,7 @@ export async function forfeitMatch(
   forfeitedEntryId: string | null,
   advancingEntryId: string,
   reason: string,
+  mark: 'forfeitNonResponse' | 'noShow' = 'forfeitNonResponse',
 ) {
   const ref = db.doc(`matches/${matchId}`);
   const match = (await ref.get()).data() as MatchDoc | undefined;
@@ -526,12 +530,12 @@ export async function forfeitMatch(
     const fe = (await db.doc(`entries/${forfeitedEntryId}`).get()).data() as { userIds: string[] } | undefined;
     for (const u of fe?.userIds ?? []) {
       // Walking away from a set tee time counts as a round missed.
-      if (match.status === 'scheduled') await writeReputation(u, 'committed', matchId, now);
-      await writeReputation(u, 'forfeitNonResponse', matchId, now);
+      if (match.status !== 'scheduling') await writeReputation(u, 'committed', matchId, now);
+      await writeReputation(u, mark, matchId, now);
       await notify({
         userId: u,
         title: 'Match forfeited',
-        body: `${reason} You're out of this event, and the forfeit is on your record for a year. Reply to deadlines to keep it clean.`,
+        body: `${reason} You're out of this event, and it stays on your record for a year.`,
         deadlineCritical: true,
         link: `/matches/${matchId}`,
       });
@@ -586,8 +590,8 @@ export const submitRoundScore = onCall<{
   if ((cardSnap.data() as { status: string }).status !== 'awaitingResult') {
     throw new HttpsError('failed-precondition', 'This card is already posted. Confirm or dispute it instead.');
   }
-  if (await isSkinsEvent(tournamentId)) {
-    throw new HttpsError('failed-precondition', 'Skins are won hole by hole, so scores go in on the live card.');
+  if (await isHoleGameEvent(tournamentId)) {
+    throw new HttpsError('failed-precondition', 'This game is decided hole by hole, so scores go in on the live card.');
   }
   const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as { startsAt?: Timestamp; formatId: string };
   if (t.startsAt && t.startsAt.toMillis() > Date.now()) {
@@ -645,7 +649,7 @@ export const confirmRoundScore = onCall<{ scorecardId: string }>(async (req) => 
   await requireActive(uid);
   const ref = db.doc(`scorecards/${req.data.scorecardId}`);
   const sc = (await ref.get()).data() as
-    | { userId: string; status: string; tournamentId: string; entryId: string; submittedBy?: string | null }
+    | { userId: string; status: string; tournamentId: string; entryId: string; submittedBy?: string | null; noShow?: boolean }
     | undefined;
   if (!sc) throw new HttpsError('not-found', 'Scorecard not found.');
   if (sc.status !== 'awaitingConfirmation') {
@@ -653,7 +657,14 @@ export const confirmRoundScore = onCall<{ scorecardId: string }>(async (req) => 
   }
   const why = await canAttestCard(uid, sc);
   if (why) throw new HttpsError('failed-precondition', why);
-  await ref.update({ status: 'complete', confirmedBy: uid, confirmedAt: Timestamp.now() });
+  if (sc.noShow) {
+    // Only the missing player can wave their own day to answer.
+    const theirs = (await db.doc(`entries/${sc.entryId}`).get()).data() as { userIds: string[] };
+    if (!theirs.userIds.includes(uid)) throw new HttpsError('failed-precondition', 'They have a day to answer. Nothing for you to confirm.');
+    await settleNoShow(ref, sc.entryId, uid);
+  } else {
+    await ref.update({ status: 'complete', confirmedBy: uid, confirmedAt: Timestamp.now() });
+  }
   await maybeCompleteTournament(sc.tournamentId);
   return { ok: true };
 });
@@ -697,6 +708,7 @@ export const disputeRoundScore = onCall<{ scorecardId: string; note: string }>(a
   // The scorer's side hears it's contested and held; the disputer gets an ack.
   const scorerEntry = (await db.doc(`entries/${sc.entryId}`).get()).data() as { userIds: string[] } | undefined;
   for (const u of scorerEntry?.userIds ?? []) {
+    if (u === uid) continue;
     await notify({
       userId: u,
       title: 'Scorecard disputed',

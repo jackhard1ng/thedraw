@@ -4,6 +4,7 @@
  * generated for every match and is the single highest-leverage retention
  * feature in Phase 2.
  */
+import { isHoleGame } from '@/lib/holegames';
 import { formatIndex, matchStrokeHoles } from '@/lib/handicap';
 
 export interface PreMatchCard {
@@ -11,7 +12,6 @@ export interface PreMatchCard {
   indexes: string; // "You: 12.4   Kevin: 7.1"
   strokes: string; // "You get 5 strokes."
   strokeHoles: string | null; // where they fall, if the course card is known
-  teeAlternative: string | null; // level the match by tees instead of strokes
   primer: string; // the match-play, quickly paragraph
 }
 
@@ -50,8 +50,6 @@ export function preMatchCard(args: {
   oppIndex: number;
   courseName: string | null;
   holeHandicapOrder: number[] | null;
-  /** Rated tee sets at the course, when known — enables the tee alternative. */
-  teeSets?: { name: string; rating: number }[] | null;
   /** True for a format that is EXPLICITLY scratch (handicapAllowance type 'none'). */
   scratch?: boolean;
   /** What each side plays off in this match (matchHandicaps). Defaults to the indexes. */
@@ -70,7 +68,6 @@ export function preMatchCard(args: {
     oppIndex,
     courseName,
     holeHandicapOrder,
-    teeSets,
     scratch,
   } = args;
   const roundHoles = args.holes === 9 ? 9 : 18;
@@ -113,38 +110,11 @@ export function preMatchCard(args: {
     }
   }
 
-  // The different-tees alternative (WHS mechanism): the rating gap between two
-  // tee sets IS an equalizer. If a pair of tees at this course absorbs most of
-  // the stroke difference, offer it — the weaker player moves up instead.
-  let teeAlternative: string | null = null;
-  if (strokes >= 2 && teeSets && teeSets.length >= 2) {
-    const sorted = [...teeSets].sort((a, b) => b.rating - a.rating);
-    let best: { back: string; fwd: string; covered: number } | null = null;
-    for (let i = 0; i < sorted.length; i++) {
-      for (let j = i + 1; j < sorted.length; j++) {
-        const covered = Math.round(sorted[i].rating - sorted[j].rating);
-        if (covered < 1 || covered > strokes) continue;
-        if (!best || covered > best.covered) {
-          best = { back: sorted[i].name, fwd: sorted[j].name, covered };
-        }
-      }
-    }
-    if (best) {
-      const leftover = strokes - best.covered;
-      const receiver = youGets ? 'you' : oppName;
-      teeAlternative =
-        `Or level it by tees: ${receiver} play${youGets || args.teams ? '' : 's'} the ${best.fwd} tees while the other plays the ${best.back}` +
-        `. That covers ${best.covered} of the ${strokes} strokes` +
-        (leftover > 0 ? `, with ${leftover} still taken on the hardest hole${leftover === 1 ? '' : 's'}.` : ', dead even, no strokes.');
-    }
-  }
-
   return {
     heading: `${args.oneMatch ? '' : `${roundLabel(entriesRemaining)} · `}${youName} vs. ${oppName}`,
     indexes: `You: ${args.youIndexText ?? formatIndex(youIndex)}, ${oppName}: ${args.oppIndexText ?? formatIndex(oppIndex)}`,
     strokes: strokesLine,
     strokeHoles,
-    teeAlternative,
     primer:
       'Match play, quickly: hole by hole, not total score. Low score wins the ' +
       'hole, ties are halved. Pick up when you can’t win a hole. "3&2" means ' +
@@ -184,8 +154,8 @@ export function strokesRule(format: {
   const a = format.handicapAllowance as
     | { type?: string; percent?: number; low?: number; high?: number }
     | null;
-  if (format.scoring === 'skins') {
-    return 'No strokes. The lowest score on each hole wins the skin.';
+  if (isHoleGame(format.scoring)) {
+    return 'No strokes. Everyone plays straight up.';
   }
   if (a && a.type === 'none') {
     return 'No strokes. Everyone plays straight up.';

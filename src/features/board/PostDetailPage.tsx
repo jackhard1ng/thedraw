@@ -17,6 +17,7 @@ import { teedOff, usePost } from './useRoundPosts';
 import { attestRound, confirmTeeTime, joinRound, leaveRound, rerunPost } from '@/lib/callable';
 import { useCourseName } from '@/features/courses/useCourseName';
 import { HostRoundTools } from './HostRoundTools';
+import { AskToJoin, GuestNote, HostRequests, useMyRequest } from '@/features/hosting/HostClub';
 import { FORMAT_LABEL, prefLabel, VIBE_LABEL } from './RoundPostCard';
 import type { Round } from '@/types/models';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
@@ -250,6 +251,7 @@ export function PostDetailPage() {
   const courseName = useCourseName(post?.course.placeId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const request = useMyRequest('post', postId, fbUser?.uid, !!post?.hosting?.hostMustApprove);
 
   if (loading) return <Spinner />;
   if (!post) {
@@ -350,7 +352,7 @@ export function PostDetailPage() {
           <p className="mt-4 whitespace-pre-wrap text-ink-soft">{post.description}</p>
         )}
 
-        <p className="mt-4 text-sm text-ink">{TEE_TIME_NOTE}</p>
+        <div className="mt-4">{post.hosting ? <GuestNote hosting={post.hosting} /> : <p className="text-sm text-ink">{TEE_TIME_NOTE}</p>}</div>
 
         <Rule className="my-4" />
 
@@ -372,10 +374,12 @@ export function PostDetailPage() {
                 nav('/join');
               }}
             >
-              {closed ? 'Closed' : full ? 'Full' : 'Join this round'}
+              {closed ? 'Closed' : full ? 'Full' : post.hosting?.hostMustApprove ? 'Ask to join' : 'Join this round'}
             </Button>
           ) : closed ? (
             <Badge tone="neutral">{post.status === 'cancelled' ? 'Canceled' : post.status === 'completed' ? 'Played' : 'Teed off'}</Badge>
+          ) : post.hosting?.hostMustApprove && !isJoined && !full && !outOfRange && request !== 'accepted' ? (
+            <AskToJoin scope="post" id={post.id} status={request} />
           ) : (
             <Button
               variant={isJoined ? 'ghost' : 'primary'}
@@ -401,6 +405,8 @@ export function PostDetailPage() {
           )}
         {isOwner && !closed && <HostRoundTools post={post} />}
       </Card>
+
+      {isOwner && uid && post.hosting?.hostMustApprove && !closed && !full && <HostRequests scope="post" id={post.id} uid={uid} />}
 
       {/* Who's in — so a shy or cautious player can VET the group before
           committing (and reach each person's profile / report menu). */}
@@ -438,7 +444,7 @@ export function PostDetailPage() {
         <div className="mt-6 space-y-4">
           {/* THE retention tap: one good round becomes next week's round with
               the same group pre-invited. */}
-          {(isJoined || isOwner) && <RunItBack postId={post.id} />}
+          {(isOwner || (isJoined && !post.hosting)) && <RunItBack postId={post.id} />}
           <GroupScores
             postId={post.id}
             placeId={post.course.placeId}

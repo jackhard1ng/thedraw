@@ -15,9 +15,18 @@ import {
   useUsers,
   entryDisplay,
 } from '@/features/tournaments/useTournaments';
-import { claimScorekeeper, saveStrokeHole, finalizeGroup, postGroupTotals } from '@/lib/callable';
+import { claimScorekeeper, saveStrokeHole, finalizeGroup, postGroupTotals, setClosest } from '@/lib/callable';
 
-export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string; isSkins: boolean }) {
+export function GroupScorecard({
+  tournamentId,
+  byHole,
+  closest,
+}: {
+  tournamentId: string;
+  byHole: boolean;
+  /** The closest to the pin prize, when the game has one. */
+  closest: { hole: number; entryId: string | null } | null;
+}) {
   const { fbUser } = useAuth();
   const uid = fbUser?.uid;
   const groups = useScoreGroups(tournamentId);
@@ -38,6 +47,7 @@ export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string
   const [vals, setVals] = useState<Record<string, string>>({});
   const [paper, setPaper] = useState(false);
   const [finishing, setFinishing] = useState(false);
+  const [away, setAway] = useState<string[]>([]);
   const [totals, setTotals] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,14 +74,20 @@ export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string
     const h = holesOf(entryId);
     return Array.from({ length: group.holeCount }, (_, i) => i + 1).filter((n) => !((h[n - 1] ?? 0) > 0));
   };
-  // Skins don't need a full card: a hole you picked up on just can't be won.
-  const unfinished = isSkins ? [] : group.entryIds.filter((eid) => missingOf(eid).length > 0);
+  // Settled hole by hole, so a hole you picked up on just can't be won.
+  const blank = (eid: string) => missingOf(eid).length === group.holeCount;
+  const unfinished = byHole ? [] : group.entryIds.filter((eid) => missingOf(eid).length > 0 && !blank(eid));
+  // Someone with no scores at all either never came or was forgotten, so ask.
+  const noScores = group.entryIds.filter((eid) => blank(eid) && eid !== myEntryId);
+  const noShow = noScores.filter((eid) => away.includes(eid));
+  // One group and nobody else in it: they win without playing alone.
+  const alone = groups?.length === 1 && group.entryIds.length > 1 && noShow.length === group.entryIds.length - 1;
 
   async function finish() {
     setBusy(true);
     setError(null);
     try {
-      await finalizeGroup({ groupId: group!.id, pickedUp: unfinished });
+      await finalizeGroup({ groupId: group!.id, pickedUp: unfinished, noShow, closestUnknown: !!closest && !closest.entryId });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -114,7 +130,9 @@ export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string
           {group.entryIds.map((eid) => (
             <div key={eid} className="flex justify-between py-1.5">
               <span className="text-ink">{nameOf(eid)}</span>
-              <Num className="text-ink">{grossOf(eid) || '–'}</Num>
+              <Num className="text-ink">
+                {grossOf(eid) || (cards?.find((c) => c.entryId === eid && c.round === group.round)?.noShow ? 'Didn’t show up' : '–')}
+              </Num>
             </div>
           ))}
         </div>
@@ -161,7 +179,7 @@ export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string
 
       {isKeeper ? (
         <div className="mt-4 border-t border-rule pt-3">
-          {!isSkins && <div className="mb-3 flex gap-2 text-xs">
+          {!byHole && <div className="mb-3 flex gap-2 text-xs">
             <button
               className={`flex-1 rounded-sm border px-2 py-1 font-display ${!paper ? 'border-ink bg-ink text-paper' : 'border-rule-strong text-ink-soft'}`}
               onClick={() => setPaper(false)}
@@ -176,7 +194,7 @@ export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string
             </button>
           </div>}
 
-          {!paper || isSkins ? (
+          {!paper || byHole ? (
             <>
               <div className="mb-2 flex items-center justify-between">
                 <span className="font-display text-sm text-ink-soft">
@@ -220,6 +238,39 @@ export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string
                   );
                 })}
               </div>
+              {closest && hole >= closest.hole && (
+                <label className="mt-4 block border-t border-rule pt-3 text-sm">
+                  <span className="mb-1 block text-ink">Closest to the pin, hole {closest.hole}</span>
+                  <select
+                    className="field-input"
+                    disabled={busy}
+                    value={closest.entryId ?? ''}
+                    onChange={async (e) => {
+                      setBusy(true);
+                      setError(null);
+                      try {
+                        await setClosest({ tournamentId, entryId: e.target.value || null });
+                      } catch (err) {
+                        setError((err as Error).message);
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    <option value="">Nobody yet</option>
+                    {(entries ?? [])
+                      .filter((e) => e.status !== 'withdrawn')
+                      .map((e) => (
+                        <option key={e.id} value={e.id}>
+                          {nameOf(e.id)}
+                        </option>
+                      ))}
+                  </select>
+                  <span className="mt-1 block text-ink-soft">
+                    Only a ball on the green counts. Leave a marker with the name on it for the next group.
+                  </span>
+                </label>
+              )}
               {error && <p className="mt-2 text-sm text-error">{error}</p>}
               <div className="mt-3 flex gap-2">
                 <Button variant="primary" className="flex-1" disabled={busy} onClick={saveHole}>
@@ -236,6 +287,26 @@ export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string
               </div>
               {finishing && (
                 <div className="mt-3 rounded-sm border border-rule-strong p-3 text-sm">
+                  {noScores.length > 0 && (
+                    <fieldset className="mb-3 border-b border-rule pb-3">
+                      <legend className="text-ink">No scores yet. Did they show up?</legend>
+                      {noScores.map((eid) => (
+                        <label key={eid} className="mt-2 flex min-h-11 items-center gap-3 text-ink">
+                          <input
+                            type="checkbox"
+                            className="h-5 w-5 accent-tournament"
+                            checked={away.includes(eid)}
+                            onChange={(e) => setAway((a) => (e.target.checked ? [...a, eid] : a.filter((x) => x !== eid)))}
+                          />
+                          {nameOf(eid)} didn't show up
+                        </label>
+                      ))}
+                      <p className="mt-1 text-ink-soft">
+                        If they did, go back and enter their scores. They get 24 hours to say you're wrong, and their
+                        stake stays in the pot.
+                      </p>
+                    </fieldset>
+                  )}
                   {unfinished.length > 0 ? (
                     <>
                       <p className="text-ink">These cards have holes missing:</p>
@@ -252,9 +323,14 @@ export function GroupScorecard({ tournamentId, isSkins }: { tournamentId: string
                       </p>
                     </>
                   ) : (
-                    <p className="text-ink-soft">Everyone gets 24 hours to confirm their own card. You can't change scores after this.</p>
+                    <p className="text-ink-soft">
+                      {closest && `Closest to the pin: ${closest.entryId ? nameOf(closest.entryId) : 'nobody yet'}. `}
+                      {alone && myEntryId && blank(myEntryId)
+                        ? "You're the only one here, so you win without playing. It's final in 24 hours."
+                        : "Everyone gets 24 hours to confirm their own card. You can't change scores after this."}
+                    </p>
                   )}
-                  <Button variant="primary" className="mt-3 w-full" disabled={busy} onClick={finish}>
+                  <Button variant="primary" className="mt-3 w-full" disabled={busy || noShow.length < noScores.length} onClick={finish}>
                     {unfinished.length > 0 ? 'Finish, they picked up' : 'Post the cards'}
                   </Button>
                 </div>

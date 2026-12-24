@@ -34,7 +34,7 @@ function profileComplete(user: User): boolean {
 
 function indexInRange(handicap: Handicap, range: [number, number] | null): boolean {
   if (!range) return true;
-  return handicap.index >= range[0] && handicap.index <= range[1];
+  return handicap.index != null && handicap.index >= range[0] && handicap.index <= range[1];
 }
 
 /**
@@ -90,7 +90,7 @@ export function checkEligibility(
 
   if (!indexInRange(user.handicap, e.indexRange)) {
     reasons.push(
-      `This game is for handicaps ${rangeLabel(e.indexRange!)}. Yours is ${formatIndex(user.handicap.index)}.`,
+      `This game is for handicaps ${rangeLabel(e.indexRange!)}. ${user.handicap.index == null ? 'Add yours on the Me page.' : `Yours is ${formatIndex(user.handicap.index)}.`}`,
     );
   }
 

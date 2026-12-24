@@ -7,6 +7,8 @@
  * Paid events prefill DEFAULT_PAID_ELIGIBILITY. Submit creates then publishes.
  */
 import { useState } from 'react';
+import { gameRules } from '@/lib/games';
+import { isHoleGame } from '@/lib/holegames';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Field, Rule, SectionHeader } from '@/components/ui';
@@ -15,6 +17,7 @@ import { DEFAULT_PAID_ELIGIBILITY } from '@/lib/eligibility';
 import { createTournament, publishTournament } from '@/lib/callable';
 import { useFormats } from '@/features/tournaments/useTournaments';
 import { StakePicker, StrokesPicker } from '@/features/tournaments/GameChoices';
+import { HandicapRange, useHandicapRange } from './HandicapRange';
 import { PayoutGrid, sharesSum } from '@/features/tournaments/PayoutGrid';
 import type {
   Division,
@@ -31,13 +34,15 @@ export function CreateTournamentForm() {
   const nav = useNavigate();
   const { profile } = useAuth();
   const formats = useFormats();
-  const formatList = Object.values(formats);
+  // A Nassau or Split Sixes is for one group, so those start from "Start a game".
+  const formatList = Object.values(formats).filter((f) => !f.players);
 
   const [formatId, setFormatId] = useState('');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [stake, setStake] = useState<number | null>(null); // per player
-  const [strokes, setStrokes] = useState<'full' | 'none'>('full');
+  const [pickedStrokes, setStrokes] = useState<'full' | 'none'>('full');
+  const who = useHandicapRange();
   const [adminFeePercent, setAdminFeePercent] = useState(6);
   // The DEFAULT tournament shape is gross + net divisions (Jack's rule): the
   // gross division crowns the best golf straight up — no strokes — while the
@@ -69,11 +74,13 @@ export function CreateTournamentForm() {
   const [error, setError] = useState<string | null>(null);
 
   const format = formats[formatId];
-  const isSkins = format?.scoring === 'skins';
-  // Only a lowest-score event can pay a second set of prizes after strokes.
-  const hasNet = format?.scoring === 'strokePlay' && strokes === 'full';
+  const isSkins = isHoleGame(format?.scoring);
   const feeCents = (stake ?? 0) * (format?.teamSize ?? 1); // the entry fee is per side
   const free = feeCents === 0;
+  // Free events never have strokes. A handicap range is what keeps them fair.
+  const strokes = free ? 'none' : pickedStrokes;
+  // Only a lowest-score event can pay a second set of prizes after strokes.
+  const hasNet = format?.scoring === 'strokePlay' && strokes === 'full';
   const item = itemizeEntry(feeCents, adminFeePercent, {
     teamSize: format?.teamSize ?? 1,
     maxEntries,
@@ -96,6 +103,7 @@ export function CreateTournamentForm() {
     stake !== null &&
     (isAdmin || !free) &&
     sharesValid &&
+    who.valid &&
     minEntries >= 2 &&
     maxEntries >= minEntries &&
     !!opens &&
@@ -128,7 +136,10 @@ export function CreateTournamentForm() {
         registrationOpens: toMs(opens),
         registrationCloses: toMs(closes),
         // Paid events carry the standard money-event gate (§5).
-        ...(free ? {} : { eligibility: DEFAULT_PAID_ELIGIBILITY }),
+        eligibility: {
+          ...(free ? {} : DEFAULT_PAID_ELIGIBILITY),
+          ...(who.range ? { indexRange: who.range, requiresGhinVerified: !free || who.verifiedOnly } : {}),
+        },
         structure,
         roundDeadlineDays,
       });
@@ -173,7 +184,13 @@ export function CreateTournamentForm() {
         </Field>
 
         <StakePicker value={stake} onPick={setStake} allowFree={isAdmin} forOthers />
-        <StrokesPicker value={strokes} onPick={(v) => setStrokes(v === 'none' ? 'none' : 'full')} />
+        {free ? (
+          stake !== null && <p className="text-sm text-ink-soft">Free events are played without strokes. Set a handicap range below to keep it fair.</p>
+        ) : (
+          <StrokesPicker value={strokes} onPick={(v) => setStrokes(v === 'none' ? 'none' : 'full')} />
+        )}
+
+        <HandicapRange value={who} team={(format?.teamSize ?? 1) > 1} askVerified={free} />
 
         <Field label="Fee (%)" hint="6 is standard. The exact fee shows below.">
           <input
@@ -342,7 +359,7 @@ export function CreateTournamentForm() {
           </div>
         )}
 
-        {isSkins && !free && <p className="text-sm text-ink-soft">The pot is split evenly between all the skins won, so there are no places to set.</p>}
+        {isSkins && !free && <p className="text-sm text-ink-soft">{gameRules(format)} There are no places to set.</p>}
 
         {/* Payout editor — a cash purse only exists when there's an entry fee */}
         {!free && !isSkins && (

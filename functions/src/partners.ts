@@ -9,7 +9,8 @@
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { db, FieldValue, getUser, requireAuth, requireActive } from './shared';
-import { enterFor } from './tournaments';
+import { enterFor, entryProblems } from './tournaments';
+import type { EligibilityRules } from './engine/eligibility';
 import { notify } from './lib/notify';
 
 interface Invite {
@@ -26,7 +27,7 @@ interface Invite {
 
 async function openTeamEvent(tournamentId: string) {
   const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as
-    | { name: string; status: string; formatId: string; entryFeeCents: number; entryIds: string[]; maxEntries: number }
+    | { name: string; status: string; formatId: string; entryFeeCents: number; entryIds: string[]; maxEntries: number; eligibility: EligibilityRules }
     | undefined;
   if (!t) throw new HttpsError('not-found', 'Tournament not found.');
   if (t.status !== 'open') throw new HttpsError('failed-precondition', 'Registration is closed.');
@@ -40,7 +41,8 @@ export const createPartnerInvite = onCall<{ tournamentId: string; teamName?: str
   const uid = requireAuth(req.auth);
   const user = await requireActive(uid);
   const { tournamentId } = req.data;
-  await openTeamEvent(tournamentId);
+  const why = await entryProblems(uid, user, await openTeamEvent(tournamentId));
+  if (why.length > 0) throw new HttpsError('failed-precondition', why.join(' '));
   const teamName = req.data.teamName?.trim().slice(0, 40) || null;
 
   // One live link per captain per event, so sharing twice sends the same link.
@@ -75,6 +77,11 @@ export async function askPartner(uid: string, tournamentId: string, partnerId: s
   const partner = await getUser(partnerId);
   const [x, y] = await Promise.all([db.doc(`blocks/${uid}_${partnerId}`).get(), db.doc(`blocks/${partnerId}_${uid}`).get()]);
   if (x.exists || y.exists || partner.status === 'banned') throw new HttpsError('permission-denied', 'You can’t enter with this player.');
+  // Say so now, before anyone is asked to join a team that can't enter.
+  const mine = await entryProblems(uid, user, t);
+  if (mine.length > 0) throw new HttpsError('failed-precondition', mine.join(' '));
+  const theirs = await entryProblems(partnerId, partner, t);
+  if (theirs.length > 0) throw new HttpsError('failed-precondition', `${partner.displayName} can’t enter yet. ${theirs.join(' ')}`);
   // One doc per pair per event, so asking again doesn't pile up invites.
   const ref = db.doc(`partnerInvites/${tournamentId}_${uid}_${partnerId}`);
   const cur = (await ref.get()).data() as Invite | undefined;

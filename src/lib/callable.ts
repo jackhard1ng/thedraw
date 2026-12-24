@@ -5,6 +5,8 @@
  * clients never write those documents (§3). This file is the full callable
  * surface across all phases — the authoritative contract the UI builds against.
  */
+import type { RoughRound } from '@/lib/roughHandicap';
+import type { SidePots } from '@/lib/holegames';
 import type { MatchRuleChoices } from '@/types/models';
 import { httpsCallable } from 'firebase/functions';
 import { functions } from '@/lib/firebase';
@@ -23,6 +25,12 @@ import type {
 export const joinRound = httpsCallable<{ postId: string }, { status: string }>(
   functions,
   'joinRound',
+);
+/** A private club's host picks who plays, so you ask first. */
+export const askToJoin = httpsCallable<{ scope: 'post' | 'event'; id: string }, { ok: boolean }>(functions, 'askToJoin');
+export const answerJoinRequest = httpsCallable<{ requestId: string; accept: boolean }, { ok: boolean }>(
+  functions,
+  'answerJoinRequest',
 );
 export const leaveRound = httpsCallable<{ postId: string }, { status: string }>(
   functions,
@@ -188,9 +196,14 @@ export const saveStrokeHole = httpsCallable<
   { ok: boolean }
 >(functions, 'saveStrokeHole');
 export const finalizeGroup = httpsCallable<
-  { groupId: string; pickedUp?: string[] },
+  { groupId: string; pickedUp?: string[]; noShow?: string[]; closestUnknown?: boolean },
   { ok: boolean }
 >(functions, 'finalizeGroup');
+export const reportNoShow = httpsCallable<{ matchId: string }, { ok: boolean }>(functions, 'reportNoShow');
+export const setClosest = httpsCallable<{ tournamentId: string; entryId: string | null }, { ok: boolean }>(
+  functions,
+  'setClosest',
+);
 export const postGroupTotals = httpsCallable<
   { groupId: string; totals: Record<string, number> },
   { ok: boolean }
@@ -256,6 +269,7 @@ export const updateCourseData = httpsCallable<
     teeSets?: { name: string; yardage: number; rating: number; slope: number; par: number }[];
     holeHandicapOrder?: number[];
     holePars?: number[];
+    teesChecked?: boolean;
     accessType?: 'public' | 'dailyFee' | 'semiPrivate' | 'private';
     bookingPlatform?: string | null;
     bookingUrl?: string | null;
@@ -293,7 +307,7 @@ export const voidUnplayedMatch = httpsCallable<
   { ok: boolean }
 >(functions, 'voidUnplayedMatch');
 export const resolveScoreDispute = httpsCallable<
-  { scorecardId: string; gross: number },
+  { scorecardId: string; gross?: number; holes?: number[]; noShow?: boolean },
   { ok: boolean }
 >(functions, 'resolveScoreDispute');
 export const restrictUser = httpsCallable<
@@ -318,6 +332,9 @@ export const createInstantEvent = httpsCallable<
     name?: string;
     strokes?: 'full' | 'none' | 'either';
     within?: number | null; // who can join: this close to the creator's handicap
+    players?: number; // for a game that comes in sizes
+    sidePots?: SidePots | null;
+    hosting?: { isMember: boolean; guestFeeCents: number | null } | null; // needed at a private club
   },
   { tournamentId: string }
 >(functions, 'createInstantEvent');
@@ -377,6 +394,11 @@ export const updateMyIndex = httpsCallable<
   { index: number },
   { ok: boolean; index: number; reverify: boolean }
 >(functions, 'updateMyIndex');
+
+export const saveRoughHandicap = httpsCallable<{ rounds: RoughRound[] }, { ok: boolean; index: number }>(
+  functions,
+  'saveRoughHandicap',
+);
 
 export const setHandicapSource = httpsCallable<
   { source: HandicapSource; ghinNumber?: string; sourceUrl?: string },
@@ -438,7 +460,7 @@ export const acceptPartnerInvite = httpsCallable<{ inviteId: string }, { entered
 );
 
 // ---- Match rules both sides agree to ----
-export const proposeMatchRules = httpsCallable<{ matchId: string } & MatchRuleChoices, { ok: boolean }>(
+export const proposeMatchRules = httpsCallable<{ matchId: string; teePicks?: Record<string, { name: string; women?: boolean }> | null } & MatchRuleChoices, { ok: boolean }>(
   functions,
   'proposeMatchRules',
 );

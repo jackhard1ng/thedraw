@@ -53,6 +53,9 @@ import { ConfirmSpot, HostTools, Purse, purseTotal, Waitlist } from './HostedEve
 import { AcceptInvite, InviteFriend, useMyInvite } from './PartnerInvite';
 import { RegistrationForm, type RegistrationValue } from './RegistrationForm';
 import { ChatThread } from '@/features/chat/ChatThread';
+import { AskToJoin, GuestNote, HostRequests, useMyRequest } from '@/features/hosting/HostClub';
+import { gameRules, potLines, potNote } from '@/lib/games';
+import { isHoleGame } from '@/lib/holegames';
 
 const DAY = 86_400_000;
 
@@ -67,11 +70,10 @@ const STATUS_BADGE: Record<string, string> = {
   cancelled: 'Cancelled',
 };
 
-const SCORING_BLURB: Record<Scoring, string> = {
+const SCORING_BLURB: Partial<Record<Scoring, string>> = {
   matchPlay: 'Played hole by hole against one opponent. Win more holes than they do, not fewer total strokes. Ties on a hole are halved.',
   strokePlay: 'Every stroke counts toward a total over the round; the lowest total wins. Hole everything out. No gimmes in stroke play, your score is against the whole field.',
   stableford: 'Points per hole against a target, rewarding aggressive play. Highest points wins.',
-  skins: 'Each hole is worth a skin. The lowest score on the hole wins it, and a tie means nobody does. The pot is split evenly between all the skins won. Putt everything out.',
   scramble: 'A team format: everyone hits, you play the best ball, and repeat until holed. Putt everything out. No gimmes outside match play.',
 };
 
@@ -108,9 +110,10 @@ function FormatExplainer({
         )}
       </p>
       <p>
-        {format.scoring === 'matchPlay' && format.teamSize > 1
+        {gameRules(format) ?? (format.scoring === 'matchPlay' && format.teamSize > 1
           ? 'Played hole by hole against another team. Partners play a scramble: you both hit, pick the better ball and play from there. The lower team score wins the hole, and ties are halved.'
-          : SCORING_BLURB[format.scoring]}
+          : SCORING_BLURB[format.scoring])}
+        {isHoleGame(format.scoring) && ' Putt everything out.'}
       </p>
 
       {/* The stroke rule, stated before anyone pays — never buried (§5). */}
@@ -128,7 +131,7 @@ function FormatExplainer({
           ? 'Everyone plays straight up, whatever their handicap.'
           : strokes === 'either'
           ? 'Whoever started this is fine either way. You two agree on it before you tee off.'
-          : net && format.scoring === 'skins'
+          : net && isHoleGame(format.scoring)
           ? `Everyone gets strokes off the lowest handicap in the game, on the hardest holes, at ${Math.round(net.percent * 100)}% of the difference.`
           : net
           ? `${net.only ? 'Scores are net' : 'There are two sets of standings. Gross gives no strokes. Net does'}: ${Math.round(net.percent * 100)}% of your handicap comes off your total.`
@@ -207,6 +210,7 @@ export function TournamentDetailPage() {
   }, [pendingPayment]);
   const [justEntered, setJustEntered] = useState(false);
   const [asked, setAsked] = useState(false);
+  const request = useMyRequest('event', id, fbUser?.uid, !!tournament?.hosting?.hostMustApprove);
   const [shareCopied, setShareCopied] = useState(false);
 
   // Best-effort derived stats for the courtesy eligibility check. The Cloud
@@ -307,6 +311,9 @@ export function TournamentDetailPage() {
   const regValid = teamSize <= 1 || reg.partnerId.length > 0;
   const isMatchPlay = format?.scoring === 'matchPlay';
   const isSkins = format?.scoring === 'skins';
+  const pots = potLines(format?.scoring, projectedPool, tournament.sidePots);
+  const hosting = tournament.hosting?.hostMustApprove ? tournament.hosting : null;
+  const mustAsk = !!hosting && !isCreator && request !== 'accepted';
   const creatorName = tournament.creatorName ?? creator[tournament.createdBy]?.displayName ?? null;
   const ready = (s?: string) => ['authorized', 'methodSaved', 'captured'].includes(s ?? '');
   const myShare = uid ? myEntry?.shares?.[uid]?.paymentStatus : undefined;
@@ -449,9 +456,15 @@ export function TournamentDetailPage() {
             </span>
           </div>
           <p className="mt-2 border-t border-rule pt-2 text-xs text-ink-faint">
-            {hosted ? 'The host books' : 'Whoever started it books'} the tee time with the course.{' '}
+            {hosted || hosting ? 'The host books' : 'Whoever started it books'} the tee time with the course
+            {tournament.isInstant && tournament.maxEntries * teamSize > 4 ? ', one for each group of up to four' : ''}.{' '}
             <span className="text-ink">{TEE_TIME_NOTE}</span>
           </p>
+          {hosting && (
+            <div className="mt-2">
+              <GuestNote hosting={hosting} />
+            </div>
+          )}
         </div>
       )}
 
@@ -485,6 +498,7 @@ export function TournamentDetailPage() {
         </Card>
       )}
 
+      {hosting && isCreator && uid && tournament.status === 'open' && <HostRequests scope="event" id={tournament.id} uid={uid} />}
       {myEntry && <ConfirmSpot tournament={tournament} entry={myEntry} />}
       {runsIt && (
         <HostTools
@@ -622,11 +636,15 @@ export function TournamentDetailPage() {
         {/* A free event has no pot — a percentage grid would be meaningless. */}
         {free ? (
           !hasAddedPrize && !hosted && <p className="text-sm text-ink-soft">No prizes in this one.</p>
-        ) : isSkins ? (
-          <p className="text-ink">
-            <Num>{formatCents(projectedPool)}</Num> pot, split evenly between all the skins won. With 10 skins won,
-            each one pays <Num>{formatCents(Math.floor(projectedPool / 1000) * 100)}</Num> or so.
-          </p>
+        ) : pots ? (
+          <div className="divide-y divide-rule">
+            {pots.map((p) => (
+              <div key={p.label} className="flex justify-between gap-3 py-2 text-ink">
+                <span>{p.label}</span>
+                <Num>{formatCents(p.cents)}</Num>
+              </div>
+            ))}
+          </div>
         ) : (
           <PayoutGrid rows={tournament.payoutTable} poolCents={projectedPool} />
         )}
@@ -639,7 +657,7 @@ export function TournamentDetailPage() {
                 {tournament.status === 'open' && projectedN < tournament.maxEntries ? ', and it grows as more join' : ''}.{' '}
               </>
             )}
-            {!isSkins && !isMatchPlay && 'Players who tie split those places evenly.'}
+            {pots ? potNote(format?.scoring, tournament.sidePots) : !isMatchPlay && 'Players who tie split those places evenly.'}
           </p>
         )}
         <Purse tournament={tournament} />
@@ -788,7 +806,7 @@ export function TournamentDetailPage() {
             <li>
               {winnerTakeAll
                 ? 'The winner gets the whole pot.'
-                : isSkins
+                : isSkins && !tournament.sidePots
                   ? 'The whole pot goes to whoever wins skins.'
                   : 'The whole pot goes to the prizes above.'}{' '}
               The fee is already in your price.
@@ -949,6 +967,13 @@ export function TournamentDetailPage() {
             </div>
           )}
 
+          {mustAsk && elig.eligible && tournament.status === 'open' && !full && (
+            <div className="space-y-2">
+              <p className="text-sm text-ink-soft">The host picks who plays. If they say yes, you enter and pay here.</p>
+              <AskToJoin scope="event" id={tournament.id} status={request} />
+            </div>
+          )}
+
           {teamSize > 1 && (
             <RegistrationForm
               teamSize={teamSize}
@@ -969,7 +994,7 @@ export function TournamentDetailPage() {
             </RegistrationForm>
           )}
 
-          {full && free && uid && teamSize === 1 && tournament.status === 'open' ? (
+          {mustAsk && elig.eligible && !full && tournament.status === 'open' ? null : full && free && uid && teamSize === 1 && tournament.status === 'open' ? (
             <Waitlist tournament={tournament} uid={uid} />
           ) : (
           <Button

@@ -42,6 +42,7 @@ export function CourseDataPanel() {
   const [teeText, setTeeText] = useState('');
   const [strokeIndex, setStrokeIndex] = useState('');
   const [holePars, setHolePars] = useState('');
+  const [checked, setChecked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -73,10 +74,11 @@ export function CourseDataPanel() {
       const res = await updateCourseData({
         placeId: editing.placeId,
         ...(teeSets ? { teeSets } : {}),
+        teesChecked: checked,
         ...(order ? { holeHandicapOrder: order } : {}),
         ...(pars ? { holePars: pars } : {}),
       });
-      setMsg(res.data.promoted ? 'Saved. Course promoted to supported.' : 'Saved.');
+      setMsg(res.data.promoted ? 'Saved. Players can now use these ratings.' : 'Saved.');
       setEditing(null);
       setTeeText('');
       setStrokeIndex('');
@@ -105,8 +107,9 @@ export function CourseDataPanel() {
         Course data
       </SectionHeader>
       <p className="mb-3 text-xs text-ink-faint">
-        Most-played courses first. Enter tee ratings and the scorecard's
-        handicap row to unlock net events and tee suggestions there.
+        Most played courses first. Most Kansas City courses already have the
+        USGA's ratings. For the rest, enter them and tick the box, and players
+        can use tees to even out a match there.
       </p>
 
       {courses === null && <p className="text-sm text-ink-faint">Loading…</p>}
@@ -119,18 +122,23 @@ export function CourseDataPanel() {
                 <Num>{c.roundCount}</Num> rounds
               </p>
             </div>
-            {c.tier === 'supported' ? (
-              <Badge tone="fresh">Supported</Badge>
+            {c.teesChecked ? (
+              <Badge tone="fresh">Checked</Badge>
             ) : (
               <Button
                 variant="ghost"
                 className="px-3 py-1.5 text-xs"
                 onClick={() => {
                   setEditing(c);
+                  // Start from what's on file, so checking is a comparison, not retyping.
+                  setTeeText((c.teeSets ?? []).map((t) => [t.name, t.yardage, t.rating, t.slope, t.par].join(', ')).join('\n'));
+                  setStrokeIndex((c.holeHandicapOrder ?? []).join(', '));
+                  setHolePars((c.holePars ?? []).join(', '));
+                  setChecked(c.teesChecked ?? false);
                   setMsg(null);
                 }}
               >
-                Add data
+                {c.teeSets?.length ? 'Check ratings' : 'Add data'}
               </Button>
             )}
           </div>
@@ -158,6 +166,10 @@ export function CourseDataPanel() {
                 onChange={(e) => setTeeText(e.target.value)}
               />
             </Field>
+            <label className="flex items-start gap-2 text-sm text-ink">
+              <input type="checkbox" className="mt-1" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
+              <span>I compared these ratings with the USGA's. Players can then use them to even out a match.</span>
+            </label>
             <Field
               label="Stroke index (handicap row)"
               hint="18 numbers from the scorecard, hole 1 through 18, each of 1-18 once."

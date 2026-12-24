@@ -20,6 +20,7 @@ import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import {
   Badge,
+  Button,
   Card,
   Num,
   Rule,
@@ -28,7 +29,7 @@ import {
 } from '@/components/ui';
 import { preMatchCard } from '@/lib/education';
 import { formatTeeTime } from '@/lib/format';
-import { cancelScheduledMatch, markTeeBooked } from '@/lib/callable';
+import { cancelScheduledMatch, markTeeBooked, reportNoShow } from '@/lib/callable';
 import { ChatThread } from '@/features/chat/ChatThread';
 import {
   bracketSize,
@@ -50,7 +51,7 @@ import { TEE_TIME_NOTE } from '@/lib/teeTime';
 import { PayoutNudge } from '@/features/payments/PayoutNudge';
 import { TeeCost } from '@/features/payments/TeeCost';
 import { RatePlayers } from '@/features/moderation/RatePlayers';
-import { bothAgreed, matchHandicaps, rulesOf } from '@/lib/matchRules';
+import { bothAgreed, matchHandicaps, rulesOf, teesInPlay } from '@/lib/matchRules';
 
 /** What this match paid me, once the event settled (awards carry my share). */
 function MyWinnings({ tournamentId, uid }: { tournamentId: string; uid: string }) {
@@ -123,7 +124,7 @@ export function MatchPage() {
   const allowance = format?.handicapAllowance as { type?: string } | null | undefined;
   // A suggested change isn't in force until both sides agree to it.
   const strokeRule = bothAgreed(match) ? rulesOf(match).strokes : (match.eventStrokes ?? 'full');
-  const hcp = matchHandicaps(twoEntries, allowance, strokeRule);
+  const hcp = matchHandicaps(twoEntries, allowance, strokeRule, bothAgreed(match) ? teesInPlay(match) : null);
 
   const card = preMatchCard({
     youHcp: youEntry ? hcp[youEntry.id] : 0,
@@ -140,7 +141,6 @@ export function MatchPage() {
     oppIndex: opp.index,
     courseName: course?.name ?? null,
     holeHandicapOrder: course?.holeHandicapOrder ?? null,
-    teeSets: course?.teeSets ?? null,
     // An explicitly-scratch format (allowance type 'none') gives no strokes —
     // without this a "scratch nine" would still promise a 12-stroke spread.
     scratch:
@@ -215,11 +215,6 @@ export function MatchPage() {
         </p>
         <p className="mt-2 text-ink">{card.strokes}</p>
         {card.strokeHoles && <p className="mt-1 text-sm text-ink-soft">{card.strokeHoles}</p>}
-        {card.teeAlternative && (
-          <p className="mt-2 rounded-md border border-pine/40 bg-pine/10 p-2.5 text-sm text-ink-soft">
-            {card.teeAlternative} Agree it in chat before you tee off.
-          </p>
-        )}
         <Rule className="my-3" />
         <p className="text-sm text-ink-soft">{card.primer}</p>
       </Card>
@@ -241,6 +236,9 @@ export function MatchPage() {
           oppName={opp.name}
           scratchEvent={allowance?.type === 'none'}
           canChangeStrokes={(tournament?.maxEntries ?? 0) === 2}
+          freeEvent={stake === 0}
+          course={course}
+          sides={twoEntries}
         />
       )}
 
@@ -355,6 +353,24 @@ export function MatchPage() {
                     />
                   </Card>
                 )}
+                {!started && oppEntry && (match.scheduling.agreedTime?.toMillis() ?? Infinity) + 15 * 60_000 <= Date.now() && (
+                  <Button
+                    variant="ghost"
+                    className="w-full"
+                    onClick={async () => {
+                      const them = oppEntry.userIds.length > 1 ? 'They have' : `${opp.name} has`;
+                      if (!window.confirm(`Say ${opp.name} didn't show up?\n\n${them} 24 hours to say you're wrong. After that you win the match.`)) return;
+                      setError(null);
+                      try {
+                        await reportNoShow({ matchId: match.id });
+                      } catch (e) {
+                        setError((e as Error).message);
+                      }
+                    }}
+                  >
+                    {opp.name} didn't show up
+                  </Button>
+                )}
                 {/* The published cancellation ladder (§5) — deterministic. */}
                 <button
                   className="w-full py-2 text-center text-xs text-ink-faint underline underline-offset-2 hover:text-tournament"
@@ -403,7 +419,15 @@ export function MatchPage() {
           <div className="space-y-4">
             <div className="rounded-sm border border-rule bg-paper-sunken p-3 text-ink">
               <p>
-                Reported: {entryName(match.result.winnerEntryId ?? '')} won <Num>{match.result.margin}</Num>.
+                {match.result.noShow ? (
+                  <>
+                    {entryName(match.result.winnerEntryId ?? '')} says {iSubmitted || !myEntry ? opp.name : 'you'} didn't show up.
+                  </>
+                ) : (
+                  <>
+                    Reported: {entryName(match.result.winnerEntryId ?? '')} won <Num>{match.result.margin}</Num>.
+                  </>
+                )}
               </p>
               {myEntry && match.result.hasPhoto && <ScorecardPhoto matchId={match.id} />}
             </div>
@@ -431,7 +455,7 @@ export function MatchPage() {
               <ConfirmDispute matchId={match.id} deadline={match.result.confirmDeadline} onError={setError} />
             ) : (
               <p className="text-sm text-ink-soft">
-                Waiting for {myEntry ? opp.name : 'the other side'} to confirm.{' '}
+                Waiting for {myEntry ? opp.name : 'the other side'} to {match.result.noShow ? 'answer' : 'confirm'}.{' '}
                 {match.result.confirmDeadline &&
                   `If they don't answer, it's final on ${formatTeeTime(match.result.confirmDeadline)}.`}
               </p>

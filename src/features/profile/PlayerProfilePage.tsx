@@ -30,6 +30,9 @@ const monthYear = (ts: Ts | null | undefined) =>
 /** One plain sentence on what the handicap badge actually means to a stranger. */
 function sourceExplainer(user: User): string {
   const h = user.handicap;
+  if (h.source === 'self' && h.rough) {
+    return `A rough estimate from ${h.rough} scores they entered. Nobody has checked it, and it isn't a GHIN handicap. Updated ${shortDate(h.updatedAt ?? user.createdAt)}.`;
+  }
   if (h.source === 'self') {
     return `Self-declared. They entered this number themselves; nobody has checked it. Updated ${shortDate(h.updatedAt ?? user.createdAt)}.`;
   }

@@ -15,6 +15,8 @@
  * (firebase-admin Timestamp) without a hard dependency.
  */
 
+import type { SidePots } from '@/lib/holegames';
+
 export type Ts = { toDate(): Date; toMillis(): number };
 export type Cents = number; // integer cents — never a float, never parseFloat'd
 
@@ -50,6 +52,8 @@ export interface Handicap {
   verifiedBy: string | null; // organizer userId
   /** When the player last changed the number (updateMyIndex). Absent = since joining. */
   updatedAt?: Ts | null;
+  /** Worked out from this many scores the player entered (saveRoughHandicap). Never a real handicap. */
+  rough?: number | null;
 }
 
 export interface User {
@@ -145,6 +149,11 @@ export interface Course {
   holeHandicapOrder: number[] | null; // 18 entries — the stroke index
   holePars: number[] | null;
   teeSets: TeeSet[] | null;
+  womensTees?: TeeSet[] | null;
+  /** The ratings are the USGA's, from our list or compared by an organizer. Until then they decide nothing. */
+  teesChecked?: boolean;
+  /** Who the card came from. A new seed never overwrites an organizer's. */
+  cardFrom?: 'list' | 'organizer';
   roundCount: number; // drives the promotion queue
 }
 
@@ -152,6 +161,23 @@ export interface Course {
 // roundPosts/{postId} — the open board. Phase 1 killer feature.
 // Required at creation: timing + slotsTotal. Everything else defaults (§P2).
 // ---------------------------------------------------------------------------
+export interface Hosting {
+  isMemberHosted: boolean;
+  hostMustApprove: boolean; // host picks who joins, not first-come
+  guestFeeCents: Cents | null; // what the club charges a guest; never paid here
+}
+
+/** joinRequests/{scope}_{targetId}_{userId}: asking a host for a spot. */
+export interface JoinRequest {
+  scope: 'post' | 'event';
+  targetId: string;
+  hostId: string;
+  userId: string;
+  userName: string;
+  userIndex: number;
+  status: 'waiting' | 'accepted' | 'declined';
+}
+
 export type TimingMode = 'fixed' | 'window' | 'flexible';
 export type CourseSelectMode = 'specific' | 'flexible';
 export type BookingState = 'booked' | 'needsBooking';
@@ -191,11 +217,7 @@ export interface RoundPost {
   slotsTotal: number;
   /** Everyone in so far: the poster, friends they counted, and joiners. */
   slotsFilled: number;
-  hosting: {
-    isMemberHosted: boolean; // private/semi-private course access
-    hostMustApprove: boolean; // host picks who joins, not first-come
-    guestFeeCents: Cents | null; // disclosed up front, collected like a green fee
-  } | null;
+  hosting: Hosting | null; // set when a member hosts at a private club
   vibe: Vibe; // default: open
   stakes: Stakes; // default: open
   handicapPref: HandicapPref; // default: any
@@ -215,7 +237,7 @@ export interface RoundPost {
 // ---------------------------------------------------------------------------
 // formats/{formatId} — formats are DATA, not code. New format = new doc.
 // ---------------------------------------------------------------------------
-export type Scoring = 'scramble' | 'strokePlay' | 'matchPlay' | 'stableford' | 'skins';
+export type Scoring = 'scramble' | 'strokePlay' | 'matchPlay' | 'stableford' | 'skins' | 'nassau' | 'sixes' | 'dropThree';
 export type Advancement =
   | 'bracket'
   | 'roundRobin'
@@ -233,6 +255,10 @@ export interface Format {
   holes?: number;
   rounds?: number;
   groupSize?: number;
+  /** A game for exactly this many players. */
+  players?: number;
+  /** Each partner plays their own ball and the better score counts. */
+  bestBall?: boolean;
   flightBy: FlightBy;
   designatedCourses?: string[]; // one placeId per round — required for net
   scoringMode?: 'gross' | 'net' | 'both';
@@ -319,6 +345,12 @@ export interface Tournament {
   creatorIndex?: number;
   /** Shown before you join. 'either': the two sides settle it before the first tee. */
   strokes?: StrokesSetting;
+  /** A member's game at a private club: they pick who plays. */
+  hosting?: Hosting | null;
+  /** What a skins game plays for besides skins. */
+  sidePots?: SidePots | null;
+  /** Who has closest to the pin so far. */
+  closestEntryId?: string | null;
   /** Cash the host puts up, in cents by place. Free events only. */
   hostPurse?: Cents[];
   /** Players must confirm before the tee time or lose the spot. */
@@ -417,9 +449,19 @@ export interface MatchRuleChoices {
   lie: 'down' | 'up';
   tees: string;
 }
+/** A tee as it was rated when the two sides agreed. */
+export interface TeePick {
+  name: string;
+  yardage: number;
+  rating: number;
+  slope: number;
+  women: boolean;
+}
 export interface MatchRules extends MatchRuleChoices {
   agreed: string[]; // entry ids that agreed to exactly this version
   version: number;
+  /** Each side's own tee, when they play different ones to even out a gap. */
+  teePicks?: { placeId: string; byEntry: Record<string, TeePick> } | null;
 }
 
 export interface Match {
@@ -448,6 +490,8 @@ export interface Match {
     disputed: boolean;
     /** The winner's photo of the card, in scorecardPhotos/{matchId}. */
     hasPhoto?: boolean;
+    /** The reporter says the other side never came. */
+    noShow?: boolean;
     /** When silence makes it final. */
     confirmDeadline?: Ts | null;
   };
@@ -507,6 +551,8 @@ export interface Scorecard {
   // rules (resolveScoreDispute).
   status: 'awaitingResult' | 'awaitingConfirmation' | 'complete' | 'dnf' | 'disputed';
   dueAt?: Ts | null; // round deadline for the DNF sweep
+  noShow?: boolean; // the group says they never came
+  walkover?: boolean; // the only one there, so they won without playing
   disputedBy?: string | null;
   disputeNote?: string | null;
   disputedAt?: Ts | null;

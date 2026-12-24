@@ -195,7 +195,7 @@ export function PrivacyPage() {
       <div className="space-y-2">
         <H>What we collect</H>
         <p>
-          Your name, phone number, age confirmation (to verify you’re 18+), handicap
+          Your name, phone number, age confirmation (to verify you’re 18+), handicap (and any scores you enter to estimate it)
           and its source, your market and course preferences, competition results,
           and, for paid events, payment details handled by Stripe. If you enable
           notifications we store a device token to send them.
@@ -291,6 +291,13 @@ export function RefundsPage() {
           could play can be voided by an organizer, and both players are refunded
           in full, fee included. If something genuinely went wrong (injury,
           emergency, a course closure), email us and we’ll look at it.
+        </p>
+        <p>
+          If the others say you didn’t show, you hear about it right away and have
+          24 hours to say you were there. An organizer then decides. If you call a
+          match off a day or more ahead, it goes back to picking a day. If you then
+          ignore the other player’s new dates, you forfeit. If they don’t offer any,
+          both stakes are refunded.
         </p>
       </div>
 

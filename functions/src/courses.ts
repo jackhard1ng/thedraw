@@ -62,6 +62,8 @@ export const updateCourseData = onCall<{
   teeSets?: { name: string; yardage: number; rating: number; slope: number; par: number }[];
   holeHandicapOrder?: number[];
   holePars?: number[];
+  /** The organizer compared the ratings on file with ncrdb.usga.org. */
+  teesChecked?: boolean;
   accessType?: 'public' | 'dailyFee' | 'semiPrivate' | 'private';
   bookingPlatform?: string | null;
   bookingUrl?: string | null;
@@ -84,6 +86,8 @@ export const updateCourseData = onCall<{
       if (!ok) throw new HttpsError('invalid-argument', `Tee "${t.name}": check slope (55-155), rating, par, yardage.`);
     }
     patch.teeSets = req.data.teeSets;
+    // New numbers need a new look, unless this save says they were checked.
+    patch.teesChecked = false;
   }
   if (req.data.holeHandicapOrder) {
     const o = req.data.holeHandicapOrder;
@@ -97,15 +101,19 @@ export const updateCourseData = onCall<{
     }
     patch.holePars = req.data.holePars;
   }
+  // Keeps scripts/seed.mjs from putting the listed card back over this one.
+  if (req.data.teeSets || req.data.holeHandicapOrder || req.data.holePars) patch.cardFrom = 'organizer';
+  if (req.data.teesChecked !== undefined) patch.teesChecked = req.data.teesChecked === true;
   for (const k of ['accessType', 'bookingPlatform', 'bookingUrl', 'bookingWindowDays', 'bookingOpensAtLocal'] as const) {
     if (req.data[k] !== undefined) patch[k] = req.data[k];
   }
 
   await ref.update(patch);
 
-  // Promotion: full tee data + stroke index = a supported course (§4 tiers).
-  const after = (await ref.get()).data() as { teeSets: unknown[] | null; holeHandicapOrder: number[] | null; tier: string };
-  if (after.tier !== 'supported' && after.teeSets?.length && after.holeHandicapOrder) {
+  // Promotion: checked tee data + stroke index = a supported course (§4 tiers).
+  // Ratings that came with the course list don't count until someone checks them.
+  const after = (await ref.get()).data() as { teeSets: unknown[] | null; teesChecked?: boolean; holeHandicapOrder: number[] | null; tier: string };
+  if (after.tier !== 'supported' && after.teesChecked && after.teeSets?.length && after.holeHandicapOrder) {
     await ref.update({ tier: 'supported' });
     return { ok: true, promoted: true };
   }

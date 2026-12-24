@@ -13,7 +13,7 @@ import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { db, getPrivate, Timestamp } from './shared';
 import { RESULT_CONFIRM_HOURS, resolveAtDeadline, type AvailabilityEntry } from './engine/scheduling';
 import { READY, type PayableEntry } from './entrypay';
-import { isSkinsEvent, releaseEntry, runClose } from './tournaments';
+import { isHoleGameEvent, releaseEntry, runClose } from './tournaments';
 import { finalizeMatch, forfeitMatch, lockMatchTime } from './matches';
 import { maybeCompleteTournament } from './completion';
 import { boardSweep } from './boardlife';
@@ -22,6 +22,8 @@ import { tourSweep } from './tour';
 import { attendanceSweep } from './attendance';
 import { dollars } from './engine/money';
 import { notify } from './lib/notify';
+import { settleNoShow } from './noshow';
+import { voidMatch } from './organizer';
 import { accountPayoutsEnabled, isInsufficientFunds, payout as stripePayout, stripeEnabled } from './lib/stripe';
 
 export const tick = onSchedule('every 60 minutes', async () => {
@@ -125,7 +127,7 @@ export async function unplayedMatchSweep(now: number) {
         await notify({
           userId: u,
           title: 'Did your match happen?',
-          body: 'The tee time has passed with no result. Finish the live card or report the result so it settles. If it didn’t happen, say so in the match chat. After 3 days an organizer steps in.',
+          body: 'The tee time has passed with no result. Finish the live card or report the result so it settles. If your opponent never came, say so on the match page. After 3 days an organizer steps in.',
           deadlineCritical: true,
           link: `/matches/${d.id}`,
         });
@@ -135,17 +137,7 @@ export async function unplayedMatchSweep(now: number) {
     }
     if (!m.unreported && teeMs <= now - 72 * 3_600_000) {
       const t = (await db.doc(`tournaments/${m.tournamentId}`).get()).data() as { marketId: string; name: string } | undefined;
-      await d.ref.update({ unreported: true }); // surfaces it in the organizer's ruling queue
-      await db.collection('reports').add({
-        reportedBy: 'system',
-        targetType: 'match',
-        targetId: d.id,
-        marketId: t?.marketId ?? '',
-        reason: `Unreported match: the tee time passed 3 days ago with no result (${t?.name ?? 'event'}). Rule a winner, or void and refund if it never happened.`,
-        context: null,
-        createdAt: Timestamp.now(),
-        status: 'open',
-      });
+      await sendToOrganizer(d, `Unreported match: the tee time passed 3 days ago with no result (${t?.name ?? 'event'}). Rule a winner, or void and refund if it never happened.`, t?.marketId ?? '');
       for (const u of captains) {
         await notify({
           userId: u,
@@ -157,6 +149,21 @@ export async function unplayedMatchSweep(now: number) {
       }
     }
   }
+}
+
+/** Put a stuck match in the organizer's ruling queue. */
+async function sendToOrganizer(d: FirebaseFirestore.QueryDocumentSnapshot, reason: string, marketId: string) {
+  await d.ref.update({ unreported: true });
+  await db.collection('reports').add({
+    reportedBy: 'system',
+    targetType: 'match',
+    targetId: d.id,
+    marketId,
+    reason,
+    context: null,
+    createdAt: Timestamp.now(),
+    status: 'open',
+  });
 }
 
 /**
@@ -310,7 +317,17 @@ export async function enforceSchedulingDeadlines(now: number) {
     const higher = seeds.sort((a, b) => a.seed - b.seed)[0].id;
     const outcome = resolveAtDeadline(entryIds, log, higher, now);
 
-    if (outcome.kind === 'forfeit') {
+    // A single match that lost its tee time: nobody pays for a day that never
+    // got set, unless the side that called it off is the one that went quiet.
+    const t = (await db.doc(`tournaments/${m.tournamentId}`).get()).data() as { maxEntries: number; name: string; marketId: string } | undefined;
+    const single = t?.maxEntries === 2;
+    const calledOffBy = m.scheduling.calledOffBy ?? null;
+    if (single && (outcome.kind === 'doubleNonResponse' || (outcome.kind === 'forfeit' && calledOffBy && outcome.forfeitedEntryId !== calledOffBy))) {
+      await voidMatch(d.id, null, 'No new time was set, so the match is off.');
+    } else if (outcome.kind === 'noOverlap' && m.noOverlapNoticeSent && !m.unreported && (m.scheduling.deadline as Timestamp).toMillis() <= now - 72 * 3_600_000) {
+      if (single) await voidMatch(d.id, null, 'No time worked for both sides, so the match is off.');
+      else await sendToOrganizer(d, `No shared time: both sides offered times and none matched for 3 days (${t?.name ?? 'event'}). Rule a winner.`, t?.marketId ?? '');
+    } else if (outcome.kind === 'forfeit') {
       await forfeitMatch(d.id, outcome.forfeitedEntryId, outcome.advancingEntryId, outcome.reason);
     } else if (outcome.kind === 'doubleNonResponse') {
       const loser = entryIds.find((e) => e !== outcome.advancingEntryId) ?? null;
@@ -355,9 +372,13 @@ async function autoConfirmScorecards(now: number) {
   const due = await db.collection('scorecards').where('status', '==', 'awaitingConfirmation').where('confirmDeadline', '<=', Timestamp.fromMillis(now)).get();
   const touched = new Set<string>();
   for (const d of due.docs) {
-    await d.ref.update({ status: 'complete', confirmedAt: Timestamp.fromMillis(now) });
     const sc = d.data() as any;
     touched.add(sc.tournamentId);
+    if (sc.noShow) {
+      await settleNoShow(d.ref, sc.entryId, null);
+      continue;
+    }
+    await d.ref.update({ status: 'complete', confirmedAt: Timestamp.fromMillis(now) });
     if (sc.userId) {
       await notify({
         userId: sc.userId,
@@ -387,11 +408,11 @@ export async function dnfSweep(now: number) {
     const sc = d.data() as { tournamentId: string; userId: string; round: number; holes?: number[] | null; courseHandicap?: number | null };
     // A full live card was PLAYED; the scorekeeper just never tapped Finish.
     // Post it for confirmation instead of throwing it away. A card with holes
-    // missing has no total to compare, so it closes with no score. In skins the
-    // holes that were entered still count.
+    // missing has no total to compare, so it closes with no score. In a game
+    // settled hole by hole, the holes that were entered still count.
     const holes = Array.isArray(sc.holes) ? sc.holes : [];
-    const isSkins = await isSkinsEvent(sc.tournamentId);
-    if (holes.length > 0 && (isSkins ? holes.some((x) => x > 0) : holes.every((x) => x > 0))) {
+    const byHole = await isHoleGameEvent(sc.tournamentId);
+    if (holes.length > 0 && (byHole ? holes.some((x) => x > 0) : holes.every((x) => x > 0))) {
       const gross = holes.reduce((a, b) => a + b, 0);
       await d.ref.update({
         gross,
@@ -403,7 +424,7 @@ export async function dnfSweep(now: number) {
       await notify({
         userId: sc.userId,
         title: 'Your scorecard was posted',
-        body: `Nobody tapped Finish, so your ${isSkins ? 'holes were' : `${gross} was`} posted for you. Confirm or dispute within ${RESULT_CONFIRM_HOURS} hours. After that it's final.`,
+        body: `Nobody tapped Finish, so your ${byHole ? 'holes were' : `${gross} was`} posted for you. Confirm or dispute within ${RESULT_CONFIRM_HOURS} hours. After that it's final.`,
         deadlineCritical: true,
         link: `/tournaments/${sc.tournamentId}/scorecard`,
       });

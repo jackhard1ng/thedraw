@@ -8,11 +8,11 @@
  */
 import { db, FieldValue, Timestamp, getPrivate, writeLedger } from './shared';
 import { computePayouts, type PayoutRow, type Standings } from './engine/payout';
-import { dollars as money, itemizeEntry, splitPurse } from './engine/money';
+import { dollars as money, itemizeEntry } from './engine/money';
 import { refundShares, type PayableEntry } from './entrypay';
 import { HOST_OWED } from './hostprizes';
 import { accountPayoutsEnabled, isInsufficientFunds, payout as stripePayout, stripeEnabled } from './lib/stripe';
-import { countSkins, skinsByHole } from './engine/skins';
+import { isHoleGame, payPots, potsWon, settleHoleGame, type HoleGame, type Settled, type SidePots } from './engine/holegames';
 import { rankPod } from './engine/pods';
 import { notify } from './lib/notify';
 
@@ -59,10 +59,10 @@ export async function maybeCompleteTournament(tournamentId: string) {
   const entries: EntryLite[] = entriesSnap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
 
   let standings: Standings = { gross: [], net: [] };
-  let skins: Map<string, number> | null = null;
+  let game: Settled | null = null;
   const awardsToWrite: { entryId: string; placement: string; flight: string | null; path: any[] }[] = [];
 
-  if (format?.scoring === 'matchPlay') {
+  if (format?.scoring === 'matchPlay' && t.structure !== 'pods') {
     const done = await completeBracket(tournamentId, t.bracketRounds, entries);
     if (!done) return; // final not in yet
     standings = done.standings;
@@ -72,10 +72,10 @@ export async function maybeCompleteTournament(tournamentId: string) {
     if (!done) return;
     standings = done.standings;
     awardsToWrite.push(...done.awards);
-  } else if (format?.scoring === 'skins') {
-    const done = await completeSkins(tournamentId, entries, t.placeId ?? null, format.holes ?? 18);
+  } else if (isHoleGame(format?.scoring)) {
+    const done = await completeHoleGame(tournamentId, entries, t, format.scoring, format.holes ?? 18);
     if (!done) return;
-    skins = done.skins;
+    game = done.settled;
     standings = done.standings;
     awardsToWrite.push(...done.awards);
   } else {
@@ -97,7 +97,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
   });
   if (!claimed) return;
 
-  // Nobody posted a score, or every skin was tied: there's no winner to pay, so the
+  // Nobody posted a score, or every skin was tied with no side pot won: there's no winner to pay, so the
   // captured entries go back in full instead of the pot sitting on the platform.
   const isCashEvent = t.entryFeeCents > 0 && t.prizeType === 'cashPurse';
   if (isCashEvent && standings.gross.length === 0 && standings.net.length === 0) {
@@ -106,7 +106,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
       if (ed) await refundShares(e.id, ed);
       await db.doc(`entries/${e.id}`).update({ paymentStatus: 'refunded' });
       for (const u of e.userIds) {
-        await notify({ userId: u, title: `${t.name}: refunded`, body: `${skins ? 'Nobody won a skin' : 'Nobody posted a score'}, so there's no winner. Every entry was refunded in full.`, deadlineCritical: true, link: `/tournaments/${tournamentId}` });
+        await notify({ userId: u, title: `${t.name}: refunded`, body: `${game?.pots[0]?.key === 'skins' ? 'Nobody won a skin' : 'Nobody posted a score'}, so there's no winner. Every entry was refunded in full.`, deadlineCritical: true, link: `/tournaments/${tournamentId}` });
       }
     }
     await tRef.update({ status: 'cancelled' });
@@ -122,7 +122,9 @@ export async function maybeCompleteTournament(tournamentId: string) {
     const activeCount = entries.filter((e) => e.status !== 'withdrawn').length;
     // The fee was charged on top, so every stake goes to the prizes.
     const pool = t.entryFeeCents * activeCount;
-    assignments = skins ? skinsPayouts(pool, skins) : computePayouts(pool, t.payoutTable as PayoutRow[], standings, t.doubleDipRule);
+    assignments = game
+      ? [...payPots(pool, game.pots)].map(([entryId, amountCents]) => ({ entryId, amountCents, division: format.scoring, place: 1 }))
+      : computePayouts(pool, t.payoutTable as PayoutRow[], standings, t.doubleDipRule);
   }
   // Prize money the host put up. A place nobody finished in stays with the
   // host rather than growing someone else's published prize.
@@ -263,7 +265,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
             link: '/payouts',
           });
         }
-        await writeLedger({ type: 'payout', amountCents: share, fromUserId: null, toUserId: member, tournamentId, matchId: null, stripeRef, note: skins ? `skins won: ${skins.get(a.entryId)}` : `${a.division} place ${a.place}${members.length > 1 ? ` (team split ${i + 1}/${members.length})` : ''}`, settleAttempt }, payoutKey);
+        await writeLedger({ type: 'payout', amountCents: share, fromUserId: null, toUserId: member, tournamentId, matchId: null, stripeRef, note: game ? `won: ${potsWon(a.entryId, game.pots)}` : `${a.division} place ${a.place}${members.length > 1 ? ` (team split ${i + 1}/${members.length})` : ''}`, settleAttempt }, payoutKey);
       }
     }
   }
@@ -283,7 +285,7 @@ export async function maybeCompleteTournament(tournamentId: string) {
   // Recent form for the player card. Never allowed to block completion or
   // payouts — a failed history write is logged, not thrown.
   try {
-    await writePlayerResults(tournamentId, t, format, entries, awardsToWrite, memberShare, skins);
+    await writePlayerResults(tournamentId, t, format, entries, awardsToWrite, memberShare, game);
   } catch (err) {
     console.error(`playerResults write failed for ${tournamentId}: ${(err as Error).message}`);
   }
@@ -320,7 +322,7 @@ async function writePlayerResults(
   entries: EntryLite[],
   awards: { entryId: string; placement: string }[],
   memberShare: Map<string, number>,
-  skins: Map<string, number> | null,
+  game: Settled | null,
 ) {
   const active = entries.filter((e) => e.status !== 'withdrawn');
   if (active.length === 0) return;
@@ -332,8 +334,7 @@ async function writePlayerResults(
 
   type Outcome = 'won' | 'lost' | 'placed' | 'dnf';
   const rows = new Map<string, { outcome: Outcome; label: string; opp: EntryLite[]; gross: number | null }>();
-  const isMatch = format?.scoring === 'matchPlay';
-  const isSkins = format?.scoring === 'skins';
+  const isMatch = format?.scoring === 'matchPlay' && t.structure !== 'pods';
   const isPods = !isMatch && (t.structure === 'pods' || format?.advancement === 'roundRobin');
 
   if (isMatch || isPods) {
@@ -371,10 +372,17 @@ async function writePlayerResults(
         });
       }
     }
-  } else if (isSkins) {
+  } else if (game) {
+    const top = game.ladder[0] ?? [];
     for (const e of active) {
-      const n = skins?.get(e.id) ?? 0;
-      rows.set(e.id, { outcome: n > 0 ? 'won' : 'placed', label: n === 0 ? 'No skins' : `${n} skin${n === 1 ? '' : 's'}`, opp: [], gross: null });
+      const won = potsWon(e.id, game.pots);
+      const paid = game.pots.some((p) => p.winners.has(e.id) && p.winners.size < active.length);
+      rows.set(e.id, {
+        outcome: paid && (game.pots[0].key === 'skins' || top.includes(e.id)) ? 'won' : 'placed',
+        label: gameLabel(format.scoring, e.id, game, won),
+        opp: active.length === 2 ? active.filter((x) => x.id !== e.id) : [],
+        gross: null,
+      });
     }
   } else {
     // Stroke play: rank by total gross within the player's flight (or the field).
@@ -404,6 +412,15 @@ async function writePlayerResults(
         opp: [],
         gross: mine,
       });
+    }
+  }
+
+  if (!isMatch && !isPods) {
+    const cards = await db.collection('scorecards').where('tournamentId', '==', tournamentId).get();
+    for (const d of cards.docs) {
+      const c = d.data() as { entryId: string; noShow?: boolean; walkover?: boolean };
+      if (c.noShow) rows.set(c.entryId, { outcome: 'dnf', label: 'Didn’t show up', opp: [], gross: null });
+      if (c.walkover) rows.set(c.entryId, { outcome: 'won', label: 'Won, nobody else showed up', opp: [], gross: null });
     }
   }
 
@@ -510,34 +527,63 @@ async function completePods(tournamentId: string, entries: EntryLite[]) {
   return { standings: { gross: winners, net: [] } as Standings, awards };
 }
 
-// --- skins ------------------------------------------------------------------
-async function completeSkins(tournamentId: string, entries: EntryLite[], placeId: string | null, totalHoles: number) {
-  const snap = await db.collection('scorecards').where('tournamentId', '==', tournamentId).get();
-  const cards = snap.docs.map((d) => d.data() as { entryId: string; status: string; holes: number[] | null; courseHandicap: number | null });
-  const settled = cards.filter((c) => c.status === 'complete' || c.status === 'dnf').length;
-  if (settled < entries.filter((e) => e.status !== 'withdrawn').length) return null;
-
-  const course = placeId ? ((await db.doc(`courses/${placeId}`).get()).data() as { holeHandicapOrder: number[] | null } | undefined) : undefined;
-  const played = cards.filter((c) => c.status === 'complete').map((c) => ({ entryId: c.entryId, holes: c.holes ?? [], courseHandicap: c.courseHandicap }));
-  const skins = countSkins(played.length ? skinsByHole(played, course?.holeHandicapOrder ?? null, totalHoles) : []);
-
-  // Most skins first; equal counts share a place.
-  const ladder: string[][] = [];
-  for (const [id, n] of [...skins].sort((a, b) => b[1] - a[1])) {
-    const last = ladder[ladder.length - 1];
-    if (last && skins.get(last[0]) === n) last.push(id);
-    else ladder.push([id]);
-  }
-  const awards = (ladder[0] ?? []).map((id) => ({ entryId: id, placement: 'champion', flight: null, path: [] as any[] }));
-  return { skins, standings: { gross: ladder, net: [] } as Standings, awards };
+/**
+ * One player turned up and everyone else was a no-show: they win without
+ * playing. If an organizer then finds someone else was there after all, there
+ * was no game to settle and everyone gets their money back.
+ */
+function onlyOneThere(cards: { entryId: string; status: string; walkover?: boolean }[]): string | null {
+  const there = cards.find((c) => c.walkover);
+  if (!there) return null;
+  return cards.some((c) => c.status === 'complete' && !c.walkover) ? 'unplayed' : there.entryId;
 }
 
-/** Every skin is worth the same share of the pot. */
-function skinsPayouts(pool: number, skins: Map<string, number>) {
-  const won = [...skins].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  const total = won.reduce((a, [, n]) => a + n, 0);
-  const cents = splitPurse(pool, won.map(([, n]) => (n / total) * 100));
-  return won.map(([entryId], i) => ({ entryId, amountCents: cents[i], division: 'skins', place: 1 }));
+// --- games settled hole by hole ----------------------------------------------
+async function completeHoleGame(
+  tournamentId: string,
+  entries: EntryLite[],
+  t: { placeId?: string | null; sidePots?: SidePots | null; closestEntryId?: string | null },
+  game: HoleGame,
+  totalHoles: number,
+) {
+  const snap = await db.collection('scorecards').where('tournamentId', '==', tournamentId).get();
+  const cards = snap.docs.map((d) => d.data() as { entryId: string; status: string; holes: number[] | null; courseHandicap: number | null; walkover?: boolean });
+  const finished = cards.filter((c) => c.status === 'complete' || c.status === 'dnf').length;
+  if (finished < entries.filter((e) => e.status !== 'withdrawn').length) return null;
+  const only = onlyOneThere(cards);
+  if (only) {
+    if (only === 'unplayed') return { settled: null, standings: { gross: [], net: [] } as Standings, awards: [] };
+    const settled: Settled = { pots: [{ key: 'winner', percent: 100, winners: new Map([[only, 1]]) }], ladder: [[only]], score: new Map() };
+    return { settled, standings: { gross: [only], net: [] } as Standings, awards: [{ entryId: only, placement: 'champion', flight: null, path: [] as any[] }] };
+  }
+
+  const course = t.placeId ? ((await db.doc(`courses/${t.placeId}`).get()).data() as { holeHandicapOrder: number[] | null } | undefined) : undefined;
+  const played = cards.filter((c) => c.status === 'complete').map((c) => ({ entryId: c.entryId, holes: c.holes ?? [], courseHandicap: c.courseHandicap }));
+  const settled = settleHoleGame(game, played, course?.holeHandicapOrder ?? null, totalHoles, t.sidePots, t.closestEntryId);
+
+  // Someone can win only a side pot, and that still finishes the event.
+  const sideWinners = settled.pots.flatMap((p) => [...p.winners.keys()]);
+  const ladder = settled.ladder.length ? settled.ladder : sideWinners.length ? [[...new Set(sideWinners)]] : [];
+  const top = settled.ladder[0] ?? [];
+  // Everyone level means nobody won it.
+  const champions = game !== 'skins' && top.length === played.length && top.length > 1 ? [] : top;
+  const awards = champions.map((id) => ({ entryId: id, placement: 'champion', flight: null, path: [] as any[] }));
+  return { settled, standings: { gross: ladder, net: [] } as Standings, awards };
+}
+
+/** The one-line result on a player's record. */
+function gameLabel(scoring: HoleGame, id: string, game: Settled, won: string): string {
+  if (scoring === 'skins') return won || 'No skins';
+  if (scoring === 'nassau') {
+    const n = game.score.get(id) ?? 0;
+    return `Nassau, won ${n} of 3 bets`;
+  }
+  const n = game.score.get(id);
+  if (n === undefined) return 'DNF';
+  const pos = game.ladder.findIndex((g) => g.includes(id));
+  const place = game.ladder.slice(0, pos).reduce((a, g) => a + g.length, 0) + 1;
+  const text = `${game.ladder[pos].length > 1 ? `T${place}` : ordinal(place)} of ${game.score.size}`;
+  return scoring === 'sixes' ? `${text}, ${n} points` : text;
 }
 
 // --- stroke play -----------------------------------------------------------
@@ -551,6 +597,11 @@ async function completeStrokePlay(tournamentId: string, entries: EntryLite[], ro
   // total and takes no place.
   const settled = complete.length + cards.filter((c) => c.status === 'dnf').length;
   if (settled < expected) return null; // still waiting on scorecards
+  const only = onlyOneThere(cards);
+  if (only) {
+    if (only === 'unplayed') return { standings: { gross: [], net: [] } as Standings, awards: [] };
+    return { standings: { gross: [only], net: [] } as Standings, awards: [{ entryId: only, placement: 'champion', flight: null, path: [] as any[] }] };
+  }
   const dnfEntries = new Set(cards.filter((c) => c.status === 'dnf').map((c) => c.entryId));
 
   const grossByEntry = new Map<string, number>();

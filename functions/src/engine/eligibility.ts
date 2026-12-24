@@ -46,9 +46,9 @@ export interface EligResult {
 
 const plus = (i: number) => (i < 0 ? `+${Math.abs(i).toFixed(1)}` : i.toFixed(1));
 
-/** "5.2 to 21.2", or "15.1 and up" when there's no real ceiling. */
+/** "5.2 to 21.2", or "15.1 and up" and "12.0 and under" when one end is open. */
 export const rangeLabel = ([lo, hi]: [number, number]) =>
-  hi >= 54 ? `${plus(lo)} and up` : `${plus(lo)} to ${plus(hi)}`;
+  hi >= 54 ? `${plus(lo)} and up` : lo <= -10 ? `${plus(hi)} and under` : `${plus(lo)} to ${plus(hi)}`;
 
 export function checkEligibility(
   user: EligUser,
@@ -92,7 +92,7 @@ export function checkEligibility(
   ) {
     reasons.push(`Re-verify your handicap within the last ${rules.maxHandicapVerificationAgeDays} days.`);
   }
-  if (rules.indexRange && (user.handicap.index < rules.indexRange[0] || user.handicap.index > rules.indexRange[1])) {
+  if (rules.indexRange && (user.handicap.index == null || user.handicap.index < rules.indexRange[0] || user.handicap.index > rules.indexRange[1])) {
     reasons.push(`This game is for handicaps ${rangeLabel(rules.indexRange)}.`);
   }
 

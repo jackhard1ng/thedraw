@@ -50,9 +50,11 @@ export function formatIndex(index: number): string {
   return index.toFixed(1);
 }
 
-/** "5.2 to 21.2", or "15.1 and up" when there's no real ceiling. */
+/** "5.2 to 21.2", or "15.1 and up" and "12.0 and under" when one end is open. */
 export function rangeLabel([lo, hi]: [number, number]): string {
-  return hi >= 54 ? `${formatIndex(lo)} and up` : `${formatIndex(lo)} to ${formatIndex(hi)}`;
+  if (hi >= 54) return `${formatIndex(lo)} and up`;
+  if (lo <= -10) return `${formatIndex(hi)} and under`;
+  return `${formatIndex(lo)} to ${formatIndex(hi)}`;
 }
 
 /**
@@ -97,12 +99,15 @@ export interface SourceBadge {
  * "verified". `handicap` may be passed as just its source for the self case.
  */
 export function sourceBadge(
-  handicap: HandicapSource | Pick<Handicap, 'source' | 'verifiedAt'>,
+  handicap: HandicapSource | Pick<Handicap, 'source' | 'verifiedAt' | 'rough'>,
 ): SourceBadge {
   const source = typeof handicap === 'string' ? handicap : handicap.source;
   const verifiedAt = typeof handicap === 'string' ? null : handicap.verifiedAt;
 
-  if (source === 'self') return { label: 'Self-declared', tone: 'expired' };
+  if (source === 'self') {
+    const rough = typeof handicap !== 'string' && handicap.rough;
+    return { label: rough ? 'Rough estimate' : 'Self-declared', tone: 'expired' };
+  }
   if (!verifiedAt) {
     return {
       label: source === 'ghin' ? 'GHIN pending' : 'Link pending',
@@ -168,7 +173,9 @@ export function indexLine(handicap: Handicap, tourIndex?: number | null): string
       ? 'GHIN'
       : handicap.source === 'thirdParty'
         ? 'Linked'
-        : 'Self';
+        : handicap.rough
+          ? 'Rough'
+          : 'Self';
   const base = `Index ${formatIndex(handicap.index)} (${src})`;
   return tourIndex != null ? `${base} · Tour Index ${formatIndex(tourIndex)}` : base;
 }

@@ -11,6 +11,8 @@ import { finalizeMatch } from './matches';
 import { maybeCompleteTournament } from './completion';
 import { parseMargin, loserOf } from './engine/scoring';
 import { notify } from './lib/notify';
+import { settleNoShow } from './noshow';
+import { isHoleGameEvent } from './tournaments';
 
 export const verifyHandicap = onCall<{ userId: string; source: 'ghin' | 'thirdParty' | 'self'; note?: string }>(async (req) => {
   const uid = requireAuth(req.auth);
@@ -91,17 +93,25 @@ async function assertNotCompetitor(uid: string, entryIds: string[]) {
  */
 export const voidUnplayedMatch = onCall<{ matchId: string; note?: string }>(async (req) => {
   const uid = requireAuth(req.auth);
-  const mRef = db.doc(`matches/${req.data.matchId}`);
-  const match = (await mRef.get()).data() as
+  const match = (await db.doc(`matches/${req.data.matchId}`).get()).data() as
     | { tournamentId: string; entryIds: [string, string]; status: string; result?: { disputed?: boolean }; unreported?: boolean }
     | undefined;
   if (!match) throw new HttpsError('not-found', 'Match not found.');
-  const tRef = db.doc(`tournaments/${match.tournamentId}`);
-  const t = (await tRef.get()).data() as { marketId: string; name: string; entryIds: string[]; entryFeeCents: number; adminFeePercent: number; maxEntries: number; formatId: string } | undefined;
+  const t = (await db.doc(`tournaments/${match.tournamentId}`).get()).data() as { marketId: string } | undefined;
   if (!t) throw new HttpsError('not-found', 'Event not found.');
   await requireOrganizer(uid, t.marketId);
   if (!rulable(match)) throw new HttpsError('failed-precondition', 'Only a disputed or overdue match can be voided.');
   await assertNotCompetitor(uid, match.entryIds);
+  await voidMatch(req.data.matchId, uid, `An organizer voided it${req.data.note ? ` (${String(req.data.note).slice(0, 140)})` : ''}.`);
+  return { ok: true };
+});
+
+/** Call a single match off and give everyone their money back, fee included. `by` is null when a deadline did it. */
+export async function voidMatch(matchId: string, by: string | null, why: string) {
+  const mRef = db.doc(`matches/${matchId}`);
+  const match = (await mRef.get()).data() as { tournamentId: string };
+  const tRef = db.doc(`tournaments/${match.tournamentId}`);
+  const t = (await tRef.get()).data() as { marketId: string; name: string; entryIds: string[]; entryFeeCents: number; adminFeePercent: number; maxEntries: number; formatId: string };
   const entriesSnap = await db.collection('entries').where('tournamentId', '==', match.tournamentId).get();
   const live = entriesSnap.docs.filter((d) => (d.data() as { status: string }).status !== 'withdrawn');
   if (live.length !== 2) {
@@ -116,7 +126,7 @@ export const voidUnplayedMatch = onCall<{ matchId: string; note?: string }>(asyn
     const e = d.data() as PayableEntry & { userIds: string[] };
     for (const back of await refundShares(d.id, e, true)) {
       await writeLedger(
-        { type: 'refund', amountCents: e.shares ? teamCharge / Object.keys(e.shares).length : teamCharge, fromUserId: null, toUserId: back.uid, tournamentId: match.tournamentId, matchId: req.data.matchId, stripeRef: back.paymentIntentId, note: 'match voided by organizer, full refund' },
+        { type: 'refund', amountCents: e.shares ? teamCharge / Object.keys(e.shares).length : teamCharge, fromUserId: null, toUserId: back.uid, tournamentId: match.tournamentId, matchId: matchId, stripeRef: back.paymentIntentId, note: 'match voided, full refund' },
         `voidrefund_${d.id}${e.shares ? `_${back.uid}` : ''}`,
       );
     }
@@ -125,24 +135,23 @@ export const voidUnplayedMatch = onCall<{ matchId: string; note?: string }>(asyn
       await notify({
         userId: u,
         title: t.entryFeeCents > 0 ? 'Match voided and refunded' : 'Match voided',
-        body: `An organizer voided ${t.name}${req.data.note ? ` (${String(req.data.note).slice(0, 140)})` : ''}. ${t.entryFeeCents > 0 ? 'Both players were refunded in full, fee included.' : 'Nothing goes on either record.'}`,
+        body: `${t.name}: ${why} ${t.entryFeeCents > 0 ? 'Both players were refunded in full, fee included.' : 'Nothing goes on either record.'}`,
         deadlineCritical: true,
-        link: `/matches/${req.data.matchId}`,
+        link: `/matches/${matchId}`,
       });
     }
   }
-  await mRef.update({ status: 'voided', 'result.disputed': false, unreported: false, voidedBy: uid });
+  await mRef.update({ status: 'voided', 'result.disputed': false, unreported: false, voidedBy: by });
   await tRef.update({ status: 'cancelled' });
-  const reports = await db.collection('reports').where('targetType', '==', 'match').where('targetId', '==', req.data.matchId).where('status', '==', 'open').get();
+  const reports = await db.collection('reports').where('targetType', '==', 'match').where('targetId', '==', matchId).where('status', '==', 'open').get();
   await Promise.all(reports.docs.map((r) => r.ref.update({ status: 'resolved' })));
-  return { ok: true };
-});
+}
 
 export const resolveDispute = onCall<{ matchId: string; winnerEntryId: string; margin: string }>(async (req) => {
   const uid = requireAuth(req.auth);
   const mRef = db.doc(`matches/${req.data.matchId}`);
   const match = (await mRef.get()).data() as
-    | { tournamentId: string; entryIds: [string, string]; status: string; result?: { disputed?: boolean }; unreported?: boolean }
+    | { tournamentId: string; entryIds: [string, string]; status: string; result?: { disputed?: boolean; noShow?: boolean; submittedBy?: string | null }; unreported?: boolean }
     | undefined;
   if (!match) throw new HttpsError('not-found', 'Match not found.');
   const t = (await db.doc(`tournaments/${match.tournamentId}`).get()).data() as { marketId: string } | undefined;
@@ -155,13 +164,16 @@ export const resolveDispute = onCall<{ matchId: string; winnerEntryId: string; m
   }
   await assertNotCompetitor(uid, match.entryIds);
   const margin = parseMargin(req.data.margin);
-  if (!margin || !loserOf(match.entryIds, req.data.winnerEntryId)) {
+  const forfeit = !!match.result?.noShow && req.data.winnerEntryId === match.result.submittedBy;
+  if ((!margin && !forfeit) || !loserOf(match.entryIds, req.data.winnerEntryId)) {
     throw new HttpsError('invalid-argument', 'Provide a valid winner and margin.');
   }
   await mRef.update({
     'result.winnerEntryId': req.data.winnerEntryId,
-    'result.margin': margin,
+    'result.margin': forfeit ? null : margin,
     'result.disputed': false,
+    // Agreeing with whoever said the other side never came makes it a forfeit.
+    'result.noShow': forfeit,
     // Permanent marker so the match page can say "ruled by an organizer" —
     // clearing `disputed` alone would erase the history from view.
     'result.resolvedByOrganizer': true,
@@ -179,7 +191,7 @@ export const resolveDispute = onCall<{ matchId: string; winnerEntryId: string; m
       await notify({
         userId: u,
         title: 'Dispute ruled',
-        body: `An organizer reviewed the dispute and finalized the result (${margin}). The ruling is on the match page.`,
+        body: `An organizer reviewed the dispute and finalized the result (${forfeit ? 'no-show' : margin}). The ruling is on the match page.`,
         deadlineCritical: true,
         link: `/matches/${req.data.matchId}`,
       });
@@ -195,15 +207,22 @@ export const resolveDispute = onCall<{ matchId: string; winnerEntryId: string; m
  * hold the dispute placed on the event, so maybeCompleteTournament can finish
  * and payouts proceed.
  */
-export const resolveScoreDispute = onCall<{ scorecardId: string; gross: number }>(async (req) => {
+export const resolveScoreDispute = onCall<{
+  scorecardId: string;
+  gross?: number;
+  /** The corrected card. Needed when the game is decided hole by hole; 0 is a hole they picked up on. */
+  holes?: number[];
+  /** They really weren't there. */
+  noShow?: boolean;
+}>(async (req) => {
   const uid = requireAuth(req.auth);
   const ref = db.doc(`scorecards/${req.data.scorecardId}`);
   const sc = (await ref.get()).data() as
-    | { tournamentId: string; entryId: string; userId: string; courseHandicap: number | null; status: string; disputedBy?: string }
+    | { tournamentId: string; entryId: string; userId: string; courseHandicap: number | null; status: string; disputedBy?: string; noShow?: boolean }
     | undefined;
   if (!sc) throw new HttpsError('not-found', 'Scorecard not found.');
   if (sc.status !== 'disputed') throw new HttpsError('failed-precondition', 'That card is not under dispute.');
-  const t = (await db.doc(`tournaments/${sc.tournamentId}`).get()).data() as { marketId: string; name: string } | undefined;
+  const t = (await db.doc(`tournaments/${sc.tournamentId}`).get()).data() as { marketId: string; name: string; formatId: string } | undefined;
   await requireOrganizer(uid, t?.marketId ?? '');
   // An organizer may compete in the market's events, but never referee one they
   // are playing in.
@@ -211,18 +230,35 @@ export const resolveScoreDispute = onCall<{ scorecardId: string; gross: number }
   if (!mine.empty) {
     throw new HttpsError('permission-denied', 'You are competing in this event. A different organizer must rule.');
   }
-  if (!Number.isInteger(req.data.gross) || req.data.gross <= 0) {
-    throw new HttpsError('invalid-argument', 'Enter the ruled gross score as a whole number.');
+  let ruling = 'as a no-show';
+  if (req.data.noShow) {
+    if (!sc.noShow) throw new HttpsError('failed-precondition', 'This card has scores, so rule on the score.');
+    await settleNoShow(ref, sc.entryId, uid);
+    await ref.update({ resolvedByOrganizer: true });
+  } else {
+    const byHole = await isHoleGameEvent(sc.tournamentId);
+    const { holes } = req.data;
+    const count = t ? ((await db.doc(`formats/${t.formatId}`).get()).data() as { holes?: number } | undefined)?.holes ?? 18 : 18;
+    if (holes && (holes.length !== count || holes.some((h) => !Number.isInteger(h) || h < 0 || h > 20) || !holes.some((h) => h > 0))) {
+      throw new HttpsError('invalid-argument', `Enter a score for each of the ${count} holes, or 0 for one they picked up on.`);
+    }
+    if (byHole && !holes) throw new HttpsError('invalid-argument', 'This game is decided hole by hole, so correct the holes.');
+    const gross = byHole ? holes!.reduce((a, b) => a + b, 0) : req.data.gross;
+    if (!Number.isInteger(gross) || (gross as number) <= 0) {
+      throw new HttpsError('invalid-argument', 'Enter the ruled gross score as a whole number.');
+    }
+    ruling = `at ${gross}`;
+    await ref.update({
+      gross,
+      ...(holes ? { holes } : {}),
+      net: sc.courseHandicap != null ? (gross as number) - sc.courseHandicap : null,
+      noShow: false,
+      status: 'complete',
+      confirmedBy: uid,
+      confirmedAt: Timestamp.now(),
+      resolvedByOrganizer: true,
+    });
   }
-  const net = sc.courseHandicap != null ? req.data.gross - sc.courseHandicap : null;
-  await ref.update({
-    gross: req.data.gross,
-    net,
-    status: 'complete',
-    confirmedBy: uid,
-    confirmedAt: Timestamp.now(),
-    resolvedByOrganizer: true,
-  });
   // Close open dispute reports for this card.
   const reports = await db.collection('reports').where('targetType', '==', 'scorecard').where('targetId', '==', req.data.scorecardId).where('status', '==', 'open').get();
   await Promise.all(reports.docs.map((d) => d.ref.update({ status: 'resolved' })));
@@ -233,7 +269,7 @@ export const resolveScoreDispute = onCall<{ scorecardId: string; gross: number }
     await notify({
       userId: u,
       title: 'Dispute ruled',
-      body: `An organizer ruled the disputed card at gross ${req.data.gross}. ${t?.name ?? 'The event'} can now settle.`,
+      body: `An organizer ruled the disputed card ${ruling}. ${t?.name ?? 'The event'} can now settle.`,
       deadlineCritical: true,
       link: `/tournaments/${sc.tournamentId}/leaderboard`,
     });

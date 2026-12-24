@@ -10,7 +10,8 @@ things that only sound like golf (simulators, shops, mini golf).
     python scripts/build_course_directory.py 2026-12-16.0
 
 Ids come from Overture's stable ids, so posts keep pointing at the right course
-after a rebuild. Rows: [id, name, city, state, lat, lng].
+after a rebuild. Rows: [id, name, city, state, lat, lng],
+plus public or private for the ones checked in kc_courses.json.
 Credit is shown on the map: Overture Maps, OpenStreetMap contributors.
 """
 import collections
@@ -24,6 +25,8 @@ import pyarrow.dataset as ds
 import pyarrow.fs as fs
 import shapely
 from shapely.strtree import STRtree
+
+import apply_kc_courses
 
 ROOT = f'overturemaps-us-west-2/release/{sys.argv[1]}/'
 S3 = fs.S3FileSystem(anonymous=True, region='us-west-2')
@@ -97,5 +100,6 @@ for o in sorted(keep,key=lambda o:(o['s'],o['n'])):
     i='gc-'+o['id'][3:].replace('-','')[-12:]
     assert i not in ids; ids.add(i)
     rows.append([i,o['n'][:80],o['c'],o['s'],o['y'],o['x']])
-pathlib.Path(__file__).parents[1].joinpath('public/courses-us.json').open('w').write('[\n'+',\n'.join(json.dumps(r,ensure_ascii=False,separators=(',',':')) for r in rows)+'\n]\n')
+rows = apply_kc_courses.apply(rows)
+apply_kc_courses.write(rows)
 print(len(rows),collections.Counter(r[3] for r in rows).most_common(60))

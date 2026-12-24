@@ -24,12 +24,15 @@ import { db, Timestamp, requireAuth, requireActive, requirePromoter, addThreadMe
 import { isDaylightTeeTime } from './engine/scheduling';
 import { assertFree, isGhinVerified, usesStrokes } from './tournaments';
 import { isStake, VERIFIED_STAKE_CENTS } from './engine/money';
+import { isHoleGame, type SidePots } from './engine/holegames';
+import { hostingFor, type HostingAsk } from './hosting';
 import { rangeLabel, HIGH_STAKES_ELIGIBILITY, DEFAULT_PAID_ELIGIBILITY, FREE_ELIGIBILITY } from './engine/eligibility';
 
 /** Payout shape presets (addendum §3). Keys are the template's allowed list. */
 export const PAYOUT_SHAPES: Record<string, { place: number; sharePercent: number }[]> = {
   winnerTakeAll: [{ place: 1, sharePercent: 100 }],
   skins: [], // split over the skins won, worked out at completion
+  game: [], // the game itself decides the split
   '70_30': [
     { place: 1, sharePercent: 70 },
     { place: 2, sharePercent: 30 },
@@ -47,6 +50,7 @@ interface TemplateDoc {
   formatId: string;
   fieldSize: number; // maximum field
   fieldSizeMin?: number; // minimum to run; omitted = runs full or not at all
+  sizes?: number[]; // the creator picks one of these instead of fieldSize
   indexRange?: [number, number] | null; // tier-banded template (C/D-only etc.)
   entryFeeMinCents: number;
   entryFeeMaxCents: number;
@@ -59,6 +63,12 @@ interface TemplateDoc {
   netCapable?: boolean;
   netAllowancePercent?: number; // e.g. 0.9; applies to the net division
   active: boolean;
+}
+
+interface CourseLite {
+  name: string;
+  accessType?: string;
+  holePars?: number[] | null;
 }
 
 export const createInstantEvent = onCall<{
@@ -75,11 +85,18 @@ export const createInstantEvent = onCall<{
   strokes?: 'full' | 'none' | 'either';
   /** Only players this close to the creator's handicap can join. Leave out for anyone. */
   within?: number | null;
+  /** How many can play, for a game that comes in sizes. */
+  players?: number;
+  /** Side pots on a skins game: part of the stakes for the low round and closest to the pin. */
+  sidePots?: SidePots | null;
+  /** Needed at a private club: the creator is a member and brings the others as guests. */
+  hosting?: HostingAsk | null;
 }>(async (req) => {
   const uid = requireAuth(req.auth);
   const user = await requireActive(uid);
   const { templateId, placeId, startsAt, entryFeeCents, payoutShape, within = null } = req.data;
-  const asked = req.data.strokes ?? 'full';
+  // Nobody gets strokes in a free game.
+  const asked = entryFeeCents === 0 ? 'none' : (req.data.strokes ?? 'full');
 
   const tpl = (await db.doc(`eventTemplates/${templateId}`).get()).data() as TemplateDoc | undefined;
   if (!tpl || !tpl.active) throw new HttpsError('not-found', 'Template not available.');
@@ -119,14 +136,39 @@ export const createInstantEvent = onCall<{
   if (!isDaylightTeeTime(startsAt)) {
     throw new HttpsError('invalid-argument', 'Pick a tee time between 5 AM and 8 PM.');
   }
-  if (!placeId || !(await db.doc(`courses/${placeId}`).get()).exists) {
+  const course = placeId ? ((await db.doc(`courses/${placeId}`).get()).data() as CourseLite | undefined) : undefined;
+  if (!course) {
     throw new HttpsError('invalid-argument', 'Pick the course, so players know where they’re going.');
   }
 
   const format = (await db.doc(`formats/${tpl.formatId}`).get()).data() as
-    | { scoring: string; handicapAllowance: { type?: string } | null; teamSize?: number }
+    | { scoring: string; handicapAllowance: { type?: string } | null; teamSize?: number; holes?: number }
     | undefined;
   const teamSize = Math.max(1, format?.teamSize ?? 1);
+
+  const fieldSize = req.data.players ?? tpl.fieldSize;
+  if (fieldSize !== tpl.fieldSize && !tpl.sizes?.includes(fieldSize)) {
+    throw new HttpsError('invalid-argument', 'Pick how many can play from the list.');
+  }
+  // One group runs a player short. Bigger games need more than half to turn up.
+  const minEntries = tpl.sizes && fieldSize > 4 ? fieldSize / 2 + 1 : (tpl.fieldSizeMin ?? tpl.fieldSize);
+
+  const { lowRound = false, closestHole = null } = req.data.sidePots ?? {};
+  if ((lowRound || closestHole !== null) && format?.scoring !== 'skins') {
+    throw new HttpsError('invalid-argument', 'Side pots are for skins games.');
+  }
+  if (closestHole !== null) {
+    if (!Number.isInteger(closestHole) || closestHole < 1 || closestHole > (format?.holes ?? 18)) {
+      throw new HttpsError('invalid-argument', 'Pick the hole for closest to the pin.');
+    }
+    const par = course.holePars?.[closestHole - 1];
+    if (par && par !== 3) throw new HttpsError('invalid-argument', `Hole ${closestHole} is a par ${par}. Closest to the pin needs a par 3.`);
+  }
+
+  const hosting = hostingFor(course, req.data.hosting);
+  if (hosting && (fieldSize > 4 || teamSize > 1)) {
+    throw new HttpsError('invalid-argument', 'At a private club, keep it to one group of up to four, each playing for themselves.');
+  }
   if (entryFeeCents > 0 && !isStake(entryFeeCents, teamSize)) {
     throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200 a player.');
   }
@@ -167,7 +209,7 @@ export const createInstantEvent = onCall<{
   const netAllowance = tpl.netAllowancePercent ?? 0.9;
   const shape = PAYOUT_SHAPES[payoutShape];
   let payoutTable: { division: string; place: number; sharePercent: number }[];
-  if (tpl.netCapable && format?.scoring === 'skins' && strokes !== 'none') {
+  if (tpl.netCapable && isHoleGame(format?.scoring) && strokes !== 'none') {
     divisionMode = 'netOnly';
     handicapAllowanceOverride = { percent: netAllowance, ratinglessOk: true };
     payoutTable = [];
@@ -245,12 +287,14 @@ export const createInstantEvent = onCall<{
     // Small games run full or not at all; bigger fields (e.g. the Saturday
     // Classic's 8–16) set fieldSizeMin so the event runs once viable. Under
     // minimum at close, every authorization is voided — nobody is charged.
-    minEntries: tpl.fieldSizeMin ?? tpl.fieldSize,
-    maxEntries: tpl.fieldSize,
+    minEntries,
+    maxEntries: fieldSize,
     registrationOpens: Timestamp.now(),
     registrationCloses: Timestamp.fromMillis(Math.max(closes, Date.now() + 15 * 60_000)),
     startsAt: Timestamp.fromMillis(startsAt),
     placeId,
+    hosting,
+    sidePots: lowRound || closestHole !== null ? { lowRound, closestHole } : null,
     eligibility,
     structure: 'singleRound',
     roundDeadlineDays: 1,

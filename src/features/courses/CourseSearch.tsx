@@ -16,7 +16,17 @@ export interface CoursePick {
   name: string;
   address: string;
   location: { lat: number; lng: number } | null;
+  /** A private club needs a member to host. */
+  isPrivate?: boolean;
 }
+
+export const pickOf = (c: DirectoryCourse): CoursePick => ({
+  placeId: c.id,
+  name: c.name,
+  address: c.place,
+  location: { lat: c.lat, lng: c.lng },
+  isPrivate: c.access === 'private',
+});
 
 export function CourseSearch({
   onSelect,
@@ -38,7 +48,9 @@ export function CourseSearch({
     return () => clearTimeout(t);
   }, [text]);
 
-  const typing = !picked && debounced.length >= 3;
+  // Tap the box and the courses close by are there before you type.
+  const [focused, setFocused] = useState(false);
+  const typing = !picked && (debounced.length >= 3 || (focused && debounced === ''));
   const hits = useMemo(
     () => (typing && courses ? searchCourses(courses, debounced, near) : []),
     [typing, courses, debounced, near],
@@ -58,12 +70,7 @@ export function CourseSearch({
   function choose(c: DirectoryCourse) {
     setText(c.name);
     setPicked(true);
-    const pick = {
-      placeId: c.id,
-      name: c.name,
-      address: c.place,
-      location: { lat: c.lat, lng: c.lng },
-    };
+    const pick = pickOf(c);
     onSelect(pick);
     // Upsert the listed course doc (fire-and-forget): the only write path for
     // `courses`, and what feeds weather + booking-window automation.
@@ -76,7 +83,11 @@ export function CourseSearch({
         className="field-input"
         placeholder={placeholder}
         value={text}
-        onFocus={ensureLoaded}
+        onFocus={() => {
+          ensureLoaded();
+          setFocused(true);
+        }}
+        onBlur={() => setFocused(false)}
         onChange={(e) => {
           setText(e.target.value);
           setPicked(false);
@@ -96,11 +107,16 @@ export function CourseSearch({
             <li key={c.id}>
               <button
                 type="button"
+                onMouseDown={(e) => e.preventDefault()} // keep the list open until the tap lands
                 onClick={() => choose(c)}
                 className="block w-full px-3 py-2 text-left text-sm hover:bg-paper-sunken"
               >
                 <span className="text-ink">{c.name}</span>
-                <span className="block text-xs text-ink-faint">{c.place}</span>
+                <span className="block text-xs text-ink-faint">
+                  {c.place}
+                  {c.access === 'private' && ', private club'}
+                  {c.access === 'semiPrivate' && ', semi-private'}
+                </span>
               </button>
             </li>
           ))}

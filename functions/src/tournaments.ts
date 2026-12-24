@@ -33,6 +33,8 @@ import {
   type EligibilityRules,
 } from './engine/eligibility';
 import { isStake, itemizeEntry, VERIFIED_STAKE_CENTS } from './engine/money';
+import { isHoleGame } from './engine/holegames';
+import { assertAccepted, type Hosting } from './hosting';
 import { createBracketMatches, createPodMatches, createScorecards, netAllowanceFor } from './lib/matchgen';
 import { makePods } from './engine/pods';
 import { stripeEnabled } from './lib/stripe';
@@ -55,12 +57,15 @@ import { notify } from './lib/notify';
 interface FormatDoc {
   handicapAllowance?: unknown;
   id: string;
+  name: string;
   teamSize: number;
   scoring: string;
   advancement: string;
   rounds?: number;
   designatedCourses?: string[];
   eligibleForMoney: boolean;
+  /** A game for exactly this many, like a Nassau or Split Sixes. */
+  players?: number;
 }
 
 /** Whether anyone gets strokes, so a made-up handicap would be worth money. */
@@ -165,6 +170,13 @@ export const createTournament = onCall(async (req) => {
     throw new HttpsError('invalid-argument', 'entryFeeCents must be a non-negative integer.');
   }
   if (!isPaid) requirePromoter(user);
+  // Nobody gets strokes in a free event (Jack's rule). A handicap range keeps it
+  // fair instead, and amateurs can only take prize money when it's played this way.
+  const strokes = isPaid ? (d.strokes ?? 'full') : 'none';
+  const range = d.eligibility?.indexRange;
+  if (range && !(range.length === 2 && range.every((n) => typeof n === 'number' && n >= -10 && n <= 54) && range[0] < range[1])) {
+    throw new HttpsError('invalid-argument', 'The lowest handicap has to be below the highest.');
+  }
   const hostPurse = d.hostPurse ?? [];
   if (hostPurse.length > 0) {
     if (isPaid) throw new HttpsError('invalid-argument', 'Money you put up is for a free event.');
@@ -204,10 +216,13 @@ export const createTournament = onCall(async (req) => {
   if (isPaid && !isStake(d.entryFeeCents, format.teamSize)) {
     throw new HttpsError('invalid-argument', 'Pick one of the set stakes: $20, $50, $100 or $200 a player.');
   }
-  // Skins split the pot over the skins won, so there's no table to publish.
-  if (isPaid && format.scoring !== 'skins') validatePayoutTable(d.payoutTable, d.prizeType === 'cashPurse');
-  if (d.strokes === 'none' && (d.divisionMode !== 'grossOnly' || d.payoutTable.some((r) => r.division === 'net'))) {
-    throw new HttpsError('invalid-argument', 'A net prize needs strokes. Turn strokes on, or pay the lowest score only.');
+  if (format.players && (d.minEntries !== format.players || d.maxEntries !== format.players)) {
+    throw new HttpsError('invalid-argument', `${format.name} is for exactly ${format.players} players. Start it from “Start a game”.`);
+  }
+  // These work out their own split at the end, so there's no table to publish.
+  if (isPaid && !isHoleGame(format.scoring)) validatePayoutTable(d.payoutTable, d.prizeType === 'cashPurse');
+  if (strokes === 'none' && (d.divisionMode !== 'grossOnly' || d.payoutTable.some((r) => r.division === 'net'))) {
+    throw new HttpsError('invalid-argument', isPaid ? 'A net prize needs strokes. Turn strokes on, or pay the lowest score only.' : 'Free events are played without strokes, so prizes go to the lowest score.');
   }
   if (isPaid && !format.eligibleForMoney) {
     throw new HttpsError('failed-precondition', 'This format is not eligible for money events.');
@@ -239,7 +254,7 @@ export const createTournament = onCall(async (req) => {
   const indexLoadBearing =
     (d.eligibility?.indexRange ?? null) != null ||
     d.divisionMode !== 'grossOnly' ||
-    usesStrokes(format, d.strokes);
+    usesStrokes(format, strokes);
 
   const base = isPaid ? DEFAULT_PAID_ELIGIBILITY : FREE_ELIGIBILITY;
   const eligibility: EligibilityRules = {
@@ -263,8 +278,8 @@ export const createTournament = onCall(async (req) => {
     adminFeePercent: d.adminFeePercent ?? 0,
     payoutTable: d.payoutTable,
     divisionMode: d.divisionMode,
-    strokes: d.strokes ?? 'full',
-    handicapAllowanceOverride: d.strokes === 'none' ? null : netAllowanceFor(format, d.divisionMode),
+    strokes,
+    handicapAllowanceOverride: strokes === 'none' ? null : netAllowanceFor(format, d.divisionMode),
     doubleDipRule: d.doubleDipRule,
     prizeType: d.prizeType,
     sponsoredPrizes,
@@ -346,16 +361,39 @@ export const enterTournament = onCall<EntryRequest>(async (req) => {
   return enterFor(uid, req.data);
 });
 
-/** Skins are decided hole by hole, so totals and missing holes work differently. */
-export async function isSkinsEvent(tournamentId: string): Promise<boolean> {
+/** Skins, Nassau and the like are decided hole by hole, so totals and missing holes work differently. */
+export async function isHoleGameEvent(tournamentId: string): Promise<boolean> {
   const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as { formatId?: string } | undefined;
   if (!t?.formatId) return false;
-  return ((await db.doc(`formats/${t.formatId}`).get()).data() as { scoring?: string } | undefined)?.scoring === 'skins';
+  return isHoleGame(((await db.doc(`formats/${t.formatId}`).get()).data() as { scoring?: string } | undefined)?.scoring);
 }
 
 /** What one player puts in: a team's entry is quoted per side, and each partner pays half. */
 const perPlayer = (t: { entryFeeCents: number; adminFeePercent: number; maxEntries: number }, teamSize: number) =>
   itemizeEntry(t.entryFeeCents / teamSize, t.adminFeePercent, { teamSize: 1, maxEntries: t.maxEntries });
+
+/** Why this player can't enter, in words. Empty when they can. */
+export async function entryProblems(id: string, u: UserDoc, t: { eligibility: EligibilityRules; entryFeeCents: number }): Promise<string[]> {
+  const now = Date.now();
+  return checkEligibility(
+    {
+      displayName: u.displayName,
+      age: u.age,
+      isAdult: u.isAdult,
+      status: u.status,
+      handicap: {
+        index: u.handicap.index,
+        source: u.handicap.source,
+        verifiedAtMs: u.handicap.verifiedAt ? u.handicap.verifiedAt.toMillis() : null,
+      },
+      stripeCustomerId: null, // unused: cards are collected inline at entry
+    },
+    t.eligibility,
+    t.entryFeeCents > 0,
+    await deriveStats(id, now),
+    now,
+  ).reasons;
+}
 
 /** Enter `uid` as captain. Also used when a partner accepts an invite to a free event. */
 export async function enterFor(uid: string, { tournamentId, partnerId, teamId, teamName }: EntryRequest) {
@@ -375,6 +413,7 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
         registrationOpens: Timestamp;
         registrationCloses: Timestamp;
         eligibility: EligibilityRules;
+        hosting?: Hosting | null;
       }
     | undefined;
   if (!t) throw new HttpsError('not-found', 'Tournament not found.');
@@ -402,28 +441,11 @@ export async function enterFor(uid: string, { tournamentId, partnerId, teamId, t
 
   const isPaid = t.entryFeeCents > 0;
   const startsAt = (t as { startsAt?: Timestamp }).startsAt?.toMillis();
-  const problems = async (id: string, u: UserDoc) =>
-    checkEligibility(
-      {
-        displayName: u.displayName,
-        age: u.age,
-        isAdult: u.isAdult,
-        status: u.status,
-        handicap: {
-          index: u.handicap.index,
-          source: u.handicap.source,
-          verifiedAtMs: u.handicap.verifiedAt ? u.handicap.verifiedAt.toMillis() : null,
-        },
-        stripeCustomerId: null, // unused: cards are collected inline at entry
-      },
-      t.eligibility,
-      isPaid,
-      await deriveStats(id, now),
-      now,
-    ).reasons;
+  const problems = (id: string, u: UserDoc) => entryProblems(id, u, t);
   const mine = await problems(uid, user);
   if (mine.length > 0) throw new HttpsError('failed-precondition', mine.join(' '));
   if (startsAt) await assertFree(uid, startsAt, tournamentId);
+  await assertAccepted('event', tournamentId, t, uid);
 
   const format = await getFormat(t.formatId);
 
@@ -853,7 +875,7 @@ export async function runClose(tournamentId: string) {
   // Branch on the FORMAT, not the structure flag — a stroke-play format must
   // never build a bracket even if an organizer left structure at its default.
   let bracketRounds = 0;
-  if (format?.scoring === 'matchPlay') {
+  if (format?.scoring === 'matchPlay' && t.structure !== 'pods') {
     const res = await createBracketMatches(tournamentId, entriesBySeed);
     bracketRounds = res.bracketRounds;
     // CARRY THE TEE TIME THROUGH (#1): a heads-up event where the creator
@@ -955,9 +977,13 @@ export async function runClose(tournamentId: string) {
     const holeCount = format?.holes ?? 18;
     const groupPlace = designated[0] ?? t.placeId ?? '';
     const gBatch = db.batch();
-    for (let i = 0; i < entries.length; i += groupSize) {
-      const slice = entries.slice(i, i + groupSize);
-      const gi = i / groupSize;
+    // Even groups, so five players go 3 and 2 and nobody keeps their own score.
+    const groupCount = Math.ceil(entries.length / groupSize);
+    for (let gi = 0; gi < groupCount; gi++) {
+      const slice = entries.slice(
+        Math.ceil((gi * entries.length) / groupCount),
+        Math.ceil(((gi + 1) * entries.length) / groupCount),
+      );
       // Default scorekeeper = the group member with the most rounds played on
       // the app (reliability with the flow, never handicap). One-tap claimable.
       const keeper = (await mostPlayed(slice.map((e) => e.userIds[0]))) ?? slice[0].userIds[0];

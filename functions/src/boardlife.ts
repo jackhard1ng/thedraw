@@ -20,6 +20,7 @@
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { db, FieldValue, Timestamp, requireAuth, requireActive, writeReputation, addThreadMembers } from './shared';
+import { assertOpenCourse, type Hosting } from './hosting';
 import { notify } from './lib/notify';
 import { nextOccurrenceEnd } from './draw';
 
@@ -161,7 +162,7 @@ export const confirmTeeTime = onCall<{
   await requireActive(uid);
   const ref = db.doc(`roundPosts/${req.data.postId}`);
   const post = (await ref.get()).data() as
-    | { createdBy: string; joinedUserIds: string[]; status: string; course: { placeId: string | null } }
+    | { createdBy: string; joinedUserIds: string[]; status: string; course: { placeId: string | null }; hosting: Hosting | null }
     | undefined;
   if (!post) throw new HttpsError('not-found', 'Post not found.');
   if (post.createdBy !== uid) {
@@ -173,6 +174,7 @@ export const confirmTeeTime = onCall<{
   if (!req.data.teeTime || req.data.teeTime < Date.now()) {
     throw new HttpsError('invalid-argument', 'Pick a future tee time.');
   }
+  await assertOpenCourse(req.data.placeId, post.hosting);
   await ref.update({
     'timing.mode': 'fixed',
     'timing.fixedTime': Timestamp.fromMillis(req.data.teeTime),
@@ -214,6 +216,7 @@ export const rerunPost = onCall<{ postId: string }>(async (req) => {
         slotsFilled: number;
         title: string | null;
         timing: { mode: string; fixedTime: Timestamp | null; flexibleDays: string[] | null };
+        hosting?: Hosting | null;
       })
     | undefined;
   if (!src) throw new HttpsError('not-found', 'Post not found.');
@@ -223,6 +226,9 @@ export const rerunPost = onCall<{ postId: string }>(async (req) => {
   const group = [src.createdBy, ...src.joinedUserIds];
   if (!group.includes(uid)) {
     throw new HttpsError('permission-denied', 'Only someone who was in the group can run it back.');
+  }
+  if (src.hosting?.isMemberHosted && src.createdBy !== uid) {
+    throw new HttpsError('permission-denied', 'This was at a private club, so only the member who hosted can run it back.');
   }
 
   // Same slot one week later; a fixed time advances by weeks until it's ahead
