@@ -207,7 +207,7 @@ export function SignIn() {
         {busy ? '…' : 'Continue with Google'}
       </Button>
 
-      {error && <p className="mt-4 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-4 text-sm text-error">{error}</p>}
       <div id="recaptcha" />
 
       <p className="mt-8 text-center text-xs text-ink-faint">

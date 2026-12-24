@@ -67,7 +67,7 @@ export function checkEligibility(
     );
   }
 
-  if (e.requiresGhinVerified && user.handicap.source !== 'ghin') {
+  if (e.requiresGhinVerified && !(user.handicap.source === 'ghin' && user.handicap.verifiedAt)) {
     reasons.push('This event requires a GHIN-verified index.');
   }
 
@@ -143,12 +143,10 @@ export const DEFAULT_PAID_ELIGIBILITY: Eligibility = {
   indexRange: null,
 };
 
-/** Stricter gate for high-stakes events (entry fee above the market threshold). */
+/** The top stake: any player with a verified GHIN handicap who shows up when they say they will. */
 export const HIGH_STAKES_ELIGIBILITY: Eligibility = {
   ...DEFAULT_PAID_ELIGIBILITY,
   requiresGhinVerified: true,
-  maxHandicapVerificationAgeDays: 30,
-  minEventsCompleted: 10,
-  minAttendanceRate: 0.95,
-  minAccountAgeDays: 90,
+  minEventsCompleted: 0,
+  minAccountAgeDays: 0,
 };

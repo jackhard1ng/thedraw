@@ -103,7 +103,7 @@ export function ReviewRequests() {
           ))}
         </div>
       )}
-      {error && <p className="mt-3 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-3 text-sm text-error">{error}</p>}
     </div>
   );
 }

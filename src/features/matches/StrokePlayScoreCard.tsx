@@ -166,7 +166,7 @@ export function StrokePlayScoreCard({
             </div>
           </div>
         )}
-        {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+        {error && <p className="mt-2 text-sm text-error">{error}</p>}
       </Card>
 
       {toConfirm.length > 0 && (
@@ -225,7 +225,7 @@ function ConfirmRow({
               auto-confirms {relativeDays(new Date(deadline))}
             </span>
           )}
-          {error && <p className="text-xs text-tournament">{error}</p>}
+          {error && <p className="text-xs text-error">{error}</p>}
         </div>
         <div className="flex items-center gap-2">
           <button

@@ -149,7 +149,7 @@ export function HostEventForm() {
           </p>
         </div>
 
-        {error && <p className="text-sm text-tournament">{error}</p>}
+        {error && <p className="text-sm text-error">{error}</p>}
         <Button className="w-full" disabled={!valid || busy} onClick={submit}>
           {busy ? 'Publishing…' : 'Publish event'}
         </Button>

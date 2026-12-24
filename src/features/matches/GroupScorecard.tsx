@@ -194,7 +194,7 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
                   );
                 })}
               </div>
-              {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+              {error && <p className="mt-2 text-sm text-error">{error}</p>}
               <div className="mt-3 flex gap-2">
                 <Button variant="primary" className="flex-1" disabled={busy} onClick={saveHole}>
                   {busy ? 'Saving…' : `Save hole ${hole}`}
@@ -241,7 +241,7 @@ export function GroupScorecard({ tournamentId }: { tournamentId: string }) {
                   </div>
                 ))}
               </div>
-              {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+              {error && <p className="mt-2 text-sm text-error">{error}</p>}
               <Button
                 variant="primary"
                 className="mt-3 w-full"

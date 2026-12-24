@@ -60,7 +60,7 @@ export function SavedCard() {
             {busy ? 'Preparing…' : 'Save a card'}
           </Button>
         )}
-        {error && <p className="mt-3 text-sm text-tournament">{error}</p>}
+        {error && <p className="mt-3 text-sm text-error">{error}</p>}
       </Card>
     </div>
   );

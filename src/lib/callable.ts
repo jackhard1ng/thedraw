@@ -28,6 +28,19 @@ export const leaveRound = httpsCallable<{ postId: string }, { status: string }>(
   functions,
   'leaveRound',
 );
+export const cancelRound = httpsCallable<{ postId: string }, { ok: boolean }>(functions, 'cancelRound');
+export const editRound = httpsCallable<
+  {
+    postId: string;
+    title?: string | null;
+    description?: string | null;
+    teeTime?: number;
+    placeId?: string | null;
+    slotsTotal?: number;
+    handicapPref?: 'any' | 'similar';
+  },
+  { ok: boolean }
+>(functions, 'editRound');
 export const submitReport = httpsCallable<
   { targetType: ReportTargetType; targetId: string; reason: string; context?: string },
   { reportId: string }
@@ -68,6 +81,7 @@ export interface CreateTournamentInput {
   placeId?: string | null;
   startsAt?: number | null; // one-day event: players confirm before it
   hostPurse?: number[] | null; // cents by place, put up by the host
+  strokes?: 'full' | 'none';
 }
 export const createTournament = httpsCallable<CreateTournamentInput, { tournamentId: string }>(
   functions,
@@ -115,12 +129,16 @@ export const requestExtension = httpsCallable<{ matchId: string }, { ok: boolean
   'useExtension',
 );
 export const setAgreedTime = httpsCallable<
-  { matchId: string; agreedTime: number; placeId: string | null; bookedBy: string | null },
+  { matchId: string; agreedTime: number; placeId?: string | null },
   { ok: boolean }
 >(functions, 'setAgreedTime');
+export const setMatchCourse = httpsCallable<{ matchId: string; placeId: string }, { ok: boolean }>(
+  functions,
+  'setMatchCourse',
+);
 export const submitResult = httpsCallable<
-  { matchId: string; winnerEntryId: string; margin: string; scorecardPhotoUrl?: string },
-  { ok: boolean; status: string }
+  { matchId: string; winnerEntryId: string; margin: string; photo?: string | null },
+  { ok: boolean; status: 'complete' | 'awaitingConfirmation' }
 >(functions, 'submitResult');
 export const confirmResult = httpsCallable<{ matchId: string }, { ok: boolean }>(
   functions,
@@ -137,7 +155,7 @@ export const markTeeBooked = httpsCallable<
 
 // Stroke-play scorecards (gross foursome, multi-round stroke play).
 export const submitRoundScore = httpsCallable<
-  { tournamentId: string; round: number; gross: number; scorecardPhotoUrl?: string },
+  { tournamentId: string; round: number; gross: number },
   { ok: boolean; status: string }
 >(functions, 'submitRoundScore');
 export const confirmRoundScore = httpsCallable<
@@ -159,7 +177,7 @@ export const saveStrokeHole = httpsCallable<
   { ok: boolean }
 >(functions, 'saveStrokeHole');
 export const finalizeGroup = httpsCallable<
-  { groupId: string },
+  { groupId: string; pickedUp?: string[] },
   { ok: boolean }
 >(functions, 'finalizeGroup');
 export const postGroupTotals = httpsCallable<
@@ -167,12 +185,12 @@ export const postGroupTotals = httpsCallable<
   { ok: boolean }
 >(functions, 'postGroupTotals');
 export const saveMatchHole = httpsCallable<
-  { matchId: string; hole: number; scores: Record<string, number> },
+  { matchId: string; hole: number; scores: Record<string, number>; wonBy?: string | null },
   { ok: boolean }
 >(functions, 'saveMatchHole');
 export const finalizeMatchScores = httpsCallable<
   { matchId: string },
-  { ok: boolean; margin?: string }
+  { ok: boolean; margin: string; final: boolean }
 >(functions, 'finalizeMatchScores');
 
 // ---- Cancellation ladder (§5). Green fees are never handled by the app. ----
@@ -287,6 +305,7 @@ export const createInstantEvent = httpsCallable<
     entryFeeCents: number;
     payoutShape: string; // key from the template's allowedPayoutShapes
     name?: string;
+    strokes?: 'full' | 'none' | 'either';
   },
   { tournamentId: string }
 >(functions, 'createInstantEvent');
@@ -347,6 +366,11 @@ export const updateMyIndex = httpsCallable<
   { ok: boolean; index: number; reverify: boolean }
 >(functions, 'updateMyIndex');
 
+export const setHandicapSource = httpsCallable<
+  { source: HandicapSource; ghinNumber?: string; sourceUrl?: string },
+  { ok: boolean }
+>(functions, 'setHandicapSource');
+
 export const searchPlayers = httpsCallable<
   { query: string },
   { results: { uid: string; displayName: string; index: number; verified: boolean }[] }
@@ -377,6 +401,8 @@ export interface Winnings {
   hostOwesCents: number;
   payoutsStarted: boolean;
   payoutsReady: boolean;
+  /** Reported wins that aren't final yet. confirmsAt is null while one is disputed. */
+  pending: { matchId: string; eventName: string; amountCents: number; confirmsAt: number | null }[];
   prizes: {
     id: string;
     tournamentId: string | null;

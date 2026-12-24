@@ -101,7 +101,7 @@ export function InviteFriend({
         </p>
       )}
       {invite?.status === 'open' && !link && <p className="mt-2 text-sm text-ink-soft">Waiting for your friend to accept.</p>}
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </div>
   );
 }
@@ -166,7 +166,7 @@ export function AcceptInvite({ inviteId, eventName }: { inviteId: string; eventN
           {busy ? '…' : fbUser ? 'Accept' : 'Sign up and accept'}
         </Button>
       )}
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </Card>
   );
 }

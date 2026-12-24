@@ -93,7 +93,7 @@ export function ConfirmSpot({ tournament, entry }: { tournament: Tournament; ent
       <Button className="mt-3 w-full" disabled={busy} onClick={() => run(() => confirmAttendance({ entryId: entry.id }))}>
         {busy ? '…' : "Yes, I'll be there"}
       </Button>
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </Card>
   );
 }
@@ -116,7 +116,7 @@ export function Waitlist({ tournament, uid }: { tournament: Tournament & { id: s
       >
         {busy ? '…' : place >= 0 ? 'Leave the waitlist' : 'Join the waitlist'}
       </Button>
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </div>
   );
 }
@@ -178,7 +178,7 @@ export function HostTools({
             </div>
           ))}
         </div>
-        {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+        {error && <p className="mt-2 text-sm text-error">{error}</p>}
       </Card>
     );
   }
@@ -214,7 +214,7 @@ export function HostTools({
             </div>
           ))}
         </div>
-        {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+        {error && <p className="mt-2 text-sm text-error">{error}</p>}
       </Card>
     );
   }

@@ -351,7 +351,7 @@ export function CreatePostPage() {
           </div>
         )}
 
-        {error && <p className="text-sm text-tournament">{error}</p>}
+        {error && <p className="text-sm text-error">{error}</p>}
 
         <p className="text-sm text-ink-soft">{TEE_TIME_NOTE}</p>
 

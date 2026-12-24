@@ -62,7 +62,7 @@ function SheetInner({
           Cancel
         </Button>
       </div>
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </div>
   );
 }

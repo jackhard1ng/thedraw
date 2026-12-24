@@ -8,6 +8,7 @@ import { Link } from 'react-router-dom';
 import { Badge, Button, Card, Num, SectionHeader, Skeleton, Spinner } from '@/components/ui';
 import { myWinnings, type Winnings } from '@/lib/callable';
 import { formatCents } from '@/lib/money';
+import { formatTeeTime } from '@/lib/format';
 
 /** undefined = loading, null = couldn't load. */
 function useWinnings(): [Winnings | null | undefined, () => void] {
@@ -34,6 +35,8 @@ const shortDate = (ms: number) =>
     timeZone: 'America/Chicago',
   }).format(ms);
 
+const pendingCents = (w: Winnings) => w.pending.reduce((sum, p) => sum + p.amountCents, 0);
+
 /** The card near the top of the player's own profile. */
 export function WinningsCard() {
   const [w] = useWinnings();
@@ -47,7 +50,11 @@ export function WinningsCard() {
             {w ? <Num>{formatCents(w.totalCents)}</Num> : 'View'}
           </span>
         </span>
-        {w && w.waitingCents > 0 ? (
+        {w && w.pending.length > 0 ? (
+          <span className="rounded-sm bg-flag px-2 py-1 text-sm font-medium text-ink">
+            <Num>{formatCents(pendingCents(w))}</Num> pending
+          </span>
+        ) : w && w.waitingCents > 0 ? (
           <span className="rounded-sm bg-flag px-2 py-1 text-sm font-medium text-ink">
             <Num>{formatCents(w.waitingCents)}</Num> waiting
           </span>
@@ -92,6 +99,29 @@ export function WinningsPage() {
         )}
       </div>
 
+      {w.pending.length > 0 && (
+        <Card className="mt-4 p-4">
+          <p className="font-display text-lg font-semibold text-ink">
+            <Num>{formatCents(pendingCents(w))}</Num> pending
+          </p>
+          <div className="mt-2 divide-y divide-rule">
+            {w.pending.map((p) => (
+              <Link key={p.matchId} to={`/matches/${p.matchId}`} className="flex items-center justify-between gap-3 py-2">
+                <span className="min-w-0">
+                  <span className="block truncate text-ink">{p.eventName}</span>
+                  <span className="block text-sm text-ink-soft">
+                    {p.confirmsAt
+                      ? `Final when your opponent confirms, or on ${formatTeeTime(new Date(p.confirmsAt))}`
+                      : 'Disputed. An organizer is deciding it.'}
+                  </span>
+                </span>
+                <Num className="shrink-0 font-medium text-ink">{formatCents(p.amountCents)}</Num>
+              </Link>
+            ))}
+          </div>
+        </Card>
+      )}
+
       {w.waitingCents > 0 && (
         <Card className="mt-4 p-4">
           <p className="font-display text-lg font-semibold text-ink">
@@ -99,7 +129,8 @@ export function WinningsPage() {
           </p>
           {w.payoutsReady ? (
             <p className="mt-1 text-sm text-ink-soft">
-              Your payout account is ready. This is usually sent within the hour.
+              Your payout account is ready. This is sent once the card payments behind it clear, usually about 2
+              business days.
             </p>
           ) : (
             <>

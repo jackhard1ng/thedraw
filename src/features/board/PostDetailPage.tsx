@@ -123,7 +123,7 @@ function GroupScores({
           </Button>
         </Link>
       )}
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </Card>
   );
 }
@@ -195,7 +195,7 @@ function ConfirmTeeTime({ postId, hasCourse }: { postId: string; hasCourse: bool
           Cancel
         </Button>
       </div>
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </div>
   );
 }
@@ -387,7 +387,7 @@ export function PostDetailPage() {
             </Button>
           )}
         </div>
-        {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+        {error && <p className="mt-2 text-sm text-error">{error}</p>}
 
         {isOwner &&
           post.booking === 'needsBooking' &&
@@ -492,7 +492,7 @@ function RunItBack({ postId }: { postId: string }) {
       >
         {busy ? '…' : 'Run it back next week'}
       </Button>
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </Card>
   );
 }

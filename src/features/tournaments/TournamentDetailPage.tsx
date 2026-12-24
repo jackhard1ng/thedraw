@@ -36,8 +36,9 @@ import {
   type DerivedStats,
 } from '@/lib/eligibility';
 import { confirmEntryPayment, enterTournament, withdrawEntry } from '@/lib/callable';
+import { PayoutNudge } from '@/features/payments/PayoutNudge';
 import { PaymentSheet } from '@/features/payments/PaymentSheet';
-import type { Format, Scoring } from '@/types/models';
+import type { Format, Scoring, StrokesSetting } from '@/types/models';
 import {
   useFormat,
   useTournament,
@@ -68,6 +69,7 @@ const SCORING_BLURB: Record<Scoring, string> = {
   matchPlay: 'Played hole by hole against one opponent. Win more holes than they do, not fewer total strokes. Ties on a hole are halved.',
   strokePlay: 'Every stroke counts toward a total over the round; the lowest total wins. Hole everything out. No gimmes in stroke play, your score is against the whole field.',
   stableford: 'Points per hole against a target, rewarding aggressive play. Highest points wins.',
+  skins: 'Each hole is worth a skin. The lowest score on the hole wins it, and a tie means nobody does. The pot is split evenly between all the skins won. Putt everything out.',
   scramble: 'A team format: everyone hits, you play the best ball, and repeat until holed. Putt everything out. No gimmes outside match play.',
 };
 
@@ -75,14 +77,17 @@ const SCORING_BLURB: Record<Scoring, string> = {
 function FormatExplainer({
   format,
   net,
+  strokes,
   indexRange,
 }: {
   format: Format;
+  strokes: StrokesSetting | undefined;
   /** The event's own net division, on top of the format. */
   net: { percent: number; only: boolean } | null;
   indexRange: [number, number] | null;
 }) {
-  const gross = format.scoring !== 'matchPlay' && !format.handicapAllowance && !net;
+  const straightUp = strokes === 'none' || (format.scoring !== 'matchPlay' && !format.handicapAllowance && !net);
+  const divisions = format.scoring === 'strokePlay' || format.scoring === 'stableford' || format.scoring === 'scramble';
   return (
     <div className="space-y-2 text-sm text-ink-soft">
       <p>
@@ -91,7 +96,7 @@ function FormatExplainer({
         </span>{' '}
         · {format.teamSize > 1 ? `${format.teamSize}-player teams` : 'singles'} ·{' '}
         {format.advancement === 'bracket' ? (
-          <>single-elimination <Term word="bracket" def={GLOSSARY['match play']} /></>
+          <>single-elimination <Term word="bracket" def={GLOSSARY.bracket} /></>
         ) : (
           { singleRound: 'one round', cumulative: 'several rounds', roundRobin: 'round robin' }[format.advancement as string] ?? ''
         )}
@@ -101,15 +106,21 @@ function FormatExplainer({
       {/* The stroke rule, stated before anyone pays — never buried (§5). */}
       <p
         className={`rounded-md border p-2.5 ${
-          gross
+          straightUp
             ? 'border-tournament/30 bg-tournament/5 text-ink'
             : 'border-rule bg-paper-sunken text-ink'
         }`}
       >
         <span className="mr-1.5 font-display text-sm text-ink-soft">
-          {gross ? 'Gross' : 'Strokes'}
+          {straightUp ? 'No strokes' : strokes === 'either' ? 'Strokes or not' : 'Strokes'}
         </span>
-        {net
+        {strokes === 'none'
+          ? 'Everyone plays straight up, whatever their handicap.'
+          : strokes === 'either'
+          ? 'Whoever started this is fine either way. You two agree on it before you tee off.'
+          : net && format.scoring === 'skins'
+          ? `Everyone gets strokes off the lowest handicap in the game, on the hardest holes, at ${Math.round(net.percent * 100)}% of the difference.`
+          : net
           ? `${net.only ? 'Scores are net' : 'There are two sets of standings. Gross gives no strokes. Net does'}: ${Math.round(net.percent * 100)}% of your handicap comes off your total.`
           : strokesRule(format)}
       </p>
@@ -118,11 +129,11 @@ function FormatExplainer({
           Open to indexes{' '}
           <span className="tnum">
             {indexRange[0].toFixed(1)}–{indexRange[1] >= 40 ? 'up' : indexRange[1].toFixed(1)}
-          </span>, enforced at entry, frozen when the draw is made.
+          </span>. Your handicap is locked in when the draw is made.
         </p>
-      ) : gross ? (
+      ) : straightUp && format.scoring === 'strokePlay' ? (
         <p className="text-xs text-pine">
-          No handicap needed, open to anyone. Lowest score wins, straight up.
+          No handicap needed. Lowest score wins.
         </p>
       ) : null}
       <p className="flex flex-wrap gap-x-3 gap-y-1">
@@ -132,18 +143,17 @@ function FormatExplainer({
         {format.scoring === 'strokePlay' && (
           <Term word="stroke play" def={GLOSSARY['stroke play']} />
         )}
+        {format.scoring === 'skins' && <Term word="skins" def={GLOSSARY.skins} />}
         {format.scoring === 'scramble' && (
           <Term word="scramble" def={GLOSSARY.scramble} />
         )}
-        {(format.scoringMode === 'net' || format.scoringMode === 'both') && (
+        {divisions && (net || format.scoringMode === 'net' || format.scoringMode === 'both') && (
           <Term word="net" def={GLOSSARY.net} />
         )}
-        {(format.scoringMode === 'gross' ||
-          format.scoringMode === 'both' ||
-          format.scoringMode == null) && (
+        {divisions && !net?.only && format.scoringMode !== 'net' && (
           <Term word="gross" def={GLOSSARY.gross} />
         )}
-        {format.flightBy !== 'none' && (
+        {divisions && format.flightBy && format.flightBy !== 'none' && (
           <Term word="flight" def={GLOSSARY.flight} />
         )}
       </p>
@@ -282,6 +292,7 @@ export function TournamentDetailPage() {
   const teamSize = format?.teamSize ?? 1;
   const regValid = teamSize <= 1 || reg.partnerId.length > 0;
   const isMatchPlay = format?.scoring === 'matchPlay';
+  const isSkins = format?.scoring === 'skins';
   const creatorName = creator[tournament.createdBy]?.displayName ?? null;
   const startsAt = tournament.startsAt ?? null;
 
@@ -338,8 +349,12 @@ export function TournamentDetailPage() {
         <div>
           <h1 className="text-2xl">{tournament.name}</h1>
           <p className="mt-1 text-sm text-ink-faint">
-            <Num>{field}</Num>/<Num>{tournament.maxEntries}</Num> entered · min{' '}
-            <Num>{tournament.minEntries}</Num>
+            <Num>{field}</Num> of <Num>{tournament.maxEntries}</Num> {teamSize > 1 ? 'teams' : 'players'} in
+            {tournament.minEntries < tournament.maxEntries && (
+              <>
+                {' '}· runs with <Num>{tournament.minEntries}</Num> or more
+              </>
+            )}
             {creatorName && (
               <>
                 {' '}· by{' '}
@@ -374,8 +389,8 @@ export function TournamentDetailPage() {
               {shareCopied ? 'Link copied' : 'Share'}
             </button>
           )}
-          <Badge tone={tournament.status === 'open' ? 'fresh' : 'neutral'}>
-            {STATUS_BADGE[tournament.status] ?? tournament.status}
+          <Badge tone={tournament.status === 'open' && !full ? 'fresh' : 'neutral'}>
+            {tournament.status === 'open' && full ? 'Full' : (STATUS_BADGE[tournament.status] ?? tournament.status)}
           </Badge>
         </div>
       </div>
@@ -393,11 +408,11 @@ export function TournamentDetailPage() {
           <div className="mt-1 flex justify-between gap-3">
             <span className="text-ink-soft">Course</span>
             <span className="text-right text-ink">
-              {courseName ?? (tournament.placeId ? 'Course on file' : 'Set in the chat')}
+              {courseName ?? (tournament.placeId ? 'Loading…' : 'Not picked yet')}
             </span>
           </div>
           <p className="mt-2 border-t border-rule pt-2 text-xs text-ink-faint">
-            {hosted ? 'The host books' : 'The creator books'} the tee times with the course.{' '}
+            {hosted ? 'The host books' : 'Whoever started it books'} the tee time with the course.{' '}
             <span className="text-ink">{TEE_TIME_NOTE}</span>
           </p>
         </div>
@@ -405,12 +420,13 @@ export function TournamentDetailPage() {
 
       {isCreator && !hosted && !myEntry && tournament.status === 'open' && !pendingPayment && !justEntered && (
         <div className="mt-3 rounded-sm border border-tournament bg-tournament/5 p-3 text-sm text-ink">
-          You started this game but you’re not in the field yet.{' '}
+          You started this game but you’re not in it yet.{' '}
           <span className="text-ink-soft">Enter below to take your spot.</span>
         </div>
       )}
 
       {myEntry && <ConfirmSpot tournament={tournament} entry={myEntry} />}
+      {myEntry && !free && ['open', 'filled', 'closing', 'inProgress'].includes(tournament.status) && <PayoutNudge />}
       {runsIt && (
         <HostTools
           tournament={tournament}
@@ -513,6 +529,7 @@ export function TournamentDetailPage() {
                 ? { percent: tournament.handicapAllowanceOverride.percent, only: tournament.divisionMode === 'netOnly' }
                 : null
             }
+            strokes={tournament.strokes}
             indexRange={tournament.eligibility.indexRange} />
         ) : (
           <p className="text-sm text-ink-faint">Loading format…</p>
@@ -543,17 +560,23 @@ export function TournamentDetailPage() {
         </SectionHeader>
         {/* A free event has no pot — a percentage grid would be meaningless. */}
         {free ? (
-          !hasAddedPrize && !hosted && (
-            <p className="text-sm text-ink-soft">No pot, played for the result and the record.</p>
-          )
+          !hasAddedPrize && !hosted && <p className="text-sm text-ink-soft">No prizes in this one.</p>
+        ) : isSkins ? (
+          <p className="text-ink">
+            <Num>{formatCents(projectedPool)}</Num> pot, split evenly between all the skins won. With 10 skins won,
+            each one pays <Num>{formatCents(Math.floor(projectedPool / 1000) * 100)}</Num> or so.
+          </p>
         ) : (
           <PayoutGrid rows={tournament.payoutTable} poolCents={projectedPool} />
         )}
         {!free && (
           <p className="mt-1 text-xs text-ink-faint">
-            Projected at the current field of <Num>{projectedN}</Num>.
-            The pot grows with the field.
-            Ties split the combined shares of the tied places evenly.
+            {tournament.maxEntries > 2 && (
+              <>
+                That's with <Num>{projectedN}</Num> {teamSize > 1 ? 'teams' : 'players'} in, and it grows as more join.{' '}
+              </>
+            )}
+            {!isSkins && !isMatchPlay && 'Players who tie split those places evenly.'}
           </p>
         )}
         <Purse tournament={tournament} />
@@ -576,23 +599,10 @@ export function TournamentDetailPage() {
         <SectionHeader>Cost to enter</SectionHeader>
         {free ? (
           <Card className="p-4">
-            <p className="text-lg text-pine">Free to enter: no entry fee, no cut.</p>
-            {hasAddedPrize || hosted ? (
-              <p className="mt-2 text-sm text-ink-soft">
-                The prize here is put up by the organizer, not pooled from entry
-                fees, so there’s no pot for The Draw to take a percentage of.
-              </p>
-            ) : (
-              <p className="mt-2 text-sm text-ink-soft">
-                No entry fee and no pot. This one’s for the game and the bragging
-                rights.
-              </p>
+            <p className="text-lg text-pine">Free to enter</p>
+            {(hasAddedPrize || hosted) && (
+              <p className="mt-2 text-sm text-ink-soft">The host puts up the prizes.</p>
             )}
-            <p className="mt-3 border-t border-rule pt-2 text-xs text-ink-faint">
-              Most games on The Draw run on a pot: each player’s stake is held
-              on their card, charged only once the field locks, and the winner
-              is paid the whole pot. A small fee is added when you enter. This one’s on the house.
-            </p>
             <p className="mt-2 text-sm text-ink">
               {TEE_TIME_NOTE}
             </p>
@@ -620,14 +630,12 @@ export function TournamentDetailPage() {
             {/* What the fee buys — shown at the moment of payment, so nobody
                 wonders. $3 to $20 a player: the fee prices the work, not the pot. */}
             <p className="mt-3 border-t border-rule pt-2 text-xs text-ink-faint">
-              The fee covers entry collection, the draw, scheduling and results
-              machinery, dispute arbitration, and automatic payout to winners.
-              It is never more than $20 per player.
+              The fee pays for running the game, settling disputes and sending
+              the winner their money. It is never more than $20 per player.
             </p>
             <p className="mt-2 text-xs text-pine">
-              You're only charged if the game is on. Enter and your card is held
-              (or saved, for longer windows) and charged once the field locks;
-              if it doesn't fill or is canceled, the hold is released.
+              You're only charged if the game is on. If it doesn't fill or it's
+              canceled, you pay nothing.
             </p>
             <p className="mt-2 text-sm text-ink">
               {TEE_TIME_NOTE}
@@ -641,7 +649,7 @@ export function TournamentDetailPage() {
           league is the same faces weekly: show them. */}
       {(entries ?? []).filter((e) => e.status !== 'withdrawn').length > 0 && (
         <div className="mt-6">
-          <SectionHeader>The field</SectionHeader>
+          <SectionHeader>Who's in</SectionHeader>
           <div className="divide-y divide-rule">
             {(entries ?? [])
               .filter((e) => e.status !== 'withdrawn')
@@ -680,7 +688,7 @@ export function TournamentDetailPage() {
 
       {/* Registration window */}
       <div className="mt-6">
-        <SectionHeader>Registration</SectionHeader>
+        <SectionHeader>Entries</SectionHeader>
         <div className="space-y-1 text-sm text-ink-soft">
           <div className="flex justify-between">
             <span>Opens</span>
@@ -709,11 +717,13 @@ export function TournamentDetailPage() {
               Your <Num className="text-ink">{formatCents(item.chargeCents)}</Num> is{' '}
               <span className="text-ink">held, not charged</span>, when you join.
             </li>
-            <li>It's captured only once the field locks and the game is on.</li>
+            <li>It's charged only once entries close and the game is on.</li>
             <li>
               {winnerTakeAll
                 ? 'The winner gets the whole pot.'
-                : 'Every stake goes to the prizes, paid per the grid above.'}{' '}
+                : isSkins
+                  ? 'The whole pot goes to whoever wins skins.'
+                  : 'The whole pot goes to the prizes above.'}{' '}
               The fee is already in your price.
             </li>
             <li>If it doesn't fill or is canceled, the hold is released. You pay nothing.</li>
@@ -729,9 +739,9 @@ export function TournamentDetailPage() {
           so they can organize before paying their own entry). */}
       {(myEntry || isCreator) && (tournament.status === 'open' || tournament.status === 'inProgress') && (
         <div className="mb-8">
-          <SectionHeader>Field chat</SectionHeader>
+          <SectionHeader>Event chat</SectionHeader>
           <p className="mb-2 text-xs text-ink-faint">
-            Everyone entered can post. Organize tee times, pairings, and logistics here.
+            Everyone who's in can post here.
           </p>
           <Card className="p-4">
             <ChatThread threadId={tournament.id} />
@@ -749,8 +759,8 @@ export function TournamentDetailPage() {
           </p>
           <p className="mb-4 text-xs text-ink-faint">
             {pendingPayment.paymentMode === 'authorize'
-              ? "Your card is held, not charged. It's charged only once the field locks; if it doesn't fill or is canceled, the hold is released in full."
-              : 'Registration closes more than 5 days out, so your card is saved now and charged only once the field locks. If it doesn’t fill or is canceled, nothing is charged.'}
+              ? "Your card is held, not charged. It's charged only once entries close; if it doesn't fill or is canceled, the hold is released in full."
+              : 'Registration closes more than 5 days out, so your card is saved now and charged only once entries close. If it doesn’t fill or is canceled, nothing is charged.'}
           </p>
           <PaymentSheet
             clientSecret={pendingPayment.clientSecret}
@@ -785,12 +795,14 @@ export function TournamentDetailPage() {
             ) : (
               <>
                 You're in.{' '}
-                {myEntry.paymentStatus === 'authorized'
-                  ? 'Your stake is held on your card. Charged only once the field locks.'
+                {free
+                  ? ''
+                  : myEntry.paymentStatus === 'authorized'
+                  ? 'Your stake is held on your card. Charged only once entries close.'
                   : myEntry.paymentStatus === 'methodSaved'
-                    ? 'Your card is saved. Charged only once the field locks.'
+                    ? 'Your card is saved. Charged only once entries close.'
                     : myEntry.paymentStatus === 'captured'
-                      ? 'The field locked and your stake is in the pot.'
+                      ? 'Entries are closed and your stake is in the pot.'
                       : ''}
                 {myEntry.seed ? (
                   <>
@@ -812,7 +824,7 @@ export function TournamentDetailPage() {
           <p className="mt-1 text-ink-soft">
             {free
               ? 'You are entered.'
-              : "Your stake is held. You're entered. Your card is charged only once the field locks."}
+              : "You're entered. Your card is held and charged only once entries close."}
             {isMatchPlay && ' Once your opponent is in, your match page opens here. Book the tee time and chat there.'}
           </p>
         </div>
@@ -827,9 +839,9 @@ export function TournamentDetailPage() {
           }}
         >
           {full
-            ? 'Field full'
+            ? 'Full'
             : tournament.status !== 'open'
-              ? 'Registration closed'
+              ? 'Entries closed'
               : free
                 ? 'Enter free'
                 : `Enter for ${formatCents(item.chargeCents)}`}
@@ -880,15 +892,15 @@ export function TournamentDetailPage() {
             {busy
               ? 'Entering…'
               : full
-                ? 'Field full'
+                ? 'Full'
                 : tournament.status !== 'open'
-                  ? 'Registration closed'
+                  ? 'Entries closed'
                   : free
                     ? 'Enter free'
                     : `Enter for ${formatCents(item.chargeCents)}`}
           </Button>
           )}
-          {error && <p className="text-sm text-tournament">{error}</p>}
+          {error && <p className="text-sm text-error">{error}</p>}
         </div>
       )}
     </div>

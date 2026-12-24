@@ -215,7 +215,7 @@ export interface RoundPost {
 // ---------------------------------------------------------------------------
 // formats/{formatId} — formats are DATA, not code. New format = new doc.
 // ---------------------------------------------------------------------------
-export type Scoring = 'scramble' | 'strokePlay' | 'matchPlay' | 'stableford';
+export type Scoring = 'scramble' | 'strokePlay' | 'matchPlay' | 'stableford' | 'skins';
 export type Advancement =
   | 'bracket'
   | 'roundRobin'
@@ -279,6 +279,9 @@ export interface Eligibility {
   requiresGhinVerified?: boolean;
 }
 
+/** Whether handicaps count. 'either' leaves it to the two sides of a match. */
+export type StrokesSetting = 'full' | 'none' | 'either';
+
 export interface Tournament {
   marketId: string;
   formatId: string;
@@ -310,6 +313,8 @@ export interface Tournament {
   startsAt?: Ts;
   placeId?: string | null;
   isInstant?: boolean;
+  /** Shown before you join. 'either': the two sides settle it before the first tee. */
+  strokes?: StrokesSetting;
   /** Cash the host puts up, in cents by place. Free events only. */
   hostPurse?: Cents[];
   /** Players must confirm before the tee time or lose the spot. */
@@ -412,6 +417,8 @@ export interface MatchRules extends MatchRuleChoices {
 
 export interface Match {
   rules?: MatchRules;
+  /** What the event was created with; the starting point until both sides agree. */
+  eventStrokes?: 'full' | 'none';
   tournamentId: string;
   round: number;
   entryIds: [string, string];
@@ -432,7 +439,10 @@ export interface Match {
     confirmedBy: string | null;
     confirmedAt: Ts | null;
     disputed: boolean;
-    scorecardPhotoUrl: string | null;
+    /** The winner's photo of the card, in scorecardPhotos/{matchId}. */
+    hasPhoto?: boolean;
+    /** When silence makes it final. */
+    confirmDeadline?: Ts | null;
   };
   status: MatchStatus;
   forfeitedBy: string | null;

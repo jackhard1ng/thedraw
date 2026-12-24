@@ -139,7 +139,7 @@ export function LogRoundPage() {
           />
         </Field>
 
-        {error && <p className="text-sm text-tournament">{error}</p>}
+        {error && <p className="text-sm text-error">{error}</p>}
 
         <div className="flex gap-3">
           <Button variant="ghost" className="flex-1" onClick={() => nav('/me')}>

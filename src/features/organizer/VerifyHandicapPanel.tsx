@@ -102,7 +102,7 @@ function VerificationQueue({ marketId }: { marketId: string }) {
           </Card>
         ))}
       </div>
-      {err && <p className="mt-2 text-sm text-tournament">{err}</p>}
+      {err && <p className="mt-2 text-sm text-error">{err}</p>}
     </div>
   );
 }
@@ -196,7 +196,7 @@ function DisputeCard({
         Void &amp; refund (never played)
       </Button>
       <ActionResult msg={done} />
-      {err && <p className="mt-2 text-sm text-tournament">{err}</p>}
+      {err && <p className="mt-2 text-sm text-error">{err}</p>}
     </Card>
   );
 }

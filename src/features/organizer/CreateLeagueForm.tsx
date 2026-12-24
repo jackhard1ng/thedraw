@@ -196,7 +196,7 @@ export function CreateLeagueForm() {
           />
         </Field>
 
-        {error && <p className="text-sm text-tournament">{error}</p>}
+        {error && <p className="text-sm text-error">{error}</p>}
         <Card className="p-3 text-xs text-ink-soft">
           Weekly purses pay gross and net each week; flight winners are named
           per week; season standings (best-{Math.min(countBest, weeks)}) live on

@@ -163,7 +163,7 @@ export function RequestEventForm() {
           <textarea className="field-input min-h-20" value={note} onChange={(e) => setNote(e.target.value)} />
         </Field>
 
-        {error && <p className="text-sm text-tournament">{error}</p>}
+        {error && <p className="text-sm text-error">{error}</p>}
 
         <Button variant="primary" className="w-full" disabled={!valid || busy} onClick={submit}>
           {busy ? 'Sending…' : 'Send request'}

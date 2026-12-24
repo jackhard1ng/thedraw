@@ -2,7 +2,7 @@
  * UI primitives — the printed-sheet vocabulary from spec §8.
  * Typographic rather than decorative: rules, aligned columns, tabular figures.
  */
-import type { ReactNode, ButtonHTMLAttributes } from 'react';
+import { useId, useState, type ReactNode, type ButtonHTMLAttributes } from 'react';
 
 export function Button({
   variant = 'primary',
@@ -90,18 +90,65 @@ export function Card({
 export function Field({
   label,
   hint,
+  group = false,
   children,
 }: {
   label: string;
   hint?: string;
+  /** Set when the field holds buttons: a label would press the first one when tapped. */
+  group?: boolean;
   children: ReactNode;
 }) {
+  const id = useId();
+  if (group) {
+    return (
+      <div role="group" aria-labelledby={id}>
+        <span id={id} className="field-label">
+          {label}
+        </span>
+        {children}
+        {hint && <span className="mt-1 block text-xs text-ink-faint">{hint}</span>}
+      </div>
+    );
+  }
   return (
     <label className="block">
       <span className="field-label">{label}</span>
       {children}
       {hint && <span className="mt-1 block text-xs text-ink-faint">{hint}</span>}
     </label>
+  );
+}
+
+/** Pick one of a few, side by side. */
+export function Choice<T extends string | number>({
+  options,
+  value,
+  onPick,
+  className = '',
+}: {
+  options: readonly { value: T; label: ReactNode; disabled?: boolean }[];
+  value: T | null;
+  onPick: (v: T) => void;
+  className?: string;
+}) {
+  return (
+    <div className={`flex gap-2 ${className}`}>
+      {options.map((o) => (
+        <button
+          key={o.value}
+          type="button"
+          aria-pressed={value === o.value}
+          disabled={o.disabled}
+          onClick={() => onPick(o.value)}
+          className={`btn min-w-0 flex-1 px-2 ${
+            value === o.value ? 'bg-tournament text-paper' : 'border border-rule-strong text-ink'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   );
 }
 
@@ -142,16 +189,20 @@ export function Live() {
   return <span className="live-dot mr-1.5 align-middle" aria-hidden="true" />;
 }
 
-/** Contextual glossary term — tap for a one-sentence definition, no manual (§5). */
+/** Contextual glossary term: tap for a one-sentence definition, no manual (§5). */
 export function Term({ word, def }: { word: string; def: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <button
-      type="button"
-      title={def}
-      onClick={() => alert(def)}
-      className="underline decoration-dotted decoration-tournament underline-offset-2"
-    >
-      {word}
-    </button>
+    <>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="underline decoration-dotted decoration-tournament underline-offset-2"
+      >
+        {word}
+      </button>
+      {open && <span className="text-ink-soft"> ({def})</span>}
+    </>
   );
 }

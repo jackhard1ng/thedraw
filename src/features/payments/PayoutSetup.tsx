@@ -6,7 +6,7 @@
  * (payouts_enabled on the real account), never just "an onboarding link was
  * created once". A half-finished onboarding shows as unfinished, with the way
  * back in one tap. Any prize that was waiting pays out automatically within
- * the hour once onboarding completes.
+ * a few business days once it's finished.
  */
 import { useEffect, useState } from 'react';
 import { Button, Card, SectionHeader, Spinner } from '@/components/ui';
@@ -58,14 +58,13 @@ export function PayoutSetup() {
         ) : onboarded ? (
           <div className="mt-4 rounded-sm border border-pine/40 bg-pine/10 p-3 text-sm text-pine">
             Payouts are active. Winnings land in your bank automatically.
-            Anything that was waiting pays out within the hour.
+            Anything that was waiting is sent once the card payments behind it clear, usually about 2 business days.
           </div>
         ) : (
           <>
             {started && (
               <p className="mt-4 text-sm text-tournament">
-                Onboarding was started but not finished. Stripe can't pay you
-                yet. Pick up where you left off:
+                You started this but didn't finish, so Stripe can't pay you yet.
               </p>
             )}
             <Button variant="primary" className="mt-4 w-full" disabled={busy} onClick={start}>
@@ -73,7 +72,7 @@ export function PayoutSetup() {
             </Button>
           </>
         )}
-        {error && <p className="mt-3 text-sm text-tournament">{error}</p>}
+        {error && <p className="mt-3 text-sm text-error">{error}</p>}
       </Card>
     </div>
   );

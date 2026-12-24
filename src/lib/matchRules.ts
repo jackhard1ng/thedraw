@@ -18,8 +18,8 @@ export const RULE_OPTIONS = {
   lie: { down: 'Play it as it lies', up: 'Move it in your own fairway' },
 } as const;
 
-export const rulesOf = (m: Pick<Match, 'rules'>): MatchRules =>
-  m.rules ?? { ...STANDARD_RULES, agreed: [], version: 0 };
+export const rulesOf = (m: Pick<Match, 'rules' | 'eventStrokes'>): MatchRules =>
+  m.rules ?? { ...STANDARD_RULES, strokes: m.eventStrokes ?? 'full', agreed: [], version: 0 };
 
 export const bothAgreed = (m: Pick<Match, 'rules' | 'entryIds'>) =>
   !!m.rules && m.entryIds.every((e) => m.rules!.agreed.includes(e));

@@ -21,6 +21,30 @@ export function strokeAllocation(
   return alloc;
 }
 
+/** One hole: both scores, or `winnerEntryId` when the hole was conceded. */
+export interface HoleEntry {
+  hole: number;
+  scores: Record<string, number>;
+  winnerEntryId?: string | null;
+}
+
+/** Who gets strokes, and how many on each hole (index 0 is hole 1). */
+export function matchStrokes(
+  entryIds: [string, string],
+  chByEntry: Record<string, number>,
+  holeHandicapOrder: number[] | null,
+  totalHoles: number,
+): { receiver: string; holes: number[] } {
+  const [a, b] = entryIds;
+  // The index difference SCALED to the round: the full difference over 18, half
+  // of it over 9 (a 9-hole course handicap is about half an 18's).
+  const diff = (chByEntry[a] ?? 0) - (chByEntry[b] ?? 0);
+  return {
+    receiver: diff > 0 ? a : b,
+    holes: strokeAllocation(Math.round((Math.abs(diff) * totalHoles) / 18), holeHandicapOrder, totalHoles),
+  };
+}
+
 export interface MatchState {
   up: number; // from entryIds[0]'s perspective
   thru: number;
@@ -31,19 +55,17 @@ export interface MatchState {
 }
 
 export function netMatchState(
-  holeScores: { hole: number; scores: Record<string, number> }[],
+  holeScores: HoleEntry[],
   entryIds: [string, string],
   chByEntry: Record<string, number>,
   holeHandicapOrder: number[] | null,
   totalHoles: number,
 ): MatchState {
   const [a, b] = entryIds;
-  // Strokes = the index difference SCALED to the round: the full difference
-  // over 18, half of it over 9 (a 9-hole course handicap is ~half an 18's).
-  const chDiff = Math.round((Math.abs((chByEntry[a] ?? 0) - (chByEntry[b] ?? 0)) * totalHoles) / 18);
-  const receiver = (chByEntry[a] ?? 0) > (chByEntry[b] ?? 0) ? a : b;
-  const alloc = strokeAllocation(chDiff, holeHandicapOrder, totalHoles);
-  const holeWinner = (h: { hole: number; scores: Record<string, number> }): 'a' | 'b' | 'halved' | null => {
+  const { receiver, holes: alloc } = matchStrokes(entryIds, chByEntry, holeHandicapOrder, totalHoles);
+  const holeWinner = (h: HoleEntry): 'a' | 'b' | 'halved' | null => {
+    if (h.winnerEntryId === a) return 'a';
+    if (h.winnerEntryId === b) return 'b';
     const ga = h.scores[a];
     const gb = h.scores[b];
     if (ga == null || gb == null) return null;

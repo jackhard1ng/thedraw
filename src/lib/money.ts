@@ -9,6 +9,11 @@
  */
 import type { Cents, LedgerRow } from '@/types/models';
 
+/** The only stakes there are, per player. Mirrors functions/src/engine/money.ts. */
+export const STAKES_CENTS = [2000, 5000, 10000, 20000];
+/** The top stake needs a verified GHIN handicap. */
+export const VERIFIED_STAKE_CENTS = 20000;
+
 /** Parse a user-typed dollar amount ("25", "25.50", "$25") into integer cents. */
 export function dollarsToCents(input: string | number): Cents {
   if (typeof input === 'number') {

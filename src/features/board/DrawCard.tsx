@@ -155,7 +155,7 @@ export function DrawCard() {
       {mine && (
         <PushNudge context="Turn on notifications so you know when you have a group." />
       )}
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </Card>
   );
 }

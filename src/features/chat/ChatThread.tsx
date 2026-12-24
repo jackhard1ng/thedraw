@@ -103,7 +103,7 @@ export function ChatThread({ threadId }: { threadId: string }) {
           Send
         </Button>
       </div>
-      {sendError && <p className="mt-1 text-xs text-tournament">{sendError}</p>}
+      {sendError && <p className="mt-1 text-xs text-error">{sendError}</p>}
     </div>
   );
 }

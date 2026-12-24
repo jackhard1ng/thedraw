@@ -50,7 +50,7 @@ export function MatchRulesCard({
     }
   }
 
-  const strokesText = scratchEvent ? 'No strokes in this event' : RULE_OPTIONS.strokes[rules.strokes];
+  const strokesText = scratchEvent || (!canChangeStrokes && match.eventStrokes === 'none') ? 'No strokes in this event' : RULE_OPTIONS.strokes[rules.strokes];
   const rows: [string, string][] = [
     [LABEL.strokes, strokesText],
     [LABEL.gimmes, RULE_OPTIONS.gimmes[rules.gimmes]],
@@ -153,7 +153,7 @@ export function MatchRulesCard({
           )}
         </>
       )}
-      {error && <p className="mt-2 text-sm text-tournament">{error}</p>}
+      {error && <p className="mt-2 text-sm text-error">{error}</p>}
     </Card>
   );
 }

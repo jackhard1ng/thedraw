@@ -4,7 +4,7 @@
  * generated for every match and is the single highest-leverage retention
  * feature in Phase 2.
  */
-import { matchStrokeHoles } from '@/lib/handicap';
+import { formatIndex, matchStrokeHoles } from '@/lib/handicap';
 
 export interface PreMatchCard {
   heading: string; // "Round of 16 · You vs. Kevin Doyle"
@@ -83,9 +83,9 @@ export function preMatchCard(args: {
 
   const strokesLine =
     scratch
-      ? 'Scratch format: no strokes, straight up by design.'
+      ? 'No strokes in this event. Everyone plays straight up.'
       : args.agreedStrokes === 'none'
-      ? 'No strokes. You both agreed to play straight up.'
+      ? 'No strokes in this match. You play straight up.'
       : strokes === 0
       ? 'It comes out even, so nobody gets strokes.'
       : youGets
@@ -134,14 +134,14 @@ export function preMatchCard(args: {
 
   return {
     heading: `${roundLabel(entriesRemaining)} · ${youName} vs. ${oppName}`,
-    indexes: `You: ${youIndex.toFixed(1)}, ${oppName}: ${oppIndex.toFixed(1)}`,
+    indexes: `You: ${formatIndex(youIndex)}, ${oppName}: ${formatIndex(oppIndex)}`,
     strokes: strokesLine,
     strokeHoles,
     teeAlternative,
     primer:
       'Match play, quickly: hole by hole, not total score. Low score wins the ' +
       'hole, ties are halved. Pick up when you can’t win a hole. "3&2" means ' +
-      '3 up with 2 to play, so it ends there. Tied after 18 means sudden death from the 1st. ' +
+      `3 up with 2 to play, so it ends there. Tied after ${roundHoles}, you play on until someone wins a hole. ` +
       'Agree on the match rules below before you tee off.',
   };
 }
@@ -177,8 +177,11 @@ export function strokesRule(format: {
   const a = format.handicapAllowance as
     | { type?: string; percent?: number; low?: number; high?: number }
     | null;
+  if (format.scoring === 'skins') {
+    return 'No strokes. The lowest score on each hole wins the skin.';
+  }
   if (a && a.type === 'none') {
-    return 'Scratch: no strokes for anyone, by design. Straight up.';
+    return 'No strokes. Everyone plays straight up.';
   }
   if (format.scoring === 'matchPlay' && a?.type === 'scramble2') {
     return `Each team plays off ${Math.round((a.low ?? 0.35) * 100)}% of its lower index plus ${Math.round((a.high ?? 0.15) * 100)}% of its higher one. The team with the bigger number gets the difference, on the hardest holes on the card.`;
@@ -207,6 +210,8 @@ export const GLOSSARY: Record<string, string> = {
   net: 'Your score after subtracting your handicap strokes.',
   'match play': 'A format scored hole by hole. Win more holes than your opponent, not fewer total strokes.',
   'stroke play': 'A format scored by total strokes over the round. Lowest total wins.',
+  skins: 'Each hole is worth a skin. The lowest score on the hole wins it, and a tie means nobody does.',
+  bracket: 'Win and you move on to the next round. Lose and you are out.',
   flight: 'A group of players with similar handicaps competing only against each other.',
   scramble: 'A team format where everyone hits, you pick the best shot, and all play from there.',
   index: 'Your handicap index, a portable measure of your ability. Lower is better.',

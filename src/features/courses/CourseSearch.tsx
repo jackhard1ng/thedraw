@@ -83,7 +83,7 @@ export function CourseSearch({
         }}
       />
       {failed && (
-        <p className="mt-1 text-xs text-tournament">
+        <p className="mt-1 text-xs text-error">
           Course search didn't load. Check your connection and tap the box again.
         </p>
       )}

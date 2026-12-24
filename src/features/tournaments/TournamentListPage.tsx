@@ -20,6 +20,7 @@ import {
   useUserEntries,
   type TournamentWithId,
 } from './useTournaments';
+import { STROKES_LABEL } from './GameChoices';
 import { purseTotal } from './HostedEvent';
 
 type Tab = 'open' | 'live' | 'past';
@@ -33,7 +34,7 @@ const TAB_STATUSES: Record<Tab, TournamentStatus[]> = {
 const STATUS_LABEL: Record<TournamentStatus, string> = {
   draft: 'Draft',
   open: 'Open',
-  filled: 'Filled',
+  filled: 'Full',
   closing: 'Locking',
   inProgress: 'Live',
   completing: 'Settling',
@@ -58,6 +59,7 @@ function TournamentCard({
 }) {
   const field = t.entryIds?.length ?? 0;
   const free = t.entryFeeCents === 0;
+  const isFull = t.status === 'filled' || (t.status === 'open' && field >= t.maxEntries);
   const price = itemizeEntry(t.entryFeeCents, t.adminFeePercent, { teamSize, maxEntries: t.maxEntries }).chargeCents;
   return (
     <Card className="p-4">
@@ -69,7 +71,7 @@ function TournamentCard({
             </p>
             <p className="text-sm text-ink-soft">{formatName}</p>
           </div>
-          <Badge tone={statusTone(t.status)}>{STATUS_LABEL[t.status]}</Badge>
+          <Badge tone={isFull ? 'neutral' : statusTone(t.status)}>{isFull ? 'Full' : STATUS_LABEL[t.status]}</Badge>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-soft">
@@ -82,8 +84,9 @@ function TournamentCard({
             to enter
           </span>
           <span>
-            <Num>{field}</Num>/<Num>{t.maxEntries}</Num> entered
+            <Num>{field}</Num>/<Num>{t.maxEntries}</Num> {teamSize > 1 ? 'teams' : 'players'}
           </span>
+          {t.strokes && <span>{STROKES_LABEL[t.strokes]}</span>}
           {purseTotal(t) > 0 && (
             <span className="font-medium text-ink">
               <Num>{formatCents(purseTotal(t))}</Num> in prizes
@@ -95,7 +98,9 @@ function TournamentCard({
         <div className="mt-3 flex items-center justify-between border-t border-rule pt-2 text-xs text-ink-faint">
           <span>
             {t.status === 'open'
-              ? `Registration closes ${relativeDays(t.registrationCloses)}`
+              ? isFull
+                ? 'No spots left'
+                : `Entries close ${relativeDays(t.registrationCloses)}`
               : `${STATUS_LABEL[t.status]}`}
           </span>
           {t.status === 'open' && (
@@ -179,9 +184,9 @@ export function TournamentListPage() {
             to="/tour"
             className="font-display text-sm text-ink-soft underline underline-offset-2 hover:text-ink"
           >
-            The Tour
+            Leagues
           </Link>
-          {/* Instant events (addendum §2) — self-serve template instantiation */}
+          {/* Start a game (addendum §2) */}
           <Link
             to="/tournaments/new-game"
             className="font-display text-sm text-tournament underline underline-offset-2"
@@ -220,9 +225,8 @@ export function TournamentListPage() {
           {tab === 'open' && (
             <>
               <p className="mx-auto mt-2 max-w-xs text-sm text-ink-faint">
-                Challenge someone to a heads-up match for a few bucks, or spin up
-                a small tournament. Your stake is only held, never charged unless
-                the game runs.
+                Start a one-on-one match or a small tournament. Your card is only
+                charged if the game is on.
               </p>
               <Link
                 to="/tournaments/new-game"

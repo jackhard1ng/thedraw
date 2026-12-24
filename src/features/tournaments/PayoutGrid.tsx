@@ -43,14 +43,14 @@ export function PayoutGrid({
         return (
           <div key={div} className="mb-4">
             <p className="mb-1 font-display text-sm text-ink-faint">
-              {div === 'net' ? 'Net' : 'Gross'} division
+              {divisions.length > 1 && (div === 'net' ? 'Lowest score after strokes' : 'Lowest score')}
             </p>
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b border-ink text-left font-display text-sm text-ink-soft">
                   <th className="py-1">Place</th>
                   <th className="py-1 text-right">Share</th>
-                  {cents && <th className="py-1 text-right">Projected</th>}
+                  {cents && <th className="py-1 text-right">Pays</th>}
                 </tr>
               </thead>
               <tbody>
@@ -73,14 +73,9 @@ export function PayoutGrid({
         );
       })}
 
-      <div className="flex items-center justify-between text-xs">
-        <span className="text-ink-faint">Shares total</span>
-        <Num className={off ? 'text-tournament' : 'text-pine'}>{sum}%</Num>
-      </div>
       {off && (
-        <p className="mt-1 rounded-sm border border-tournament/30 bg-tournament/10 p-2 text-xs text-tournament">
-          Payout shares sum to {sum}%, not 100%. This table is invalid and would
-          be rejected at publish.
+        <p className="mt-1 text-sm text-error">
+          These add up to {sum}%. They need to add up to 100%.
         </p>
       )}
     </div>

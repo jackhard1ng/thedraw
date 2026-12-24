@@ -222,7 +222,7 @@ export function Onboarding() {
           </Field>
         )}
 
-        {error && <p className="text-sm text-tournament">{error}</p>}
+        {error && <p className="text-sm text-error">{error}</p>}
 
         <Button variant="primary" className="w-full" disabled={!valid || busy} onClick={submit}>
           {busy ? 'Saving…' : 'Join the board'}

@@ -29,6 +29,12 @@ export function formatTeeTime(ts: Ts | Date | null, timeZone = 'America/Chicago'
   return `${date} at ${time}`;
 }
 
+/** A datetime-local input's value for this moment, in the phone's own time zone. */
+export function toLocalInput(ms: number): string {
+  const d = new Date(ms);
+  return new Date(ms - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 /** Relative "in 3 days" / "2 days ago" for deadlines and post ages. */
 export function relativeDays(ts: Ts | Date | null, now = Date.now()): string {
   const d = toDate(ts);

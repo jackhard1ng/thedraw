@@ -83,6 +83,7 @@ export function PublicMatchPage() {
   const size = bracketSize(entryList?.length ?? 2);
   const remaining = entriesRemainingAt(match.round, size);
   const winner = match.result.winnerEntryId;
+  const winnerEntry = twoEntries.find((e) => e.id === winner); // undefined until the entries load
 
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
@@ -105,7 +106,7 @@ export function PublicMatchPage() {
         {match.status === 'complete' ? (
           <p className="text-center text-ink">
             <span className="font-display text-tournament">
-              {winner ? entryDisplay(twoEntries.find((e) => e.id === winner)!, users).name : ''}
+              {winnerEntry ? entryDisplay(winnerEntry, users).name : ''}
             </span>{' '}
             won <Num>{match.result.margin}</Num>
           </p>

@@ -89,7 +89,7 @@ function RateOne({ scope, id, uid, about }: { scope: 'match' | 'post'; id: strin
       >
         {busy ? 'Saving…' : 'Send privately'}
       </Button>
-      {error && <p className="text-sm text-tournament">{error}</p>}
+      {error && <p className="text-sm text-error">{error}</p>}
     </div>
   );
 }

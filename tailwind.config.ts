@@ -34,6 +34,8 @@ export default {
         // Flag yellow: things happening now (live events, unread alerts). Always
         // paired with ink text; never used for body copy.
         flag: '#FFCF33',
+        // Something went wrong, or a tap that can't be undone. Never decoration.
+        error: '#B3261E',
         // Support: muted green, secondary only
         pine: {
           DEFAULT: '#2F5D48',
