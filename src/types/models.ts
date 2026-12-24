@@ -148,8 +148,10 @@ export interface Course {
   holePars: number[] | null;
   teeSets: TeeSet[] | null;
   womensTees?: TeeSet[] | null;
-  /** An organizer compared the ratings with the USGA's. Until then they decide nothing. */
+  /** The ratings are the USGA's, from our list or compared by an organizer. Until then they decide nothing. */
   teesChecked?: boolean;
+  /** Who the card came from. A new seed never overwrites an organizer's. */
+  cardFrom?: 'list' | 'organizer';
   roundCount: number; // drives the promotion queue
 }
 

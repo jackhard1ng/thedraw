@@ -101,6 +101,8 @@ export const updateCourseData = onCall<{
     }
     patch.holePars = req.data.holePars;
   }
+  // Keeps scripts/seed.mjs from putting the listed card back over this one.
+  if (req.data.teeSets || req.data.holeHandicapOrder || req.data.holePars) patch.cardFrom = 'organizer';
   if (req.data.teesChecked !== undefined) patch.teesChecked = req.data.teesChecked === true;
   for (const k of ['accessType', 'bookingPlatform', 'bookingUrl', 'bookingWindowDays', 'bookingOpensAtLocal'] as const) {
     if (req.data[k] !== undefined) patch[k] = req.data[k];

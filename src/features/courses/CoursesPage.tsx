@@ -106,7 +106,11 @@ export function CoursesPage() {
             {list.length === 0 && <p className="py-4 text-sm text-ink-soft">No course by that name here.</p>}
           </div>
           <p className="mt-6 text-xs text-ink-soft">
-            Contains scorecard data from{' '}
+            Tee ratings are from the{' '}
+            <a href="https://ncrdb.usga.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              USGA
+            </a>
+            , copied December 2026. Some hole data is from{' '}
             <a href="https://opengolfapi.org" target="_blank" rel="noreferrer" className="underline underline-offset-2">
               OpenGolfAPI
             </a>

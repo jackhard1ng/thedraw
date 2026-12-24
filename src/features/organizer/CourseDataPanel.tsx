@@ -107,8 +107,9 @@ export function CourseDataPanel() {
         Course data
       </SectionHeader>
       <p className="mb-3 text-xs text-ink-faint">
-        Most played courses first. Compare the tee ratings with the USGA's and
-        tick the box, and players can use tees to even out a match there.
+        Most played courses first. Most Kansas City courses already have the
+        USGA's ratings. For the rest, enter them and tick the box, and players
+        can use tees to even out a match there.
       </p>
 
       {courses === null && <p className="text-sm text-ink-faint">Loading…</p>}
