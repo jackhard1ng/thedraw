@@ -27,15 +27,19 @@ import { useAuth } from '@/context/AuthContext';
 import { deleteAccount, unblockUser, updateMyIndex } from '@/lib/callable';
 import { Badge, Button, Card, Choice, Field, Num, Rule, SectionHeader, Spinner } from '@/components/ui';
 import { LegalFooter } from '@/features/legal';
-import { formatIndex, freshness, indexLine, parseIndex, sourceBadge, tierFor } from '@/lib/handicap';
+import { flightLabel, formatIndex, freshness, indexLine, parseIndex, sourceBadge } from '@/lib/handicap';
 import { formatDay, formatTeeTime } from '@/lib/format';
 import { formatCents } from '@/lib/money';
 import { usePrivate } from '@/lib/usePrivate';
 import { useBlockedIds } from '@/features/moderation/useBlocks';
 import { useUsers } from '@/features/tournaments/useTournaments';
+import { ageNow } from '@/lib/age';
+import { Avatar } from '@/features/photos/Avatar';
+import { PhotoPicker } from '@/features/photos/PhotoPicker';
+import { removePhoto, savePhoto, usePhoto } from '@/features/photos/photos';
 import { HandicapRecord } from './HandicapRecord';
 import { WinningsCard } from '@/features/payments/WinningsPage';
-import type { ReputationEvent, Round } from '@/types/models';
+import type { ReputationEvent, Round, User } from '@/types/models';
 
 const PLACEMENT_LABEL: Record<string, string> = {
   champion: 'Champion',
@@ -93,10 +97,10 @@ function AwardsList({ userId }: { userId: string }) {
             <div className="min-w-0">
               <p className="truncate text-ink">
                 {PLACEMENT_LABEL[w.placement] ?? w.placement}
-                {w.flight ? ` · ${w.flight}` : ''}
+                {w.flight ? `, ${flightLabel(w.flight).toLowerCase()}` : ''}
               </p>
               <p className="text-xs text-ink-faint">
-                {w.tournamentName} · {w.season}
+                {w.tournamentName}, {w.season}
               </p>
             </div>
             {w.amountCents != null && w.amountCents > 0 && (
@@ -468,13 +472,49 @@ function UpdateIndex({ current, verified }: { current: number; verified: boolean
   );
 }
 
+/** What the people you're about to play see of you: your photo and, if you like, your age. */
+function PhotoAndAge({ userId, user }: { userId: string; user: User }) {
+  const photo = usePhoto(userId);
+  const age = usePrivate(userId)?.age;
+  const shown = ageNow(user.shownAge);
+  return (
+    <div className="mt-4 border-[3px] border-ink bg-white p-4">
+      {!photo && <p className="mb-3">Add a photo so the people you play can find you at the course.</p>}
+      <div className="flex flex-wrap gap-2">
+        <PhotoPicker label={photo ? 'Change photo' : 'Add a photo'} onPick={(data) => savePhoto(userId, data)} />
+        {photo && (
+          <button className="btn-quiet px-2 text-sm underline underline-offset-4" onClick={() => void removePhoto(userId)}>
+            Remove
+          </button>
+        )}
+      </div>
+      {age && (
+        <label className="mt-3 flex min-h-11 items-center gap-3">
+          <input
+            type="checkbox"
+            className="h-5 w-5 accent-tournament"
+            checked={shown !== null}
+            onChange={(e) =>
+              void updateDoc(doc(db, 'users', userId), {
+                // They gave their age when they signed up, so count from then.
+                shownAge: e.target.checked ? { years: age, at: user.createdAt } : null,
+              })
+            }
+          />
+          Show my age on my profile
+        </label>
+      )}
+    </div>
+  );
+}
+
 /** Who can start a conversation, and the players they've blocked. */
 function MessagePrefs({ userId, from }: { userId: string; from: 'anyone' | 'played' }) {
   const blocked = [...useBlockedIds(userId)];
   const people = useUsers(blocked);
   return (
     <div className="py-2">
-      <Field label="Who can message you" hint="Someone new can send one message until you answer." group>
+      <Field label="Who can ask you about a round before joining" hint="They can send one message until you answer. People in your rounds can always write in the round's chat." group>
         <Choice
           options={[
             { value: 'anyone', label: 'Any player' },
@@ -523,20 +563,12 @@ export function ProfilePage() {
     <div className="mx-auto max-w-sheet px-4 py-6">
       {/* Who they are */}
       <div className="flex items-center gap-4">
-        {profile.photoUrl ? (
-          <img
-            src={profile.photoUrl}
-            alt=""
-            className="h-16 w-16 rounded-full border border-rule object-cover"
-          />
-        ) : (
-          <div className="flex h-16 w-16 items-center justify-center rounded-full border border-rule bg-paper-sunken font-display text-xl text-ink-soft">
-            {profile.displayName.slice(0, 1)}
-          </div>
-        )}
+        <Avatar uid={fbUser.uid} name={profile.displayName} fallback={profile.photoUrl} className="h-24 w-24 text-4xl" />
         <div>
           <h1 className="text-2xl">{profile.displayName}</h1>
-          <p className="text-sm text-ink-faint">{profile.marketId.toUpperCase()}</p>
+          <Link to={`/players/${fbUser.uid}`} className="inline-flex min-h-11 items-center text-sm font-bold underline underline-offset-4">
+            See what others see
+          </Link>
           {/* The Player ID a partner needs for team entry when search misses. */}
           <button
             className="mt-0.5 text-xs text-ink-faint underline underline-offset-2 hover:text-tournament"
@@ -547,6 +579,8 @@ export function ProfilePage() {
           </button>
         </div>
       </div>
+
+      <PhotoAndAge userId={fbUser.uid} user={profile} />
 
       <WinningsCard />
 
@@ -559,15 +593,6 @@ export function ProfilePage() {
             </p>
             <p className="mt-1 text-xl">
               <Num>{indexLine(profile.handicap, profile.tourIndex)}</Num>
-            </p>
-            {/* The tier — stable while the decimal drifts; derived, never stored. */}
-            <p className="mt-1">
-              <Badge tone="tournament">
-                Tier {tierFor(profile.tourIndex ?? profile.handicap.index).label}
-              </Badge>
-              <span className="ml-2 text-xs text-ink-faint">
-                {tierFor(profile.tourIndex ?? profile.handicap.index).range}
-              </span>
             </p>
           </div>
           <div className="text-right">

@@ -128,13 +128,18 @@ export async function maybeCompleteTournament(tournamentId: string) {
   }
   // Prize money the host put up. A place nobody finished in stays with the
   // host rather than growing someone else's published prize.
-  const finishers = standings.gross.flat().length;
-  const purse = ((t.hostPurse ?? []) as number[]).slice(0, finishers);
-  const isHosted = !isCash && purse.length > 0;
+  // With handicap groups, every group plays for the same prizes.
+  const byGroup = t.handicapGroups?.length ? Object.keys(standings).filter((k) => k.startsWith('flight:')) : [];
+  const divisions = byGroup.length ? byGroup : ['gross'];
+  const isHosted = !isCash && (t.hostPurse ?? []).length > 0;
   if (isHosted) {
-    const total = purse.reduce((a, b) => a + b, 0);
-    const table = purse.map((c, i) => ({ division: 'gross', place: i + 1, sharePercent: (c / total) * 100 }));
-    assignments = computePayouts(total, table, standings, 'onePrizePerPlayer');
+    for (const division of divisions) {
+      const purse = (t.hostPurse as number[]).slice(0, standings[division].flat().length);
+      const total = purse.reduce((a, b) => a + b, 0);
+      if (!total) continue;
+      const table = purse.map((c, i) => ({ division, place: i + 1, sharePercent: (c / total) * 100 }));
+      assignments.push(...computePayouts(total, table, standings, 'onePrizePerPlayer'));
+    }
   }
   if (assignments.length > 0) {
     for (const a of assignments) {
@@ -408,7 +413,7 @@ async function writePlayerResults(
       rows.set(e.id, {
         outcome: pos === 1 && !tied ? 'won' : 'placed',
         // Golf convention: "T3 of 8" for a tie, "3rd of 8" outright.
-        label: `${tied ? `T${pos}` : ordinal(pos)} of ${peers.length}${e.flight ? ` · Flt ${e.flight}` : ''}`,
+        label: `${tied ? `T${pos}` : ordinal(pos)} of ${peers.length}${e.flight ? /^[+\d]/.test(e.flight) ? `, handicaps ${e.flight}` : `, flight ${e.flight}` : ''}`,
         opp: [],
         gross: mine,
       });
@@ -624,7 +629,7 @@ async function completeStrokePlay(tournamentId: string, entries: EntryLite[], ro
   // auto-verdict) so catching a hustler isn't 100% manual eyeballing. Uses the
   // designated course's par when rated, else 72.
   const t = (await db.doc(`tournaments/${tournamentId}`).get()).data() as
-    | { marketId: string; name: string; placeId?: string | null }
+    | { marketId: string; name: string; placeId?: string | null; handicapGroups?: unknown[] }
     | undefined;
   let par = 72;
   const parCourseId = (t as { placeId?: string } | undefined)?.placeId;
@@ -676,12 +681,17 @@ async function completeStrokePlay(tournamentId: string, entries: EntryLite[], ro
   const awards: { entryId: string; placement: string; flight: string | null; path: any[] }[] = [];
   const placeName = ['champion', 'runnerUp', 'semifinalist'];
   // Everyone in a tied group gets the placement for the group's first place.
-  let place = 0;
-  for (const group of grossGroups) {
-    if (place >= 3) break;
-    for (const id of group) awards.push({ entryId: id, placement: placeName[Math.min(place, 2)], flight: 'gross', path: [] });
-    place += group.length;
-  }
+  const awardPlaces = (ladder: string[][], flight: string) => {
+    let place = 0;
+    for (const group of ladder) {
+      if (place >= 3) break;
+      for (const id of group) awards.push({ entryId: id, placement: placeName[Math.min(place, 2)], flight, path: [] });
+      place += group.length;
+    }
+  };
+  // Handicap groups crown a champion each, and nobody wins the whole field.
+  const byGroup = !!t?.handicapGroups?.length;
+  if (!byGroup) awardPlaces(grossGroups, 'gross');
   if (netGroups.length) {
     for (const id of netGroups[0]) awards.push({ entryId: id, placement: 'flightWinner', flight: 'net', path: [] });
   }
@@ -700,9 +710,8 @@ async function completeStrokePlay(tournamentId: string, entries: EntryLite[], ro
     if (scoped.size === 0) continue;
     const ladder = toTieGroups(scoped);
     standings[`flight:${f}`] = ladder;
-    for (const id of ladder[0]) {
-      awards.push({ entryId: id, placement: 'flightWinner', flight: `Flight ${f}`, path: [] });
-    }
+    if (byGroup) awardPlaces(ladder, f);
+    else for (const id of ladder[0]) awards.push({ entryId: id, placement: 'flightWinner', flight: `Flight ${f}`, path: [] });
   }
 
   return { standings, awards };

@@ -28,8 +28,8 @@ export function HowItWorksPage() {
     <div className="mx-auto max-w-wide px-4 pb-28 pt-7">
       <h1 className="text-[2.2rem] leading-tight sm:text-5xl">How it works</h1>
       <p className="mt-3 max-w-prose">
-        Find someone to play, agree on a time, and book it at any course you like. Everyone pays the course for their own
-        tee time.
+        Post the game you want with the courses, days and times you'd play. When someone joins, you agree on one, and one
+        of you books it. Everyone pays the course for their own green fee.
       </p>
       <nav className="mb-8 mt-5 flex flex-wrap gap-x-6" aria-label="On this page">
         {PARTS.map(([id, label]) => (
@@ -58,7 +58,8 @@ export function HowItWorksPage() {
         <p>Every game says one of these on its card, before you join:</p>
         <p>
           <strong>No strokes.</strong> Everyone plays straight up, whatever their handicap. Every free event is played this
-          way.
+          way. Most free events are split into
+          handicap groups instead, so you're up against people near your level.
         </p>
         <p>
           <strong>Strokes.</strong> The higher handicap gets shots back on the hardest holes. A 14 playing an 8 gets six. You
@@ -97,7 +98,7 @@ export function HowItWorksPage() {
 
       <Part id="cost">
         <p>
-          Joining, posting a round, messaging and free events cost nothing. For a paid match you put up a stake, and we add a
+          Joining, posting a round and free events cost nothing. For a paid match you put up a stake, and we add a
           fee on top.
         </p>
         <div className="border-[3px] border-ink bg-white p-4 text-ink">

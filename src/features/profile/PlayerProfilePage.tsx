@@ -17,10 +17,16 @@ import { Badge, Card, Num, SectionHeader, Spinner } from '@/components/ui';
 import { FollowButton } from '@/features/spectating/FollowButton';
 import { ReportBlockMenu } from '@/features/moderation/ReportBlockMenu';
 import { useAuth } from '@/context/AuthContext';
-import { formatIndex, freshness, indexLine, sourceBadge, tierFor } from '@/lib/handicap';
+import { ageNow } from '@/lib/age';
+import { Avatar } from '@/features/photos/Avatar';
+import { removePhoto, usePhoto } from '@/features/photos/photos';
+import { useThreads } from '@/features/messages/useThreads';
+import { RoundPostCard } from '@/features/board/RoundPostCard';
+import { teedOff, type PostWithId } from '@/features/board/useRoundPosts';
+import { flightLabel, formatIndex, freshness, indexLine, sourceBadge } from '@/lib/handicap';
 import { formatTeeTime } from '@/lib/format';
 import { formatCents } from '@/lib/money';
-import type { PlayerResult, ReputationEvent, Ts, User } from '@/types/models';
+import type { PlayerResult, ReputationEvent, RoundPost, Ts, User } from '@/types/models';
 
 const shortDate = (ts: Ts | null | undefined) =>
   ts ? new Date(ts.toMillis()).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
@@ -233,25 +239,50 @@ function Placements({ userId }: { userId: string }) {
       () => setAwards([]),
     );
   }, [userId]);
-  if (awards === null) return <Spinner />;
-  if (awards.length === 0) return <p className="text-sm text-ink-faint">No placements yet.</p>;
+  if (!awards?.length) return null;
   return (
-    <div className="divide-y divide-rule">
+    <div className="mt-6">
+      <SectionHeader>Placements</SectionHeader>
+      <div className="divide-y divide-rule">
       {awards.map((w) => (
         <div key={w.id} className="flex items-center justify-between py-2 text-sm">
           <div className="min-w-0">
             <p className="truncate text-ink">
               {PLACEMENT_LABEL[w.placement] ?? w.placement}
-              {w.flight ? ` · ${w.flight}` : ''}
+              {w.flight ? `, ${flightLabel(w.flight).toLowerCase()}` : ''}
             </p>
             <p className="text-xs text-ink-faint">
-              {w.tournamentName} · {w.season}
+              {w.tournamentName}, {w.season}
             </p>
           </div>
           {w.amountCents != null && w.amountCents > 0 && (
             <Num className="shrink-0 text-pine">{formatCents(w.amountCents)}</Num>
           )}
         </div>
+      ))}
+      </div>
+    </div>
+  );
+}
+
+/** Rounds of theirs you could join: the way to play with someone you don't know yet. */
+function OpenRounds({ userId }: { userId: string }) {
+  const [rounds, setRounds] = useState<PostWithId[]>([]);
+  useEffect(
+    () =>
+      onSnapshot(
+        query(collection(db, 'roundPosts'), where('createdBy', '==', userId), where('status', '==', 'open')),
+        (s) => setRounds(s.docs.map((d) => ({ id: d.id, ...(d.data() as RoundPost) })).filter((p) => p.slotsFilled < p.slotsTotal && !teedOff(p))),
+        () => setRounds([]),
+      ),
+    [userId],
+  );
+  if (rounds.length === 0) return null;
+  return (
+    <div className="mt-6">
+      <SectionHeader>Looking for players</SectionHeader>
+      {rounds.map((p) => (
+        <RoundPostCard key={p.id} post={p} />
       ))}
     </div>
   );
@@ -260,7 +291,9 @@ function Placements({ userId }: { userId: string }) {
 export function PlayerProfilePage() {
   const { uid } = useParams();
   const nav = useNavigate();
-  const { fbUser } = useAuth();
+  const { fbUser, profile } = useAuth();
+  const threads = useThreads(fbUser?.uid);
+  const photo = usePhoto(uid);
   const [user, setUser] = useState<User | null | undefined>(undefined);
 
   useEffect(() => {
@@ -283,8 +316,10 @@ export function PlayerProfilePage() {
 
   const badge = sourceBadge(user.handicap);
   const fresh = freshness(user.handicap.verifiedAt);
-  const tier = tierFor(user.tourIndex ?? user.handicap.index);
   const viewerId = fbUser?.uid ?? null;
+  const age = ageNow(user.shownAge);
+  // Writing to someone is for people you have a game with. Anyone else asks from the round they posted.
+  const playedTogether = !!threads?.some((t) => t.memberIds.includes(uid));
 
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
@@ -293,37 +328,33 @@ export function PlayerProfilePage() {
       </button>
 
       <div className="flex items-center gap-4">
-        {user.photoUrl ? (
-          <img src={user.photoUrl} alt="" className="h-16 w-16 rounded-full border border-rule object-cover" />
-        ) : (
-          <div className="flex h-16 w-16 items-center justify-center rounded-full border border-rule bg-paper-sunken font-display text-xl text-ink-soft">
-            {user.displayName.slice(0, 1)}
-          </div>
-        )}
+        <Avatar uid={uid} name={user.displayName} fallback={user.photoUrl} className="h-28 w-28 text-5xl" />
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl">{user.displayName}</h1>
-          <p className="text-sm text-ink-faint">{user.marketId.toUpperCase()}</p>
-        </div>
-        {/* Follow = "tell me when they play again" — alerts on their posts. */}
-        <div className="flex shrink-0 items-center gap-2">
-          {viewerId && viewerId !== uid && (
-            <ReportBlockMenu
-              targetType="user"
-              targetId={uid}
-              subjectUserId={uid}
-              subjectName={user.displayName}
-            />
+          <p className="mt-1 text-ink-soft">
+            Handicap {formatIndex(user.handicap.index)}
+            {age && `, age ${age}`}
+          </p>
+          {profile && ['admin', 'organizer'].includes(profile.role) && viewerId !== uid && photo && (
+            <button className="min-h-11 text-sm underline underline-offset-4" onClick={() => void removePhoto(uid)}>
+              Remove this photo
+            </button>
           )}
         </div>
       </div>
       {viewerId && viewerId !== uid && (
         <div className="mt-4 flex gap-3">
-          <Link to={`/messages/to/${uid}`} className="btn-primary flex-1">
-            Message
-          </Link>
+          {playedTogether && (
+            <Link to={`/messages/to/${uid}`} className="btn-primary flex-1">
+              Message
+            </Link>
+          )}
           <FollowButton targetId={uid} />
+          <ReportBlockMenu targetType="user" targetId={uid} subjectUserId={uid} subjectName={user.displayName} />
         </div>
       )}
+
+      <OpenRounds userId={uid} />
 
       {viewerId && viewerId !== uid && <HeadToHead userId={uid} viewerId={viewerId} />}
 
@@ -333,10 +364,6 @@ export function PlayerProfilePage() {
             <p className="font-semibold text-sm text-ink-faint">Plays off</p>
             <p className="mt-1 text-xl">
               <Num>{indexLine(user.handicap, user.tourIndex)}</Num>
-            </p>
-            <p className="mt-1">
-              <Badge tone="tournament">Tier {tier.label}</Badge>
-              <span className="ml-2 text-xs text-ink-faint">{tier.range}</span>
             </p>
           </div>
           <div className="text-right">
@@ -368,10 +395,7 @@ export function PlayerProfilePage() {
         <RecentForm userId={uid} />
       </div>
 
-      <div className="mt-6">
-        <SectionHeader>Placements</SectionHeader>
-        <Placements userId={uid} />
-      </div>
+      <Placements userId={uid} />
     </div>
   );
 }

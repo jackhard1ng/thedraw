@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react';
 import { collection, documentId, getDocs, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { grossLeaderboard, netLeaderboard, type LbInput, type LbRow } from '@/lib/leaderboard';
+import { flightLabel } from '@/lib/handicap';
 import { differential } from '@/lib/format';
 import {
   entryDisplay,
@@ -168,7 +169,7 @@ export function useLeaderboard(tournamentId: string): LeaderboardData {
         users,
         name:
           entryDisplay(e, users).name +
-          ((e as { flight?: string | null }).flight ? ` · Flt ${(e as { flight?: string | null }).flight}` : ''),
+          (e.flight ? `, ${flightLabel(e.flight)}` : ''),
         index: e.combinedIndex,
         rounds,
         courseHandicap: ch == null ? null : Math.round(ch * share),

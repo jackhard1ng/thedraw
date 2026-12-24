@@ -3,11 +3,13 @@
  * launch tournament in one screen: where, when, how many, and what it pays.
  */
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Button, Field, Num } from '@/components/ui';
 import { CourseSearch } from '@/features/courses/CourseSearch';
 import { createTournament, publishTournament } from '@/lib/callable';
+import { WHY_MATCH_PLAY } from '@/lib/games';
 import { formatCents } from '@/lib/money';
+import { HandicapGroups, useHandicapGroups } from './HandicapGroups';
 import { HandicapRange, useHandicapRange } from './HandicapRange';
 
 const GAMES = [
@@ -26,7 +28,11 @@ export function HostEventForm() {
   const [when, setWhen] = useState('');
   const [spots, setSpots] = useState('24');
   const who = useHandicapRange();
-  const cashRisksStatus = who.range !== null && who.range[0] > -10;
+  const split = useHandicapGroups(3);
+  const [limited, setLimited] = useState(false);
+  const range = limited ? who.range : null;
+  const groups = limited ? null : split.groups;
+  const cashRisksStatus = !!groups || (range !== null && range[0] > -10);
   const [prizes, setPrizes] = useState(['', '', '']);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -36,9 +42,9 @@ export function HostEventForm() {
   const paid = prizes.map((p) => p.trim()).filter(Boolean);
   const purse = paid.map((p) => Number(p.replace('$', '')) * 100);
   const purseOk = purse.every((c, i) => c >= 100 && c <= 100_000 && c % 100 === 0 && (i === 0 || c <= purse[i - 1]));
-  const total = purse.reduce((a, b) => a + b, 0);
+  const total = purse.reduce((a, b) => a + b, 0) * (groups?.length ?? 1);
   const soon = !!startsAt && startsAt < Date.now() + 48 * HOUR;
-  const valid = name.trim() && course && startsAt && !soon && Number.isInteger(max) && max >= 4 && max <= 144 && purseOk && who.valid;
+  const valid = name.trim() && course && startsAt && !soon && Number.isInteger(max) && max >= 4 && max <= 144 && purseOk && (limited ? who.valid : split.valid);
 
   async function submit() {
     if (!valid || !course) return;
@@ -65,7 +71,8 @@ export function HostEventForm() {
         startsAt,
         hostPurse: purse,
         strokes: 'none',
-        ...(who.range ? { eligibility: { indexRange: who.range, requiresGhinVerified: who.verifiedOnly } } : {}),
+        handicapGroups: groups,
+        ...(range ? { eligibility: { indexRange: range, requiresGhinVerified: who.verifiedOnly } } : {}),
       });
       await publishTournament({ tournamentId: data.tournamentId });
       nav(`/tournaments/${data.tournamentId}`);
@@ -82,6 +89,17 @@ export function HostEventForm() {
         Free to enter and played without strokes, with prizes you pay for. Book the tee times with the course before you publish.
       </p>
 
+      <div className="mt-5 border-[3px] border-ink bg-white p-4">
+        <p className="font-display text-lg font-bold">Expecting a lot of higher handicaps?</p>
+        <p className="mt-1 text-sm">
+          Run a match play bracket instead, one round a week. {WHY_MATCH_PLAY} A one-day event needs a total score, so use it
+          with handicap groups.
+        </p>
+        <Link to="/organizer/new" className="btn-ghost mt-3">
+          Set up a match play bracket
+        </Link>
+      </div>
+
       <div className="mt-6 space-y-5">
         <Field label="Event name">
           <input className="field-input" maxLength={80} placeholder="Opening Day at Swope" value={name} onChange={(e) => setName(e.target.value)} />
@@ -95,7 +113,10 @@ export function HostEventForm() {
             ))}
           </select>
         </Field>
-        <HandicapRange value={who} team={game.team} askVerified />
+        {limited ? <HandicapRange value={who} team={game.team} askVerified /> : <HandicapGroups value={split} pairs={game.team} />}
+        <button type="button" className="btn-quiet -mt-2 px-0 text-sm underline underline-offset-4" onClick={() => setLimited(!limited)}>
+          {limited ? 'Let everyone in, split into groups' : 'Only let in some handicaps instead'}
+        </button>
         <Field label="Course" group>
           <CourseSearch onSelect={setCourse} />
           {course && <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>}
@@ -110,7 +131,7 @@ export function HostEventForm() {
         </div>
 
         <div>
-          <p className="field-label">Prizes you're putting up</p>
+          <p className="field-label">Prizes you're putting up{groups ? ' for each group' : ''}</p>
           <div className="grid grid-cols-3 gap-3">
             {prizes.map((p, i) => (
               <label key={i} className="block text-sm text-ink-soft">
@@ -132,13 +153,13 @@ export function HostEventForm() {
           ) : (
             total > 0 && (
               <p className="mt-2 text-sm text-ink">
-                <Num>{formatCents(total)}</Num> in all{game.team ? ', split evenly between partners' : ''}.
+                <Num>{formatCents(total)}</Num> in all{groups ? ` across ${groups.length} groups` : ''}{game.team ? ', split evenly between partners' : ''}.
               </p>
             )
           )}
           <p className="mt-2 text-sm text-ink-soft">
             {cashRisksStatus &&
-              'An event with a lowest handicap counts as a handicap event under USGA rules. Amateurs who take cash there risk their status, so pro shop credit or a store gift card is safer. '}
+              'An event split or limited by handicap counts as a handicap event under USGA rules. Amateurs who take cash there risk their status, so pro shop credit or a store gift card is safer. '}
             You pay winners yourself. The Draw takes nothing and tracks what you still owe.
           </p>
         </div>

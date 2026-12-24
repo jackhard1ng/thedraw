@@ -63,7 +63,7 @@ const FORMATS = [
   },
   {
     id: 'grossFoursome',
-    name: 'Single-Round Gross Foursome',
+    name: '18 Holes, Lowest Score',
     teamSize: 1,
     scoring: 'strokePlay',
     handicapAllowance: null, // gross — no strokes given
@@ -75,7 +75,7 @@ const FORMATS = [
   },
   {
     id: 'multiRoundStrokePlay',
-    name: 'Multi-Round Stroke Play',
+    name: 'Lowest Score Over Several Rounds',
     teamSize: 1,
     scoring: 'strokePlay',
     handicapAllowance: { type: 'strokePlay', percent: 0.95 },

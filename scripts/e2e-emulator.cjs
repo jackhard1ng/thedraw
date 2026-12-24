@@ -2106,7 +2106,12 @@ async function main() {
     console.log('\nMessages');
     const said = async (p) => { try { await p; return ''; } catch (e) { return e.message; } };
     for (const u of ['msga', 'msgb', 'msgc', 'msgd']) await makeUser(u, `Player ${u.slice(-1).toUpperCase()}`, 10);
-    const send = (from, to, text = 'Saturday at 9?') => said(call(fns.sendDirectMessage, from, { to, text }));
+    // Each of them has a round posted, which is what a stranger writes about.
+    const ids = ['msga', 'msgb', 'msgc', 'msgd', ...Array.from({ length: 10 }, (_, i) => `msgx${i}`)];
+    for (const u of ids) await db.doc(`roundPosts/r_${u}`).set({ marketId: 'kc', createdBy: u, title: 'Saturday game', status: 'open', format: 'justGolf', timing: { mode: 'flexible', fixedTime: null, flexibleDays: ['saturday'] }, course: { mode: 'flexible', placeId: null }, booking: 'needsBooking', slotsTotal: 4, slotsFilled: 1, joinedUserIds: [], vibe: 'open', handicapPref: 'any' });
+    const send = (from, to, text = 'Saturday at 9?', about = { scope: 'post', id: `r_${to}` }) => said(call(fns.sendDirectMessage, from, { to, text, about }));
+    check('a stranger needs a round to write about', /once you share a round/.test(await send('msga', 'msgb', 'hey', null)));
+    check('and it has to be theirs', /once you share a round/.test(await send('msga', 'msgb', 'hey', { scope: 'post', id: 'r_msgc' })));
     const thread = db.doc('threads/dm_msga_msgb');
     check('a first message goes through', (await send('msga', 'msgb')) === '');
     check('it names both players', (await thread.get()).data().names.msgb === 'Player B');
@@ -2124,6 +2129,80 @@ async function main() {
     const tries = [];
     for (let i = 0; i < 10; i++) tries.push(await send('msga', `msgx${i}`));
     check('ten new conversations a day', tries.filter((t) => t === '').length === 8 && /10 new conversations/.test(tries[9]), tries);
+  }
+
+  // ================= Finding a match before booking a tee time =================
+  {
+    console.log('\nA 2v2 with no tee time yet');
+    const said = async (p) => { try { await p; return ''; } catch (x) { return x.message; } };
+    for (const [u, i] of [['pl1', 9], ['pl2', 14], ['pl3', 11], ['pl4', 12]]) await makeUser(u, `Planner ${u.slice(-1)}`, i);
+    const ref = db.doc('roundPosts/plan1');
+    const base = { marketId: 'kc', createdBy: 'pl1', creatorName: 'Planner 1', creatorIndex: 9, title: null, description: null, status: 'open', format: 'scramble', timing: { mode: 'flexible', fixedTime: null, windowStart: null, windowEnd: null, flexibleDays: ['saturday'], partsOfDay: ['morning'] }, course: { mode: 'flexible', placeId: null, preferredPlaceIds: ['swopeTest', 'netCourse'] }, booking: 'needsBooking', slotsTotal: 4, slotsFilled: 2, joinedUserIds: [], hosting: null, vibe: 'open', handicapPref: 'any', wantsStakeCents: 2000, createdAt: Timestamp.now() };
+    await ref.set(base);
+    const post = async () => (await ref.get()).data();
+    const plan = async () => ((await db.doc('roundPlans/plan1').get()).data() ?? { suggestions: [] }).suggestions;
+    const at = ownDay();
+    check('nobody outside the group can suggest a time', !!(await said(call(fns.suggestTeeTime, 'pl2', { postId: 'plan1', placeId: 'swopeTest', teeTime: at }))));
+    check('no more friends than there are spots', !!(await said(call(fns.joinRound, 'pl2', { postId: 'plan1', bringing: 2 }))));
+    await call(fns.joinRound, 'pl2', { postId: 'plan1', bringing: 1 });
+    let p = await post();
+    check('joining with a partner takes both spots', p.slotsFilled === 4 && p.status === 'full' && p.guests.pl2 === 1, p);
+    await call(fns.leaveRound, 'pl2', { postId: 'plan1' });
+    p = await post();
+    check('leaving frees both', p.slotsFilled === 2 && p.status === 'open' && !p.guests?.pl2, p);
+    await call(fns.joinRound, 'pl2', { postId: 'plan1', bringing: 1 });
+    await call(fns.suggestTeeTime, 'pl1', { postId: 'plan1', placeId: 'swopeTest', teeTime: at });
+    let s1 = (await plan())[0];
+    check('the one who suggests is already a yes', s1.okBy.length === 1 && s1.okBy[0] === 'pl1');
+    check('it is not settled until the other side agrees', (await post()).timing.fixedTime === null);
+    check('it cannot be booked before that', !!(await said(call(fns.markRoundBooked, 'pl2', { postId: 'plan1' }))));
+    await call(fns.answerTeeTime, 'pl2', { postId: 'plan1', suggestionId: s1.id, answer: 'yes' });
+    p = await post();
+    check('everyone says yes and the course and time are set', p.timing.mode === 'fixed' && p.timing.fixedTime.toMillis() === at && p.course.placeId === 'swopeTest' && p.booking === 'needsBooking', p);
+    check('the suggestions are cleared', (await plan()).length === 0);
+    check('the other side is told', (await db.collection('notifications').where('userId', '==', 'pl1').get()).size > 0);
+    await call(fns.markRoundBooked, 'pl2', { postId: 'plan1' });
+    p = await post();
+    check('either side can say it is booked', p.booking === 'booked' && p.bookedBy === 'pl2');
+    check('no changes once it is booked', !!(await said(call(fns.suggestTeeTime, 'pl1', { postId: 'plan1', placeId: 'swopeTest', teeTime: at + 86400000 }))));
+
+    const duel = db.doc('roundPosts/plan2');
+    await duel.set({ ...base, format: 'singlesMatch', slotsTotal: 2, slotsFilled: 1 });
+    await call(fns.joinRound, 'pl3', { postId: 'plan2' });
+    await call(fns.suggestTeeTime, 'pl3', { postId: 'plan2', placeId: 'swopeTest', teeTime: at });
+    const s2 = (await db.doc('roundPlans/plan2').get()).data().suggestions[0];
+    await call(fns.answerTeeTime, 'pl1', { postId: 'plan2', suggestionId: s2.id, answer: 'yes' });
+    const game = { templateId: 'headsUp', placeId: 'swopeTest', startsAt: at, entryFeeCents: 2000, payoutShape: 'winnerTakeAll', roundPostId: 'plan2' };
+    const outsider = await said(call(fns.createInstantEvent, 'pl4', game));
+    check('someone outside the round cannot start its game', !!outsider, outsider);
+    const started = await said(call(fns.createInstantEvent, 'pl1', game).then((r) => duel.get().then((d) => { if (d.data().gameId !== r.tournamentId) throw new Error('not linked'); })));
+    check('the round links to its game', started === '', started);
+  }
+
+  // ================= Handicap groups =================
+  {
+    console.log('\nHandicap groups in a free event');
+    const at = ownDay();
+    const D = 86400000;
+    const groups = [[-10, 9.9], [10, 18.9], [19, 54]];
+    const make = (over = {}) => call(fns.createTournament, 'org1', { formatId: 'grossFoursome', name: 'Group Day', description: '', entryFeeCents: 0, adminFeePercent: 0, payoutTable: [], divisionMode: 'grossOnly', doubleDipRule: 'onePrizePerPlayer', prizeType: 'sponsoredPrizes', minEntries: 2, maxEntries: 12, registrationOpens: Date.now() - 1000, registrationCloses: at - D, structure: 'singleRound', roundDeadlineDays: 1, startsAt: at, hostPurse: [10000], handicapGroups: groups, ...over });
+    check('a gap between groups is refused', await refused(make({ handicapGroups: [[-10, 9.9], [12, 54]] })));
+    check('groups are for free events', await refused(make({ entryFeeCents: 2000, hostPurse: undefined })));
+    check('a bracket cannot hold them', await refused(make({ formatId: 'singlesMatch', structure: 'bracket' })));
+    const id = (await make()).tournamentId;
+    await call(fns.publishTournament, 'org1', { tournamentId: id });
+    const field = { hg1: [3, 74], hg2: [8, 80], hg3: [12, 85], hg4: [18, 90], hg5: [22, 96], hg6: [30, 104] };
+    const ent = {};
+    for (const [u, [i]] of Object.entries(field)) { await makeUser(u, `Group ${u}`, i); ent[u] = (await call(fns.enterTournament, u, { tournamentId: id })).entryId; }
+    await call(fns.closeRegistration, 'org1', { tournamentId: id });
+    const flight = async (u) => (await db.doc(`entries/${ent[u]}`).get()).data().flight;
+    check('everyone lands in their group', (await flight('hg1')) === '9.9 and under' && (await flight('hg3')) === '10.0 to 18.9' && (await flight('hg6')) === '19.0 and up', [await flight('hg1'), await flight('hg3'), await flight('hg6')]);
+    const cards = await db.collection('scorecards').where('tournamentId', '==', id).get();
+    for (const c of cards.docs) await c.ref.update({ gross: field[c.data().userId ?? Object.keys(ent).find((u) => ent[u] === c.data().entryId)][1], status: 'complete' });
+    await maybeCompleteTournament(id);
+    const won = (await db.collection('awards').where('tournamentId', '==', id).where('placement', '==', 'champion').get()).docs.map((d) => d.data());
+    check('each group has its own winner', won.map((w) => w.userId).sort().join() === 'hg1,hg3,hg5', won.map((w) => [w.userId, w.placement, w.flight]));
+    check('and each winner gets the full prize', won.every((w) => w.amountCents === 10000), won.map((w) => w.amountCents));
   }
 
   console.log(`\n========== ${pass} passed, ${fail} failed ==========`);

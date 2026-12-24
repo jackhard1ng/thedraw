@@ -31,6 +31,7 @@ import { preMatchCard } from '@/lib/education';
 import { formatTeeTime } from '@/lib/format';
 import { cancelScheduledMatch, markTeeBooked, reportNoShow } from '@/lib/callable';
 import { EntryLinks } from '@/components/PlayerLink';
+import { Avatar } from '@/features/photos/Avatar';
 import { ChatThread } from '@/features/chat/ChatThread';
 import {
   bracketSize,
@@ -220,6 +221,11 @@ export function MatchPage() {
         </Card>
       ) : (
       <Card className="border-tournament/40 p-5">
+        <div className="mb-3 flex gap-2">
+          {twoEntries.flatMap((e) => e.userIds).map((u) => (
+            <Avatar key={u} uid={u} name={users[u]?.displayName} fallback={users[u]?.photoUrl} className="h-16 w-16 text-2xl" />
+          ))}
+        </div>
         <p className="font-display text-xl font-bold leading-tight">
           {card.heading.split(' · ').length > 1 && <span className="mb-1 block font-sans text-sm font-semibold">{card.heading.split(' · ')[0]}</span>}
           {twoEntries.map((e, i) => (

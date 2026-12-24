@@ -1,11 +1,12 @@
 /**
- * Messages from one player to another, outside any round or event. These go
- * through a function because they reach someone who never agreed to hear from
- * the sender: a first message waits for an answer before a second can go out,
- * a block stops it both ways, and nobody can start more than ten a day.
+ * One player asking another about a round or event, before joining it. This
+ * isn't open messaging: a conversation starts from something the other player
+ * posted, or between two people who already share a game. A first message waits
+ * for an answer before a second can go out, a block stops it both ways, and
+ * nobody can start more than ten a day.
  */
 import { onCall, HttpsError } from 'firebase-functions/v2/https';
-import { db, Timestamp, requireAuth, requireActive, getUser } from './shared';
+import { db, Timestamp, requireAuth, requireActive, getUser, threadLabel } from './shared';
 
 const MAX_CHARS = 2000;
 const NEW_PER_DAY = 10;
@@ -27,7 +28,21 @@ async function sharesAGame(a: string, b: string): Promise<boolean> {
   });
 }
 
-export const sendDirectMessage = onCall<{ to: string; text: string }>(async (req) => {
+interface About {
+  scope: 'post' | 'event';
+  id: string;
+}
+
+/** The round or event being asked about, if it really is theirs. */
+async function aboutTheirs(about: About | null | undefined, to: string): Promise<{ title: string; link: string } | null> {
+  if (!about?.id || String(about.id).includes('/') || !['post', 'event'].includes(about.scope)) return null;
+  const host = (await db.doc(`${about.scope === 'post' ? 'roundPosts' : 'tournaments'}/${about.id}`).get()).data()?.createdBy;
+  if (host !== to) return null;
+  const label = await threadLabel(about.id);
+  return label && { title: label.title, link: label.link };
+}
+
+export const sendDirectMessage = onCall<{ to: string; text: string; about?: About | null }>(async (req) => {
   const uid = requireAuth(req.auth);
   const me = await requireActive(uid);
   const to = String(req.data.to ?? '');
@@ -43,8 +58,13 @@ export const sendDirectMessage = onCall<{ to: string; text: string }>(async (req
   if (theyBlocked.exists || them.status === 'banned') throw closed;
 
   const ref = db.doc(`threads/${directThreadId(uid, to)}`);
+  const about = await aboutTheirs(req.data.about, to);
   if (!(await ref.get()).exists) {
-    if (them.messagesFrom === 'played' && !(await sharesAGame(uid, to))) throw closed;
+    const together = await sharesAGame(uid, to);
+    if (!together && !about) {
+      throw new HttpsError('failed-precondition', `You can write to ${them.displayName} once you share a round, or from a round they posted.`);
+    }
+    if (them.messagesFrom === 'played' && !together) throw closed;
     const dayAgo = Date.now() - 86_400_000;
     const started = await db.collection('threads').where('startedBy', '==', uid).get();
     if (started.docs.filter((d) => (d.data().createdAt as Timestamp).toMillis() > dayAgo).length >= NEW_PER_DAY) {
@@ -64,11 +84,12 @@ export const sendDirectMessage = onCall<{ to: string; text: string }>(async (req
         memberIds: [uid, to],
         names: { [uid]: me.displayName, [to]: them.displayName },
         startedBy: uid,
+        ...(about ? { about } : {}),
         answered: false,
         createdAt: now,
       });
-    } else if (!cur.answered) {
-      tx.update(ref, { answered: true });
+    } else {
+      tx.update(ref, { answered: true, ...(about ? { about } : {}) });
     }
     tx.set(ref.collection('messages').doc(), { authorId: uid, authorName: me.displayName, text, createdAt: now });
   });

@@ -7,7 +7,7 @@
  * Paid events prefill DEFAULT_PAID_ELIGIBILITY. Submit creates then publishes.
  */
 import { useState } from 'react';
-import { gameRules } from '@/lib/games';
+import { WHY_MATCH_PLAY, gameRules } from '@/lib/games';
 import { isHoleGame } from '@/lib/holegames';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
@@ -17,6 +17,8 @@ import { DEFAULT_PAID_ELIGIBILITY } from '@/lib/eligibility';
 import { createTournament, publishTournament } from '@/lib/callable';
 import { useFormats } from '@/features/tournaments/useTournaments';
 import { StakePicker, StrokesPicker } from '@/features/tournaments/GameChoices';
+import { rangeLabel } from '@/lib/handicap';
+import { HandicapGroups, useHandicapGroups } from './HandicapGroups';
 import { HandicapRange, useHandicapRange } from './HandicapRange';
 import { PayoutGrid, sharesSum } from '@/features/tournaments/PayoutGrid';
 import type {
@@ -35,14 +37,15 @@ export function CreateTournamentForm() {
   const { profile } = useAuth();
   const formats = useFormats();
   // A Nassau or Split Sixes is for one group, so those start from "Start a game".
-  const formatList = Object.values(formats).filter((f) => !f.players);
+  const formatList = Object.values(formats).filter((f) => !f.players).sort((a, b) => Number(b.scoring === 'matchPlay') - Number(a.scoring === 'matchPlay'));
 
-  const [formatId, setFormatId] = useState('');
+  const [formatId, setFormatId] = useState('singlesMatch');
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [stake, setStake] = useState<number | null>(null); // per player
   const [pickedStrokes, setStrokes] = useState<'full' | 'none'>('full');
   const who = useHandicapRange();
+  const split = useHandicapGroups(2);
   const [adminFeePercent, setAdminFeePercent] = useState(6);
   // The DEFAULT tournament shape is gross + net divisions (Jack's rule): the
   // gross division crowns the best golf straight up — no strokes — while the
@@ -102,6 +105,12 @@ export function CreateTournamentForm() {
   const weekly = format?.scoring === 'matchPlay' && structure === 'bracket' && maxEntries > 2;
   const firstRoundOk = !weekly || (!!firstRound && !!closes && toMs(firstRound) - toMs(closes) >= 4 * 86_400_000);
 
+  // Free events can be split by handicap. A lowest-score event runs its groups
+  // together; a bracket needs one event for each, since they never play each other.
+  const canSplit = free && stake !== null && !!format && !isSkins && format.advancement !== 'roundRobin' && !who.range && !(format.scoring !== 'matchPlay' && structure === 'pods');
+  const groups = canSplit ? split.groups : null;
+  const perGroup = format?.scoring === 'matchPlay' ? groups : null;
+
   const valid =
     !!formatId &&
     name.trim().length > 0 &&
@@ -109,6 +118,7 @@ export function CreateTournamentForm() {
     (isAdmin || !free) &&
     sharesValid &&
     who.valid &&
+    (!canSplit || split.valid) &&
     firstRoundOk &&
     minEntries >= 2 &&
     maxEntries >= minEntries &&
@@ -125,9 +135,11 @@ export function CreateTournamentForm() {
     setBusy(true);
     setError(null);
     try {
+      const made: string[] = [];
+      for (const g of perGroup ?? [null]) {
       const res = await createTournament({
         formatId,
-        name: name.trim(),
+        name: g ? `${name.trim()}, handicaps ${rangeLabel(g)}` : name.trim(),
         description: description.trim(),
         entryFeeCents: feeCents,
         adminFeePercent,
@@ -144,14 +156,18 @@ export function CreateTournamentForm() {
         // Paid events carry the standard money-event gate (§5).
         eligibility: {
           ...(free ? {} : DEFAULT_PAID_ELIGIBILITY),
+          ...(g ? { indexRange: g, requiresGhinVerified: false } : {}),
           ...(who.range ? { indexRange: who.range, requiresGhinVerified: !free || who.verifiedOnly } : {}),
         },
         structure,
+        handicapGroups: perGroup ? null : groups,
         roundDeadlineDays,
         firstRoundAt: weekly ? toMs(firstRound) : null,
       });
       await publishTournament({ tournamentId: res.data.tournamentId });
-      nav(`/tournaments/${res.data.tournamentId}`);
+      made.push(res.data.tournamentId);
+      }
+      nav(made.length > 1 ? '/tournaments' : `/tournaments/${made[0]}`);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
@@ -173,10 +189,13 @@ export function CreateTournamentForm() {
             {formatList.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name}
+                {f.scoring === 'matchPlay' ? ' (recommended)' : ''}
               </option>
             ))}
           </select>
         </Field>
+
+        {format && format.scoring !== 'matchPlay' && <p className="-mt-2 text-sm text-ink-soft">For handicaps of 15 and up, match play works better. {WHY_MATCH_PLAY}</p>}
 
         <Field label="Name">
           <input className="field-input" value={name} onChange={(e) => setName(e.target.value)} />
@@ -192,10 +211,12 @@ export function CreateTournamentForm() {
 
         <StakePicker value={stake} onPick={setStake} allowFree={isAdmin} forOthers />
         {free ? (
-          stake !== null && <p className="text-sm text-ink-soft">Free events are played without strokes. Set a handicap range below to keep it fair.</p>
+          stake !== null && <p className="text-sm text-ink-soft">Free events are played without strokes. Split it into handicap groups below to keep it fair.</p>
         ) : (
           <StrokesPicker value={strokes} onPick={(v) => setStrokes(v === 'none' ? 'none' : 'full')} />
         )}
+
+        {canSplit && <HandicapGroups value={split} pairs={(format?.teamSize ?? 1) > 1} bracket={format?.scoring === 'matchPlay'} />}
 
         <HandicapRange value={who} team={(format?.teamSize ?? 1) > 1} askVerified={free} />
 

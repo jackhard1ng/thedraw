@@ -88,6 +88,8 @@ export interface User {
   tourIndex?: number | null;
   /** Who can start a conversation with them. Absent = anyone. */
   messagesFrom?: 'anyone' | 'played';
+  /** Their age when they chose to show it, and when that was. Absent = not shown. */
+  shownAge?: { years: number; at: Ts } | null;
 }
 
 // ---------------------------------------------------------------------------
@@ -190,6 +192,7 @@ export type RoundFormat =
   | 'justGolf'
   | 'singlesMatch'
   | 'twoVTwo'
+  | 'scramble'
   | 'skins'
   | 'open';
 export type RoundPostStatus = 'open' | 'full' | 'completed' | 'cancelled';
@@ -208,6 +211,8 @@ export interface RoundPost {
     windowStart: Ts | null;
     windowEnd: Ts | null;
     flexibleDays: string[] | null; // e.g. ["saturday"]
+    /** Times of day that work, from lib/roundWhen. Absent or empty = any. */
+    partsOfDay?: string[] | null;
   };
   course: {
     mode: CourseSelectMode;
@@ -226,6 +231,13 @@ export interface RoundPost {
   handicapRange: [number, number] | null;
   format: RoundFormat;
   joinedUserIds: string[];
+  /** Friends each joiner is bringing. They have no account here, so they only take up spots. */
+  guests?: Record<string, number>;
+  /** What the poster would like to play for, each. The stake itself is a game started from the round. */
+  wantsStakeCents?: Cents | null;
+  /** That game, once someone in the group starts it. */
+  gameId?: string | null;
+  bookedBy?: string | null;
   // Player-arranged stakes (spec Path A). The app NEVER holds or routes this.
   stakesAmount: null; // never captured
   stakesHandledByApp: false; // always false, no exception
@@ -359,6 +371,8 @@ export interface Tournament {
   closestEntryId?: string | null;
   /** Cash the host puts up, in cents by place. Free events only. */
   hostPurse?: Cents[];
+  /** A free event split by handicap: each group has its own winner and the same prizes. */
+  handicapGroups?: { min: number; max: number }[];
   /** Players must confirm before the tee time or lose the spot. */
   confirmRequired?: boolean;
   waitlist?: string[];
@@ -713,6 +727,17 @@ export interface Thread {
   names?: Record<string, string>;
   startedBy?: string;
   answered?: boolean;
+  /** Direct only: the round or event it started from. */
+  about?: { title: string; link: string };
+}
+
+/** A course and time someone in a round's group suggested. */
+export interface TeeSuggestion {
+  id: string;
+  by: string;
+  placeId: string;
+  at: Ts;
+  okBy: string[];
 }
 export interface ChatMessage {
   authorId: string;

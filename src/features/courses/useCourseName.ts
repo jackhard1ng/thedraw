@@ -8,7 +8,7 @@ export const shortCourse = (name: string) => name.replace(/ (Municipal )?Golf (C
 
 const cache = new Map<string, Promise<string | null>>();
 
-function loadName(placeId: string): Promise<string | null> {
+export function loadCourseName(placeId: string): Promise<string | null> {
   let hit = cache.get(placeId);
   if (!hit) {
     hit = getDoc(doc(db, 'courses', placeId))
@@ -27,7 +27,7 @@ export function useCourseName(placeId: string | null | undefined): string | null
   useEffect(() => {
     let live = true;
     setName(null);
-    if (placeId) loadName(placeId).then((n) => live && setName(n));
+    if (placeId) loadCourseName(placeId).then((n) => live && setName(n));
     return () => {
       live = false;
     };

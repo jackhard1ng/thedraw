@@ -10,6 +10,7 @@ import { useAuth } from '@/context/AuthContext';
 import { relativeDays } from '@/lib/format';
 import { formatIndex } from '@/lib/handicap';
 import { shortCourse, useCourseName } from '@/features/courses/useCourseName';
+import { coursesText, useCourseNames } from '@/features/courses/CourseNames';
 import { spotsOf, whenOf } from './spots';
 import type { PostWithId } from './useRoundPosts';
 
@@ -20,8 +21,9 @@ export const VIBE_LABEL: Record<string, string> = {
 };
 export const FORMAT_LABEL: Record<string, string> = {
   justGolf: 'Just golf',
-  singlesMatch: 'Singles match',
-  twoVTwo: '2v2',
+  singlesMatch: '1v1 match',
+  twoVTwo: '2v2 best ball',
+  scramble: '2v2 scramble',
   skins: 'Skins',
   open: 'Open format',
 };
@@ -34,6 +36,7 @@ export function prefLabel(hostIndex: number): string {
 export function RoundPostCard({ post }: { post: PostWithId }) {
   const { fbUser } = useAuth();
   const courseName = useCourseName(post.course.placeId);
+  const wanted = useCourseNames(post.course.placeId ? null : post.course.preferredPlaceIds);
   const full = post.slotsFilled >= post.slotsTotal;
   const inIt = !!fbUser && (post.createdBy === fbUser.uid || post.joinedUserIds.includes(fbUser.uid));
   const users = useUsers(fbUser ? post.joinedUserIds : []);
@@ -41,7 +44,8 @@ export function RoundPostCard({ post }: { post: PostWithId }) {
   const facts = [
     post.format !== 'open' && post.format !== 'justGolf' && FORMAT_LABEL[post.format],
     post.vibe !== 'open' && VIBE_LABEL[post.vibe],
-    post.booking === 'booked' ? 'Tee time booked' : 'Tee time not booked yet',
+    !!post.wantsStakeCents && `$${post.wantsStakeCents / 100} each`,
+    post.booking === 'booked' ? 'Tee time booked' : post.timing.fixedTime ? 'Tee time not booked yet' : 'Pick the tee time together',
     post.handicapPref === 'similar' && post.creatorIndex != null && prefLabel(post.creatorIndex),
     post.hosting?.isMemberHosted && 'Hosted by a member',
   ]
@@ -59,7 +63,7 @@ export function RoundPostCard({ post }: { post: PostWithId }) {
           <p className="break-words text-lg font-bold leading-tight">
             {/* Covers the whole row, with the players' names on top of it. */}
             <Link to={`/post/${post.id}`} className="after:absolute after:inset-0">
-              {courseName ? shortCourse(courseName) : post.course.placeId ? 'Round' : 'Course not picked yet'}
+              {courseName ? shortCourse(courseName) : post.course.placeId ? 'Round' : coursesText(wanted)}
             </Link>
           </p>
           {post.title && <p className="mt-0.5 break-words text-sm font-medium">{post.title}</p>}

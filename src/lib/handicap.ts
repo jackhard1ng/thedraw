@@ -57,6 +57,9 @@ export function rangeLabel([lo, hi]: [number, number]): string {
   return `${formatIndex(lo)} to ${formatIndex(hi)}`;
 }
 
+/** "Handicaps 10 to 18.9" for a handicap group, "Flight A" for a league's flight. */
+export const flightLabel = (f: string) => (f.startsWith('Flight') ? f : /^[+\d]/.test(f) ? `Handicaps ${f}` : `Flight ${f}`);
+
 /**
  * A starting handicap for someone who doesn't have one: how far over par they
  * usually shoot. Real handicaps use the better rounds, so this leans high, and

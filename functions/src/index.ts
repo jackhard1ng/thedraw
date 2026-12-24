@@ -99,6 +99,7 @@ export { attestRound, onRoundPosted, confirmTeeTime, rerunPost } from './boardli
 
 export { onChatMessage } from './chatnotify';
 export { sendDirectMessage } from './messages';
+export { suggestTeeTime, answerTeeTime, markRoundBooked } from './roundplan';
 
 export { enterDraw, leaveDraw } from './draw';
 

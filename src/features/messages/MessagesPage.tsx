@@ -1,9 +1,11 @@
 /** Your conversations, newest first, and one conversation on its own page. */
 import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/context/AuthContext';
 import { Spinner } from '@/components/ui';
 import { PlayerLink } from '@/components/PlayerLink';
+import { Avatar } from '@/features/photos/Avatar';
+import { ageNow } from '@/lib/age';
 import { ChatThread } from '@/features/chat/ChatThread';
 import { ReportBlockMenu } from '@/features/moderation/ReportBlockMenu';
 import { useUsers } from '@/features/tournaments/useTournaments';
@@ -22,7 +24,8 @@ function Row({ t, uid }: { t: ThreadRow; uid: string }) {
       <span className="min-w-0">
         <span className="block break-words font-display text-lg font-bold leading-tight">{t.label}</span>
         <span className={`mt-1 block truncate text-sm ${t.unread ? 'text-paper' : 'text-ink-soft'}`}>
-          {t.last ? `${t.last.by === uid ? 'You' : t.last.name}: ${t.last.text}` : 'No messages yet. Say hello.'}
+          {t.about && <span className="block truncate font-semibold">About {t.about.title}</span>}
+          {t.last ? `${t.last.by === uid ? 'You' : t.last.name}: ${t.last.text}` : 'No messages yet'}
         </span>
       </span>
       <span className="shrink-0 text-right text-sm">
@@ -44,7 +47,7 @@ export function MessagesPage() {
         <div className="border-[3px] border-dashed border-ink p-8 text-center">
           <p className="font-display text-xl font-bold">No messages yet</p>
           <p className="mt-1 text-sm text-ink-soft">
-            Tap any player's name and then Message. Rounds, matches and events you join get a group chat here too.
+            When you join a round, match or event, its chat shows up here so you can sort out the course, the time and anything else.
           </p>
           <Link to="/" className="btn-primary mt-4">
             See open rounds
@@ -101,32 +104,50 @@ export function DirectChatPage() {
   const threads = useThreads(uid);
   const people = useUsers(otherId ? [otherId] : []);
   const [startedHere, setStartedHere] = useState(false);
+  const [scope, aboutId] = (useSearchParams()[0].get('about') ?? '').split(':');
   if (!threads || !uid || !otherId) return <Spinner />;
   const id = directThreadId(uid, otherId);
   const t = threads.find((x) => x.id === id);
   const them = people[otherId];
   const name = them?.displayName ?? t?.label ?? 'Player';
   if (otherId === uid) return <p className="p-8 text-center text-ink-soft">That's you.</p>;
+  const about = aboutId && (scope === 'post' || scope === 'event') ? { scope: scope as 'post' | 'event', id: aboutId } : null;
+  const aboutLink = about ? (about.scope === 'post' ? `/post/${about.id}` : `/tournaments/${about.id}`) : t?.about?.link;
+  // The same rule the server has: a game you share, or something they posted.
+  const canStart = !!t || !!about || threads.some((x) => x.memberIds.includes(otherId));
+  const age = ageNow(them?.shownAge);
   const waiting = !!t && t.startedBy === uid && !t.answered;
   return (
     <div className="mx-auto max-w-sheet px-4 pb-28 pt-4">
       <Back />
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+        <Avatar uid={otherId} name={name} fallback={them?.photoUrl} className="h-14 w-14 text-xl" />
+        <div className="min-w-0 flex-1">
           <h1 className="text-2xl">
             <PlayerLink uid={otherId} name={name} />
           </h1>
-          {them && <p className="tnum mt-1 text-sm text-ink-soft">Handicap {formatIndex(them.handicap.index)}</p>}
+          {them && <p className="tnum mt-1 text-sm text-ink-soft">Handicap {formatIndex(them.handicap.index)}{age && `, age ${age}`}</p>}
         </div>
         <ReportBlockMenu targetType="user" targetId={otherId} subjectUserId={otherId} subjectName={name} />
       </div>
+      {aboutLink && (
+        <Link to={aboutLink} className="mt-3 flex min-h-11 items-center bg-ink px-3 py-2 text-sm font-bold text-white underline underline-offset-4">
+          {!about && t?.about ? `About ${t.about.title}` : `About ${about?.scope === 'event' ? 'their event' : 'their round'}`}
+        </Link>
+      )}
       <ChatThread
         key={t || startedHere ? 'started' : 'new'}
         threadId={id}
         tall
-        direct={{ to: otherId, onStarted: () => setStartedHere(true) }}
-        empty={`Say who you are and when you'd like to play. ${name} can answer or ignore it.`}
-        locked={waiting ? `You can send more once ${name} answers.` : null}
+        direct={{ to: otherId, about, onStarted: () => setStartedHere(true) }}
+        empty={canStart ? 'Ask what you need to know before you join.' : ''}
+        locked={
+          !canStart
+            ? `You can write to ${name} once you share a round, or from a round they posted.`
+            : waiting
+              ? `You can send more once ${name} answers.`
+              : null
+        }
       />
     </div>
   );

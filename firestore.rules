@@ -33,6 +33,12 @@ service cloud.firestore {
       return isSignedIn() && actor().status != 'banned';
     }
 
+    // An age they chose to show, with when they gave it so it can go up by itself.
+    function shownAgeOk(d) {
+      return d.get('shownAge', null) == null
+        || (d.shownAge.years is int && d.shownAge.years >= 18 && d.shownAge.years <= 110 && d.shownAge.at is timestamp);
+    }
+
     // ---- markets: read-only to clients; written by admin via Cloud Functions ----
     match /markets/{marketId} {
       allow read: if isSignedIn();
@@ -78,8 +84,10 @@ service cloud.firestore {
         // "Estimated from 8 scores" is only true when our function worked it out.
         && request.resource.data.handicap.get('rough', null) == null
         // The committee Tour Index is an organizer's call, never self-set.
-        && request.resource.data.get('tourIndex', null) == null;
+        && request.resource.data.get('tourIndex', null) == null
+        && shownAgeOk(request.resource.data);
       allow update: if isSelf(userId)
+        && shownAgeOk(request.resource.data)
         && request.resource.data.role == resource.data.role
         && request.resource.data.status == resource.data.status
         && request.resource.data.canCreatePaidEvents == resource.data.canCreatePaidEvents
@@ -133,12 +141,36 @@ service cloud.firestore {
         && request.resource.data.slotsFilled >= 1
         && request.resource.data.slotsFilled < request.resource.data.slotsTotal
         && request.resource.data.joinedUserIds.size() == 0
+        && request.resource.data.get('guests', {}).size() == 0
+        && request.resource.data.get('gameId', null) == null
+        && (request.resource.data.course.get('preferredPlaceIds', null) == null
+            || request.resource.data.course.preferredPlaceIds.size() <= 5)
         && request.resource.data.status == 'open'
         && (request.resource.data.timing.fixedTime == null
             || request.resource.data.timing.fixedTime > request.time);
       // Joining, editing and cancelling are functions, because each one has to
       // tell the other people in the round.
       allow update, delete: if false;
+    }
+
+    // ---- roundPlans: the courses and times a round's group is choosing from.
+    //      Only the group sees them, and functions write them ----
+    match /roundPlans/{postId} {
+      allow read: if isThreadMember(postId);
+      allow write: if false;
+    }
+
+    // ---- photos: one small square JPEG per player, kept apart from their
+    //      users doc so lists of players stay light ----
+    match /photos/{userId} {
+      allow read: if isSignedIn();
+      allow create, update: if isActive() && isSelf(userId)
+        && request.resource.data.keys().hasOnly(['data', 'at'])
+        && request.resource.data.data is string
+        && request.resource.data.data.size() <= 60000
+        && request.resource.data.data[0:23] == 'data:image/jpeg;base64,'
+        && request.resource.data.at == request.time;
+      allow delete: if isSelf(userId) || (isSignedIn() && actor().role in ['admin', 'organizer']);
     }
 
     // ---- joinRequests: asking a host who picks who plays. The two of them can

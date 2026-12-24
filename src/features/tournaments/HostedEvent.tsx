@@ -10,9 +10,11 @@ import { useTournamentsAnywhere } from './useTournaments';
 
 const HOUR = 3_600_000;
 /** USGA Rule 3: turning away players below a handicap makes it a handicap event, and amateurs can't take cash there. */
-export const cashRisksStatus = (t: Pick<Tournament, 'eligibility'>) => (t.eligibility?.indexRange?.[0] ?? -10) > -10;
+export const cashRisksStatus = (t: Pick<Tournament, 'eligibility' | 'handicapGroups'>) =>
+  !!t.handicapGroups || (t.eligibility?.indexRange?.[0] ?? -10) > -10;
 
-export const purseTotal = (t: Pick<Tournament, 'hostPurse'>) => (t.hostPurse ?? []).reduce((a, b) => a + b, 0);
+export const purseTotal = (t: Pick<Tournament, 'hostPurse' | 'handicapGroups'>) =>
+  (t.hostPurse ?? []).reduce((a, b) => a + b, 0) * (t.handicapGroups?.length ?? 1);
 
 /** Runs a server call and keeps its busy and error state. */
 function useJob() {
@@ -61,6 +63,7 @@ export function Purse({ tournament }: { tournament: Tournament }) {
   if (!purseTotal(tournament)) return null;
   return (
     <div className="divide-y divide-rule">
+      {tournament.handicapGroups && <p className="py-2 font-semibold">In each group</p>}
       {tournament.hostPurse!.map((c, i) => (
         <div key={i} className="flex justify-between py-2">
           <span className="text-ink">{['1st', '2nd', '3rd'][i] ?? `${i + 1}th`}</span>
@@ -70,7 +73,7 @@ export function Purse({ tournament }: { tournament: Tournament }) {
       <p className="pt-2 text-sm text-ink-soft">
         Put up by the host, who pays winners directly.
         {cashRisksStatus(tournament) &&
-          ' Keeping amateur status? USGA rules don’t let amateurs take cash in an event with a lowest handicap, so ask the host about pro shop credit instead.'}{' '}
+          ' Keeping amateur status? USGA rules don’t let amateurs take cash in an event set up by handicap, so ask the host about pro shop credit instead.'}{' '}
         Ties split the prizes for those places.
       </p>
     </div>

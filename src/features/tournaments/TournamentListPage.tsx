@@ -104,6 +104,7 @@ function TournamentCard({
           <span>
             <Num>{field}</Num>/<Num>{t.maxEntries}</Num> {teamSize > 1 ? 'teams' : 'players'}
           </span>
+          {t.handicapGroups && <span>{t.handicapGroups.length} handicap groups</span>}
           {t.eligibility?.indexRange && <span>Handicaps {rangeLabel(t.eligibility.indexRange)}</span>}
           {purseTotal(t) > 0 && (
             <span className="font-medium text-ink">

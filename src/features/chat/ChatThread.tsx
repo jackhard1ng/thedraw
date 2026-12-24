@@ -32,7 +32,7 @@ export function ChatThread({
   /** Fill the screen, when the chat is the whole page. */
   tall?: boolean;
   /** Writing to one player: goes through the server, which checks blocks and limits. */
-  direct?: { to: string; onStarted: () => void };
+  direct?: { to: string; about?: { scope: 'post' | 'event'; id: string } | null; onStarted: () => void };
   empty?: string;
   /** Why they can't write right now. */
   locked?: string | null;
@@ -86,7 +86,7 @@ export function ChatThread({
     if (direct) {
       setBusy(true);
       try {
-        await sendDirectMessage({ to: direct.to, text: body });
+        await sendDirectMessage({ to: direct.to, text: body, about: direct.about ?? null });
         direct.onStarted();
       } catch (e) {
         setText(body);
@@ -112,7 +112,7 @@ export function ChatThread({
 
   return (
     <div className="flex flex-col">
-      <div ref={list} className={`${tall ? 'h-[calc(100dvh-22rem)] min-h-48' : 'max-h-80'} space-y-2 overflow-y-auto py-2`}>
+      <div ref={list} className={`${tall ? 'h-[calc(100dvh-27rem)] min-h-40' : 'max-h-80'} space-y-2 overflow-y-auto py-2`}>
         {messages.length === 0 && (
           <p className="py-4 text-center text-sm text-ink-faint">
             {empty}

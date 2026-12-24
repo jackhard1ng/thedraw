@@ -22,7 +22,7 @@ import type {
 } from '@/types/models';
 
 // ---- Phase 1: the board -----------------------------------------------------
-export const joinRound = httpsCallable<{ postId: string }, { status: string }>(
+export const joinRound = httpsCallable<{ postId: string; bringing?: number }, { status: string }>(
   functions,
   'joinRound',
 );
@@ -36,6 +36,13 @@ export const leaveRound = httpsCallable<{ postId: string }, { status: string }>(
   functions,
   'leaveRound',
 );
+/** Settling the course and time with the group. */
+export const suggestTeeTime = httpsCallable<{ postId: string; placeId: string; teeTime: number }, { ok: boolean }>(functions, 'suggestTeeTime');
+export const answerTeeTime = httpsCallable<
+  { postId: string; suggestionId: string; answer: 'yes' | 'no' | 'drop' | 'settle' },
+  { settled: boolean }
+>(functions, 'answerTeeTime');
+export const markRoundBooked = httpsCallable<{ postId: string }, { ok: boolean }>(functions, 'markRoundBooked');
 export const cancelRound = httpsCallable<{ postId: string }, { ok: boolean }>(functions, 'cancelRound');
 export const editRound = httpsCallable<
   {
@@ -91,6 +98,7 @@ export interface CreateTournamentInput {
   placeId?: string | null;
   startsAt?: number | null; // one-day event: players confirm before it
   hostPurse?: number[] | null; // cents by place, put up by the host
+  handicapGroups?: [number, number][] | null;
   strokes?: 'full' | 'none';
 }
 export const createTournament = httpsCallable<CreateTournamentInput, { tournamentId: string }>(
@@ -237,7 +245,10 @@ export const ensureCourse = httpsCallable<
 >(functions, 'ensureCourse');
 
 // ---- Messages to one player --------------------------------------------------
-export const sendDirectMessage = httpsCallable<{ to: string; text: string }, { ok: boolean }>(functions, 'sendDirectMessage');
+export const sendDirectMessage = httpsCallable<
+  { to: string; text: string; about?: { scope: 'post' | 'event'; id: string } | null },
+  { ok: boolean }
+>(functions, 'sendDirectMessage');
 
 // ---- Run it back: clone a completed round for next week, group pre-invited -
 export const rerunPost = httpsCallable<{ postId: string }, { postId: string }>(
@@ -330,6 +341,7 @@ export const createInstantEvent = httpsCallable<
     players?: number; // for a game that comes in sizes
     sidePots?: SidePots | null;
     hosting?: { isMember: boolean; guestFeeCents: number | null } | null; // needed at a private club
+    roundPostId?: string | null; // the round it's being played in
   },
   { tournamentId: string }
 >(functions, 'createInstantEvent');

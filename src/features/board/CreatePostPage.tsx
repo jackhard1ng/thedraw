@@ -1,60 +1,54 @@
 /**
- * Post a round — spec §P2: at most two required inputs. Here they are TIMING and
- * WHO'S IN. Everything else defaults and hides behind "More options". Friction is
- * the enemy; an empty board is a dead product.
- *
- * Defaults (§4): vibe "open", stakes "open", handicapPref "any",
- * format "open", booking "needsBooking".
+ * Post a round. Say what you want to play and either the tee time you have, or
+ * the courses, days and times of day that work. Without a tee time, whoever
+ * joins settles the course and time with you on the round's page.
  */
 import { useEffect, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import {
-  addDoc,
-  collection,
-  serverTimestamp,
-  Timestamp,
-} from 'firebase/firestore';
+import { addDoc, collection, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db, DEFAULT_MARKET_ID } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { toLocalInput } from '@/lib/format';
+import { DAYS, PARTS } from '@/lib/roundWhen';
 import { TEE_TIME_NOTE } from '@/lib/teeTime';
-import { Button, Field, Num, Rule, SectionHeader } from '@/components/ui';
+import { WHY_MATCH_PLAY } from '@/lib/games';
+import { usePaidOpen } from '@/lib/usePaidOpen';
+import { Button, Choice, Field } from '@/components/ui';
 import { CourseSearch, pickOf, type CoursePick } from '@/features/courses/CourseSearch';
+import { CourseListPicker } from '@/features/courses/CourseListPicker';
 import { feeCents, HostClubFields, NO_TERMS, termsOk, type HostTerms } from '@/features/hosting/HostClub';
+import { StakePicker } from '@/features/tournaments/GameChoices';
 import { ensureCourse } from '@/lib/callable';
 import { loadCourses } from '@/lib/courseDirectory';
-import type {
-  BookingState,
-  HandicapPref,
-  RoundFormat,
-  TimingMode,
-  Vibe,
-} from '@/types/models';
+import type { HandicapPref, RoundFormat, Vibe } from '@/types/models';
 
-function CountPicker({
-  options,
-  value,
-  onPick,
-}: {
-  options: number[];
-  value: number;
-  onPick: (n: number) => void;
-}) {
+const GAMES: { id: RoundFormat; label: string; pairs?: boolean }[] = [
+  { id: 'singlesMatch', label: '1v1 match' },
+  { id: 'twoVTwo', label: '2v2 best ball', pairs: true },
+  { id: 'scramble', label: '2v2 scramble', pairs: true },
+  { id: 'skins', label: 'Skins' },
+  { id: 'justGolf', label: 'Just golf' },
+];
+
+/** Tap any number of these. */
+function Several({ options, value, onChange }: { options: { id: string; label: string; hint?: string }[]; value: string[]; onChange: (next: string[]) => void }) {
   return (
-    <div className="flex gap-3">
-      {options.map((n) => (
-        <button
-          key={n}
-          type="button"
-          aria-pressed={value === n}
-          onClick={() => onPick(n)}
-          className={`btn h-12 w-12 ${
-            value === n ? 'bg-tournament text-white' : 'border border-rule-strong text-ink'
-          }`}
-        >
-          {n}
-        </button>
-      ))}
+    <div className="flex flex-wrap gap-2">
+      {options.map((o) => {
+        const on = value.includes(o.id);
+        return (
+          <button
+            key={o.id}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(on ? value.filter((x) => x !== o.id) : [...value, o.id])}
+            className={`min-h-12 border-2 border-ink px-3 text-left font-bold leading-tight ${on ? 'bg-ink text-white' : 'bg-white text-ink'}`}
+          >
+            {o.label}
+            {o.hint && <span className="block text-xs font-medium">{o.hint}</span>}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -62,30 +56,32 @@ function CountPicker({
 export function CreatePostPage() {
   const { fbUser, profile } = useAuth();
   const nav = useNavigate();
+  const paidOpen = usePaidOpen(profile?.marketId ?? DEFAULT_MARKET_ID);
 
-  // The two required fields.
-  const [timingMode, setTimingMode] = useState<TimingMode>('fixed');
-  const [fixedTime, setFixedTime] = useState(''); // datetime-local string
-  const [flexibleDays, setFlexibleDays] = useState<string[]>([]);
-  const [slotsTotal, setSlotsTotal] = useState(4); // group size, counting you
-  const [slotsFilled, setSlotsFilled] = useState(1); // you, plus friends already in
+  const [game, setGame] = useState(GAMES[0]);
+  const [partner, setPartner] = useState<'have' | 'need'>('have'); // 2v2 only
+  const [size, setSize] = useState(4); // group size, counting you
+  const [already, setAlready] = useState(1); // you, plus friends already in
 
-  // Everything below is "more options".
-  const [showMore, setShowMore] = useState(false);
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
+  const [booked, setBooked] = useState(false);
+  const [courses, setCourses] = useState<CoursePick[]>([]);
+  const [days, setDays] = useState<string[]>([]);
+  const [parts, setParts] = useState<string[]>([]);
   const [course, setCourse] = useState<CoursePick | null>(null);
   const [terms, setTerms] = useState<HostTerms>(NO_TERMS);
-  const [booking, setBooking] = useState<BookingState>('needsBooking');
-  const [vibe, setVibe] = useState<Vibe>('open');
-  const [format, setFormat] = useState<RoundFormat>('open');
-  const [handicapPref, setHandicapPref] = useState<HandicapPref>('any');
-
+  const [teeTime, setTeeTime] = useState(''); // datetime-local string
   const [recurrence, setRecurrence] = useState(false); // standing game
+
+  const [stake, setStake] = useState<number>(0);
+  const [handicapPref, setHandicapPref] = useState<HandicapPref>('any');
+  const [notes, setNotes] = useState('');
+  const [showMore, setShowMore] = useState(false);
+  const [title, setTitle] = useState('');
+  const [vibe, setVibe] = useState<Vibe>('open');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // "Post a round" on the course list arrives with the course already picked.
+  // "Post a round" from a course arrives with the course already picked.
   const wanted = useSearchParams()[0].get('course');
   useEffect(() => {
     if (!wanted) return;
@@ -93,269 +89,244 @@ export function CreatePostPage() {
       (list) => {
         const c = list.find((x) => x.id === wanted);
         if (!c) return;
-        setCourse(pickOf(c));
+        if (c.access === 'private') {
+          setBooked(true);
+          setCourse(pickOf(c));
+        } else setCourses([pickOf(c)]);
         ensureCourse(pickOf(c)).catch(() => undefined);
       },
       () => undefined,
     );
   }, [wanted]);
 
-  // A past tee time would "complete" on the next sweep and nudge everyone to
-  // log a round that never happened — future times only.
-  const timeInFuture = !fixedTime || new Date(fixedTime).getTime() > Date.now();
-  const timingValid =
-    (timingMode === 'fixed' && !!fixedTime && timeInFuture) ||
-    (timingMode === 'window' && !!fixedTime && timeInFuture) ||
-    (timingMode === 'flexible' && flexibleDays.length > 0);
-  const valid = timingValid && slotsFilled < slotsTotal && (!course?.isPrivate || termsOk(terms));
+  const duel = game.id === 'singlesMatch';
+  const slotsTotal = duel ? 2 : game.pairs ? 4 : size;
+  const slotsFilled = duel ? 1 : game.pairs ? (partner === 'have' ? 2 : 1) : Math.min(already, size - 1);
+  const open = slotsTotal - slotsFilled;
 
-  function toggleDay(day: string) {
-    setFlexibleDays((d) =>
-      d.includes(day) ? d.filter((x) => x !== day) : [...d, day],
-    );
-  }
+  // A past tee time would close on the next sweep and ask everyone for scores.
+  const past = !!teeTime && new Date(teeTime).getTime() <= Date.now();
+  const missing = booked
+    ? !course
+      ? 'Pick the course.'
+      : !teeTime || past
+        ? 'Add the tee time.'
+        : course.isPrivate && !termsOk(terms)
+          ? 'Fill in the club details.'
+          : null
+    : days.length === 0
+      ? 'Pick at least one day.'
+      : null;
 
   async function submit() {
-    if (!fbUser || !valid) return;
+    if (!fbUser || missing) return;
     setBusy(true);
     setError(null);
     try {
-      const fixedTs =
-        fixedTime && timingMode !== 'flexible'
-          ? Timestamp.fromDate(new Date(fixedTime))
-          : null;
-      await addDoc(collection(db, 'roundPosts'), {
+      const ref = await addDoc(collection(db, 'roundPosts'), {
         marketId: DEFAULT_MARKET_ID,
         createdBy: fbUser.uid,
-        // Denormalized so every card shows WHO you'd be joining (the trust
-        // story) without a users-collection read per row.
+        // On the post itself, so every card shows who you'd be joining
+        // without looking each poster up.
         creatorName: profile?.displayName ?? null,
         creatorIndex: profile?.handicap.index ?? null,
         title: title.trim() || null,
-        description: description.trim() || null,
+        description: notes.trim() || null,
         timing: {
-          mode: timingMode,
-          fixedTime: timingMode === 'fixed' ? fixedTs : null,
-          windowStart: timingMode === 'window' ? fixedTs : null,
+          mode: booked ? 'fixed' : 'flexible',
+          fixedTime: booked ? Timestamp.fromDate(new Date(teeTime)) : null,
+          windowStart: null,
           windowEnd: null,
-          flexibleDays: timingMode === 'flexible' ? flexibleDays : null,
+          flexibleDays: booked ? null : DAYS.filter((d) => days.includes(d)),
+          partsOfDay: booked || !parts.length ? null : parts,
         },
         course: {
-          mode: course ? 'specific' : 'flexible',
-          placeId: course?.placeId ?? null,
-          preferredPlaceIds: null,
+          mode: booked ? 'specific' : 'flexible',
+          placeId: booked ? course!.placeId : null,
+          preferredPlaceIds: booked || !courses.length ? null : courses.map((c) => c.placeId),
         },
-        booking,
+        booking: booked ? 'booked' : 'needsBooking',
         slotsTotal,
         slotsFilled,
-        hosting: course?.isPrivate
-          ? { isMemberHosted: true, hostMustApprove: true, guestFeeCents: feeCents(terms) }
-          : null,
+        hosting:
+          booked && course!.isPrivate ? { isMemberHosted: true, hostMustApprove: true, guestFeeCents: feeCents(terms) } : null,
         vibe,
         stakes: 'open',
         handicapPref,
         handicapRange: null,
-        format,
+        format: game.id,
         joinedUserIds: [],
         stakesAmount: null,
         stakesHandledByApp: false,
+        wantsStakeCents: paidOpen && game.id !== 'justGolf' && stake > 0 ? stake : null,
         // Standing game: re-posts itself weekly when the tee time passes.
-        recurrence: recurrence && timingMode === 'fixed' ? 'weekly' : null,
+        recurrence: recurrence && booked ? 'weekly' : null,
         status: 'open',
         createdAt: serverTimestamp(),
       });
-      nav('/');
+      nav(`/post/${ref.id}`);
     } catch (e) {
       setError((e as Error).message);
       setBusy(false);
     }
   }
 
-  const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-
   return (
-    <div className="mx-auto max-w-sheet px-4 py-6">
-      <SectionHeader>Post a round</SectionHeader>
+    <div className="mx-auto max-w-sheet px-4 pb-28 pt-6">
+      <h1 className="text-3xl">Post a round</h1>
+      <p className="mt-2 text-ink-soft">Say what you want to play. You don't need a tee time yet.</p>
 
-      <div className="space-y-6">
-        {/* Required field 1: timing */}
-        <div>
-          <div className="mb-2 flex gap-2">
-            {(['fixed', 'window', 'flexible'] as TimingMode[]).map((m) => (
+      <div className="mt-6 space-y-7">
+        <Field label="What do you want to play?" group>
+          <div className="grid grid-cols-2 gap-2">
+            {GAMES.map((g) => (
               <button
-                key={m}
+                key={g.id}
                 type="button"
-                onClick={() => setTimingMode(m)}
-                className={`btn flex-1 px-2 ${
-                  timingMode === m ? 'bg-ink text-paper' : 'border border-rule-strong text-ink-soft'
-                }`}
+                aria-pressed={game.id === g.id}
+                onClick={() => setGame(g)}
+                className={`btn border-2 border-ink px-2 ${game.id === g.id ? 'bg-ink text-white' : 'bg-white text-ink'}`}
               >
-                {m === 'fixed' ? 'Set time' : m === 'window' ? 'Any time after' : 'Flexible days'}
+                {g.label}
               </button>
             ))}
           </div>
-          {timingMode === 'flexible' ? (
-            <Field label="Which days work?" group>
-              <div className="flex flex-wrap gap-2">
-                {DAYS.map((d) => (
-                  <button
-                    key={d}
-                    type="button"
-                    onClick={() => toggleDay(d)}
-                    className={`rounded-md border px-3 py-1.5 text-sm font-display capitalize ${
-                      flexibleDays.includes(d)
-                        ? 'border-ink bg-ink text-paper'
-                        : 'border-rule-strong text-ink-soft'
-                    }`}
-                  >
-                    {d.slice(0, 3)}
-                  </button>
-                ))}
-              </div>
-            </Field>
-          ) : (
-            <Field label={timingMode === 'window' ? 'Earliest tee time' : 'Tee time'}>
-              <input
-                type="datetime-local"
-                className="field-input tnum"
-                min={toLocalInput(Date.now())}
-                value={fixedTime}
-                onChange={(e) => setFixedTime(e.target.value)}
-              />
-              {!timeInFuture && <span className="mt-1 block text-sm text-error">That time has already passed.</span>}
-            </Field>
-          )}
-          {timingMode === 'fixed' && (
-            <label className="mt-3 flex items-center gap-2 text-sm text-ink-soft">
-              <input
-                type="checkbox"
-                checked={recurrence}
-                onChange={(e) => setRecurrence(e.target.checked)}
-                className="h-4 w-4 accent-tournament"
-              />
-              Make this a standing game that re-posts itself every week
-            </label>
-          )}
-        </div>
-
-        {/* Required field 2: who's in */}
-        <div className="space-y-4">
-          <Field label="Group size" hint="Counting you." group>
-            <CountPicker
-              options={[2, 3, 4]}
-              value={slotsTotal}
-              onPick={(n) => {
-                setSlotsTotal(n);
-                setSlotsFilled((f) => Math.min(f, n - 1));
-              }}
-            />
-          </Field>
-          <Field label="Already playing" hint="You, plus any friends you're bringing." group>
-            <CountPicker
-              options={Array.from({ length: slotsTotal - 1 }, (_, i) => i + 1)}
-              value={slotsFilled}
-              onPick={setSlotsFilled}
-            />
-          </Field>
-          <p className="text-sm text-ink-soft">
-            Your post will say{' '}
-            <span className="font-medium text-ink">
-              <Num>{slotsFilled}</Num>/<Num>{slotsTotal}</Num> filled
-            </span>
-            , with {slotsTotal - slotsFilled} {slotsTotal - slotsFilled === 1 ? 'spot' : 'spots'} open.
-          </p>
-        </div>
-
-        <Field label="Course" hint="Leave it empty if you haven't picked one." group>
-          <CourseSearch onSelect={setCourse} />
-          {course && <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>}
+          {(duel || game.pairs) && <p className="mt-2 text-sm text-ink-soft">Match play, hole by hole. {WHY_MATCH_PLAY}</p>}
         </Field>
-        {course?.isPrivate && <HostClubFields courseName={course.name} value={terms} onChange={setTerms} />}
 
-        <Rule />
-
-        <button
-          type="button"
-          className="btn-quiet w-full justify-between"
-          onClick={() => setShowMore((s) => !s)}
-        >
-          <span>More options</span>
-          <span>{showMore ? '–' : '+'}</span>
-        </button>
-
-        {showMore && (
-          <div className="space-y-5">
-            <Field label="Title" hint='Optional. e.g. "Golf with the founder".'>
-              <input className="field-input" value={title} onChange={(e) => setTitle(e.target.value)} />
-            </Field>
-
-            <Field label="Is it booked?" group>
-              <div className="flex gap-2">
-                {(['booked', 'needsBooking'] as BookingState[]).map((b) => (
-                  <button
-                    key={b}
-                    type="button"
-                    onClick={() => setBooking(b)}
-                    className={`btn flex-1 ${
-                      booking === b ? 'bg-ink text-paper' : 'border border-rule-strong text-ink-soft'
-                    }`}
-                  >
-                    {b === 'booked' ? 'Booked' : 'Needs booking'}
-                  </button>
-                ))}
-              </div>
-            </Field>
-
-            <div className="grid grid-cols-2 gap-4">
-              <Field label="Vibe">
-                <select className="field-input" value={vibe} onChange={(e) => setVibe(e.target.value as Vibe)}>
-                  <option value="open">Any vibe</option>
-                  <option value="casual">Casual</option>
-                  <option value="competitive">Competitive</option>
-                </select>
+        {game.pairs ? (
+          <Field label="Do you have a partner?" group>
+            <Choice
+              options={[
+                { value: 'have', label: 'Yes' },
+                { value: 'need', label: 'I need one' },
+              ]}
+              value={partner}
+              onPick={setPartner}
+            />
+          </Field>
+        ) : (
+          !duel && (
+            <div className="grid gap-5 sm:grid-cols-2">
+              <Field label="Group size, counting you" group>
+                <Choice options={[2, 3, 4].map((n) => ({ value: n, label: String(n) }))} value={size} onPick={setSize} />
               </Field>
-              <Field label="Format">
-                <select className="field-input" value={format} onChange={(e) => setFormat(e.target.value as RoundFormat)}>
-                  <option value="open">Open</option>
-                  <option value="justGolf">Just golf</option>
-                  <option value="singlesMatch">Singles match</option>
-                  <option value="twoVTwo">2v2</option>
-                  <option value="skins">Skins</option>
-                </select>
-              </Field>
-              <Field label="Who can join">
-                <select
-                  className="field-input"
-                  value={handicapPref}
-                  onChange={(e) => setHandicapPref(e.target.value as HandicapPref)}
-                >
-                  <option value="any">Any handicap</option>
-                  <option value="similar">Within 8 of mine</option>
-                </select>
+              <Field label="Already in, counting you" group>
+                <Choice
+                  options={Array.from({ length: size - 1 }, (_, i) => ({ value: i + 1, label: String(i + 1) }))}
+                  value={slotsFilled}
+                  onPick={setAlready}
+                />
               </Field>
             </div>
+          )
+        )}
 
-            <Field label="Notes">
-              <textarea
-                className="field-input min-h-24"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
+        <Field label="Is a tee time booked?" group>
+          <Choice
+            options={[
+              { value: 'no', label: 'Not yet' },
+              { value: 'yes', label: "Yes, it's booked" },
+            ]}
+            value={booked ? 'yes' : 'no'}
+            onPick={(v) => setBooked(v === 'yes')}
+          />
+        </Field>
+
+        {booked ? (
+          <>
+            <Field label="Course" group>
+              <CourseSearch onSelect={setCourse} />
+              {course && <p className="mt-1 text-sm text-pine">Playing {course.name}</p>}
             </Field>
+            {course?.isPrivate && <HostClubFields courseName={course.name} value={terms} onChange={setTerms} />}
+            <div>
+              <Field label="Tee time">
+                <input
+                  type="datetime-local"
+                  className="field-input tnum"
+                  min={toLocalInput(Date.now())}
+                  value={teeTime}
+                  onChange={(e) => setTeeTime(e.target.value)}
+                />
+              </Field>
+              {past && <p className="mt-1 text-sm text-error">That time has already passed.</p>}
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={recurrence} onChange={(e) => setRecurrence(e.target.checked)} className="h-5 w-5 accent-tournament" />
+                Post this again every week
+              </label>
+            </div>
+          </>
+        ) : (
+          <>
+            <Field label="Courses you'd like to play" hint="Up to five. Leave it empty if you'll play anywhere." group>
+              <CourseListPicker value={courses} onChange={setCourses} />
+            </Field>
+            <Field label="Days that work" group>
+              <Several options={DAYS.map((d) => ({ id: d, label: d[0].toUpperCase() + d.slice(1, 3) }))} value={days} onChange={setDays} />
+            </Field>
+            <Field label="Times that work" hint="Leave it empty if any time is fine." group>
+              <Several options={PARTS} value={parts} onChange={setParts} />
+            </Field>
+            <p className="border-l-[3px] border-ink pl-3 text-sm">
+              When someone joins, you pick the exact course and time together on the round's page. Then one of you books it.
+            </p>
+          </>
+        )}
+
+        {paidOpen && game.id !== 'justGolf' && (
+          <div>
+            <StakePicker label="What would you play for, each?" value={stake} onPick={(c) => setStake(c === stake ? 0 : c)} />
+            <p className="mt-1 text-sm text-ink-soft">
+              {stake ? 'Nobody pays yet. Once your time is set, you start the game from the round page and everyone puts in their stake.' : 'Leave it blank to play for fun.'}
+            </p>
           </div>
         )}
 
+        <Field label="Who can join" group>
+          <Choice
+            options={[
+              { value: 'any', label: 'Any handicap' },
+              { value: 'similar', label: 'Within 8 of mine' },
+            ]}
+            value={handicapPref}
+            onPick={(v) => setHandicapPref(v as HandicapPref)}
+          />
+        </Field>
+
+        <Field label="Anything they should know? (optional)">
+          <textarea className="field-input min-h-20" maxLength={1000} placeholder="We walk, and we play from the whites" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </Field>
+
+        {showMore ? (
+          <>
+            <Field label="Title (optional)">
+              <input className="field-input" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} />
+            </Field>
+            <Field label="How serious is it?" group>
+              <Choice
+                options={[
+                  { value: 'open', label: 'Either' },
+                  { value: 'casual', label: 'Casual' },
+                  { value: 'competitive', label: 'Competitive' },
+                ]}
+                value={vibe}
+                onPick={(v) => setVibe(v as Vibe)}
+              />
+            </Field>
+          </>
+        ) : (
+          <button type="button" className="btn-quiet px-0 underline underline-offset-4" onClick={() => setShowMore(true)}>
+            Add a title or say how serious it is
+          </button>
+        )}
+
         {error && <p className="text-sm text-error">{error}</p>}
-
-        <p className="text-sm text-ink-soft">{TEE_TIME_NOTE}</p>
-
-        <div className="flex gap-3">
-          <Button variant="ghost" className="flex-1" onClick={() => nav('/')}>
-            Cancel
+        <div>
+          <Button className="w-full" disabled={!!missing || busy} onClick={submit}>
+            {busy ? 'Posting…' : `Post it with ${open} ${open === 1 ? 'spot' : 'spots'} open`}
           </Button>
-          <Button variant="primary" className="flex-1" disabled={!valid || busy} onClick={submit}>
-            {busy ? 'Posting…' : 'Post to board'}
-          </Button>
+          <p className="mt-2 text-sm text-ink-soft">{missing ?? TEE_TIME_NOTE}</p>
         </div>
       </div>
     </div>

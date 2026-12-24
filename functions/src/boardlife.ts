@@ -22,6 +22,7 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import { db, FieldValue, Timestamp, requireAuth, requireActive, writeReputation, addThreadMembers } from './shared';
 import { assertOpenCourse, type Hosting } from './hosting';
 import { notify } from './lib/notify';
+import { teeText } from './lib/when';
 import { nextOccurrenceEnd } from './draw';
 
 // ---------------------------------------------------------------------------
@@ -29,6 +30,7 @@ import { nextOccurrenceEnd } from './draw';
 // ---------------------------------------------------------------------------
 export async function boardSweep(now: number) {
   await sweepTargetDatedPosts(now);
+  await nudgeUnbooked(now);
 
   // Fixed-time posts whose tee time has passed and are still open/full.
   const due = await db
@@ -46,6 +48,7 @@ export async function boardSweep(now: number) {
       recurrence?: 'weekly' | null;
       timing: { fixedTime: Timestamp | null };
       slotsFilled: number;
+      guests?: Record<string, number>;
     };
     await d.ref.update({ status: 'completed' });
 
@@ -71,11 +74,46 @@ export async function boardSweep(now: number) {
         ...src,
         timing: { ...src.timing, fixedTime: nextTime },
         // The host and any friends they counted stay in; joiners sign up again.
-        slotsFilled: Math.max(1, p.slotsFilled - p.joinedUserIds.length),
+        slotsFilled: Math.max(1, p.slotsFilled - p.joinedUserIds.length - guestCount(p.guests)),
         joinedUserIds: [],
+        guests: {},
+        gameId: null,
         status: 'open',
         createdAt: FieldValue.serverTimestamp(),
         standingOriginId: (src.standingOriginId as string | undefined) ?? d.id,
+      });
+    }
+  }
+}
+
+const guestCount = (g?: Record<string, number>) => Object.values(g ?? {}).reduce((a, b) => a + b, 0);
+
+/** A group that agreed on a time but never said they booked it gets one reminder, three days out. */
+async function nudgeUnbooked(now: number) {
+  const soon = await db
+    .collection('roundPosts')
+    .where('status', 'in', ['open', 'full'])
+    .where('timing.fixedTime', '<=', Timestamp.fromMillis(now + 72 * 3_600_000))
+    .get();
+  for (const d of soon.docs) {
+    const p = d.data() as {
+      createdBy: string;
+      joinedUserIds: string[];
+      booking: string;
+      bookerNudgeSent?: boolean;
+      targetDate?: Timestamp;
+      timing: { fixedTime: Timestamp };
+    };
+    if (p.booking !== 'needsBooking' || p.bookerNudgeSent || p.targetDate || !p.joinedUserIds.length) continue;
+    if (p.timing.fixedTime.toMillis() <= now) continue;
+    await d.ref.update({ bookerNudgeSent: true });
+    for (const userId of [p.createdBy, ...p.joinedUserIds]) {
+      await notify({
+        userId,
+        title: 'Has anyone booked your tee time?',
+        body: `Your ${teeText(p.timing.fixedTime.toMillis())} round isn’t marked as booked. If you booked it, say so on the round page.`,
+        deadlineCritical: true,
+        link: `/post/${d.id}`,
       });
     }
   }
@@ -180,6 +218,7 @@ export const confirmTeeTime = onCall<{
     'timing.fixedTime': Timestamp.fromMillis(req.data.teeTime),
     'timing.flexibleDays': null,
     booking: 'booked',
+    bookedBy: uid,
     ...(req.data.placeId ? { 'course.placeId': req.data.placeId, 'course.mode': 'specific' } : {}),
   });
   const when = new Date(req.data.teeTime).toLocaleString('en-US', {
@@ -214,6 +253,7 @@ export const rerunPost = onCall<{ postId: string }>(async (req) => {
         status: string;
         slotsTotal: number;
         slotsFilled: number;
+        guests?: Record<string, number>;
         title: string | null;
         timing: { mode: string; fixedTime: Timestamp | null; flexibleDays: string[] | null };
         hosting?: Hosting | null;
@@ -241,7 +281,8 @@ export const rerunPost = onCall<{ postId: string }>(async (req) => {
   }
   const others = group.filter((u) => u !== uid);
   // Friends the host counted come back with the host, not with someone else.
-  const friends = uid === src.createdBy ? Math.max(0, src.slotsFilled - group.length) : 0;
+  const friends =
+    uid === src.createdBy ? Math.max(0, src.slotsFilled - group.length - guestCount(src.guests)) : (src.guests?.[uid] ?? 0);
   const slotsFilled = group.length + friends;
   const slotsTotal = Math.max(src.slotsTotal, slotsFilled);
 
@@ -264,6 +305,9 @@ export const rerunPost = onCall<{ postId: string }>(async (req) => {
       : {}),
     booking: 'needsBooking',
     bookerNudgeSent: false,
+    bookedBy: null,
+    gameId: null,
+    guests: {},
     joinedUserIds: others,
     slotsFilled,
     slotsTotal,

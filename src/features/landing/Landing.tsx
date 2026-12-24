@@ -86,7 +86,7 @@ export function Landing() {
       <section className="bg-ink text-white">
         <div className="mx-auto grid max-w-wide gap-x-16 gap-y-10 px-4 py-14 sm:py-20 md:grid-cols-2">
           {[
-            ['Talk first', 'Tap a player’s name to see their record and send them a message. When you join a round, the group gets its own chat to settle the course and the time.'],
+            ['Talk first', 'No tee time yet? List the courses and times you like. When someone joins, you pick one together and sort out the rest in the round’s chat.'],
             ['Agree on the score', 'One side reports the result and the other confirms it. If the loser reports it, it’s final right away. If someone doesn’t answer within a day, it’s final too. A dispute holds the money until an organizer decides.'],
             ['Get paid when you win', 'For paid matches, each stake is held on the player’s card and charged once the match is set. The winner gets the whole pot. If the match doesn’t fill, nobody is charged.'],
             ['Know the cost first', 'A $20 match costs $23. The winner gets the full $40, and the $3 covers card charges, holding the money and paying it out. Free events cost nothing.'],

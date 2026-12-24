@@ -14,6 +14,8 @@ import { Button, Field, SectionHeader } from '@/components/ui';
 import { estimateIndex, formatIndex, parseIndex } from '@/lib/handicap';
 import { saveRoughHandicap } from '@/lib/callable';
 import { forgetLines, RoughHandicap } from '@/features/handicap/RoughHandicap';
+import { PhotoPicker } from '@/features/photos/PhotoPicker';
+import { savePhoto } from '@/features/photos/photos';
 import type { RoughRound } from '@/lib/roughHandicap';
 import type { HandicapSource } from '@/types/models';
 
@@ -31,7 +33,9 @@ export function Onboarding() {
   const { fbUser } = useAuth();
   const [displayName, setDisplayName] = useState('');
   const [age, setAge] = useState('');
-  const [gender, setGender] = useState<'M' | 'F' | 'other'>('other');
+  const [showAge, setShowAge] = useState(true);
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [gender, setGender] = useState<'M' | 'F' | 'other' | null>(null);
   const [index, setIndex] = useState('');
   const [phone, setPhone] = useState('');
   const [usual, setUsual] = useState<string | null>(null); // open when they have no handicap
@@ -68,8 +72,9 @@ export function Onboarding() {
         // Only the 18+ FACT is public (the gate needs a boolean); the exact age
         // goes to the owner-only private subdoc, not readable by other members.
         isAdult: ageNum >= 18,
+        shownAge: showAge ? { years: ageNum, at: serverTimestamp() } : null,
         // Drives tee suggestions on the pre-match card (forward tees), nothing else.
-        gender,
+        gender: gender ?? 'other',
         handicap: {
           index: indexNum,
           // A client may only ever self-declare; a green/yellow badge is granted
@@ -93,6 +98,8 @@ export function Onboarding() {
       if (scores && rough && rough.index === index && source === 'self') {
         saveRoughHandicap({ rounds: rough.rounds }).then(forgetLines, () => undefined);
       }
+      // They can add it again from the Me page, so a failed photo never blocks joining.
+      if (photo) savePhoto(fbUser.uid, photo).catch(() => undefined);
       const phoneE164 = fbUser.phoneNumber ?? normalizePhone(phone);
       await setDoc(
         doc(db, 'users', fbUser.uid, 'private', 'data'),
@@ -110,10 +117,21 @@ export function Onboarding() {
     <div className="mx-auto max-w-sheet px-6 py-8">
       <SectionHeader>Set up your profile</SectionHeader>
       <p className="mb-6 text-sm text-ink-soft">
-        Your name, age and handicap are all we need to get started.
+        This is what people see before they play with you.
       </p>
 
       <div className="space-y-5">
+        <div className="flex items-center gap-4">
+          {photo ? (
+            <img src={photo} alt="Your photo" className="h-24 w-24 shrink-0 border-2 border-ink object-cover" />
+          ) : (
+            <span aria-hidden className="h-24 w-24 shrink-0 border-[3px] border-dashed border-ink bg-white" />
+          )}
+          <div>
+            <PhotoPicker label={photo ? 'Pick another photo' : 'Add a photo'} onPick={setPhoto} />
+            <p className="mt-2 text-sm text-ink-soft">Optional. It helps people find you on the first tee.</p>
+          </div>
+        </div>
         <Field label="Name" hint="Real name, no usernames.">
           <input
             className="field-input"
@@ -123,7 +141,7 @@ export function Onboarding() {
           />
         </Field>
 
-        <div className="grid grid-cols-2 gap-4">
+        <div className="grid grid-cols-2 items-end gap-4">
           <Field label="Age" hint="18+ to play.">
             <input
               className="field-input tnum"
@@ -132,18 +150,48 @@ export function Onboarding() {
               onChange={(e) => setAge(e.target.value)}
             />
           </Field>
-          <Field label="Handicap index" hint="Plus handicap? Type it with a + (e.g. +1.2).">
-            <input
-              className="field-input tnum"
-              // text (not decimal) so the + and − keys are available on mobile
-              type="text"
-              inputMode="text"
-              placeholder="12.4"
-              value={index}
-              onChange={(e) => setIndex(e.target.value)}
-            />
-          </Field>
+          <label className="flex min-h-12 items-center gap-3 pb-6 text-sm">
+          <input type="checkbox" className="h-5 w-5 accent-tournament" checked={showAge} onChange={(e) => setShowAge(e.target.checked)} />
+          Show my age on my profile
+        </label>
         </div>
+
+        <Field label="Gender (optional)" hint="We use it to suggest tees." group>
+          <div className="grid grid-cols-3 gap-2">
+            {(
+              [
+                ['M', 'Man'],
+                ['F', 'Woman'],
+                ['other', 'Other'],
+              ] as ['M' | 'F' | 'other', string][]
+            ).map(([val, label]) => (
+              <button
+                key={val}
+                type="button"
+                onClick={() => setGender(val)}
+                className={`btn ${
+                  gender === val
+                    ? 'bg-ink text-paper'
+                    : 'border border-rule-strong text-ink-soft'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </Field>
+
+        <Field label="Handicap index" hint="Plus handicap? Type it with a + (e.g. +1.2).">
+          <input
+            className="field-input tnum"
+            // text (not decimal) so the + and − keys are available on mobile
+            type="text"
+            inputMode="text"
+            placeholder="12.4"
+            value={index}
+            onChange={(e) => setIndex(e.target.value)}
+          />
+        </Field>
 
         {scores ? (
           <div>
@@ -208,47 +256,6 @@ export function Onboarding() {
           </div>
         )}
 
-        {!fbUser?.phoneNumber && (
-          <Field
-            label="Mobile number (recommended)"
-            hint="We text you about tee times and match deadlines. Without it, you only see them in the app."
-          >
-            <input
-              className="field-input tnum"
-              inputMode="tel"
-              autoComplete="tel"
-              placeholder="816-555-0123"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-            />
-          </Field>
-        )}
-
-        <Field label="Gender" group>
-          <div className="grid grid-cols-3 gap-2">
-            {(
-              [
-                ['M', 'Man'],
-                ['F', 'Woman'],
-                ['other', 'Other'],
-              ] as ['M' | 'F' | 'other', string][]
-            ).map(([val, label]) => (
-              <button
-                key={val}
-                type="button"
-                onClick={() => setGender(val)}
-                className={`btn ${
-                  gender === val
-                    ? 'bg-ink text-paper'
-                    : 'border border-rule-strong text-ink-soft'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </Field>
-
         <Field label="Where's your handicap from?" hint="Other players see this." group>
           <div className="grid grid-cols-3 gap-2">
             {(
@@ -295,10 +302,26 @@ export function Onboarding() {
           </Field>
         )}
 
+        {!fbUser?.phoneNumber && (
+          <Field
+            label="Mobile number (recommended)"
+            hint="We text you about tee times and match deadlines. Without it, you only see them in the app."
+          >
+            <input
+              className="field-input tnum"
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="816-555-0123"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
+          </Field>
+        )}
+
         {error && <p className="text-sm text-error">{error}</p>}
 
         <Button variant="primary" className="w-full" disabled={!valid || busy} onClick={submit}>
-          {busy ? 'Saving…' : 'Join the board'}
+          {busy ? 'Saving…' : 'Create my profile'}
         </Button>
       </div>
     </div>

@@ -10,21 +10,27 @@ import { db } from '@/lib/firebase';
 import { rememberPage } from '@/lib/returnTo';
 import { TeeCost } from '@/features/payments/TeeCost';
 import { RatePlayers } from '@/features/moderation/RatePlayers';
-import { useUsers } from '@/features/tournaments/useTournaments';
+import { useTournament, useUsers } from '@/features/tournaments/useTournaments';
 import { useAuth } from '@/context/AuthContext';
 import { TEE_TIME_NOTE } from '@/lib/teeTime';
-import { teedOff, usePost } from './useRoundPosts';
-import { attestRound, confirmTeeTime, joinRound, leaveRound, rerunPost } from '@/lib/callable';
+import { teedOff, usePost, type PostWithId } from './useRoundPosts';
+import { attestRound, joinRound, leaveRound, rerunPost } from '@/lib/callable';
 import { useCourseName } from '@/features/courses/useCourseName';
 import { HostRoundTools } from './HostRoundTools';
 import { AskToJoin, GuestNote, HostRequests, useMyRequest } from '@/features/hosting/HostClub';
 import { FORMAT_LABEL, prefLabel, VIBE_LABEL } from './RoundPostCard';
-import type { Round } from '@/types/models';
-import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
+import type { Round, User } from '@/types/models';
+import { coursesText, useCourseNames } from '@/features/courses/CourseNames';
+import { Avatar } from '@/features/photos/Avatar';
+import { ageNow } from '@/lib/age';
+import { daysText, partsText } from '@/lib/roundWhen';
+import { formatCents } from '@/lib/money';
+import { RoundPlan } from './RoundPlan';
+import { friendsIn } from './spots';
 import { PushNudge } from '@/features/notifications/PushNudge';
 import { ChatThread } from '@/features/chat/ChatThread';
 import { ReportBlockMenu } from '@/features/moderation/ReportBlockMenu';
-import { Badge, Button, Card, Num, Rule, Spinner } from '@/components/ui';
+import { Badge, Button, Card, Choice, Field, Num, Rule, Spinner } from '@/components/ui';
 import { formatTeeTime, relativeDays } from '@/lib/format';
 import { formatIndex } from '@/lib/handicap';
 
@@ -129,105 +135,51 @@ function GroupScores({
   );
 }
 
-/**
- * The booker locks in the real tee time. Flips the post to booked/fixed and
- * SMS-notifies everyone in the group — "chat says 7:40" becomes official.
- */
-function ConfirmTeeTime({ postId, hasCourse }: { postId: string; hasCourse: boolean }) {
-  const [openForm, setOpenForm] = useState(false);
-  const [when, setWhen] = useState('');
-  const [course, setCourse] = useState<CoursePick | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  if (!openForm) {
-    return (
-      <Button variant="primary" className="mt-4 w-full" onClick={() => setOpenForm(true)}>
-        Confirm the tee time
-      </Button>
-    );
-  }
-
-  async function submit() {
-    const ms = new Date(when).getTime();
-    if (!when || Number.isNaN(ms)) {
-      setError('Pick a date and time.');
-      return;
-    }
-    setBusy(true);
-    setError(null);
-    try {
-      await confirmTeeTime({
-        postId,
-        teeTime: ms,
-        placeId: course?.placeId ?? null,
-        courseName: course?.name ?? null,
-      });
-      setOpenForm(false);
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  }
-
+/** Everyone in the group with their photo, handicap and age, so you know who to look for at the course. */
+function Roster({ post, users, meId }: { post: PostWithId; users: Record<string, User>; meId: string }) {
+  const { hostFriends } = friendsIn(post);
   return (
-    <div className="mt-4 rounded-sm border border-rule bg-paper-sunken p-3">
-      <p className="mb-2 text-sm text-ink">
-        Lock it in. Everyone in the group gets a text.
-      </p>
-      <input
-        type="datetime-local"
-        value={when}
-        onChange={(e) => setWhen(e.target.value)}
-        className="w-full rounded-sm border border-rule-strong bg-paper px-3 py-2 text-sm text-ink"
-      />
-      {!hasCourse && (
-        <div className="mt-2">
-          <CourseSearch onSelect={setCourse} />
-          {course && <p className="mt-1 text-sm text-pine">Selected: {course.name}</p>}
-        </div>
-      )}
-      <div className="mt-3 flex gap-2">
-        <Button variant="primary" className="flex-1" disabled={busy} onClick={submit}>
-          {busy ? '…' : 'Confirm tee time'}
-        </Button>
-        <Button variant="ghost" onClick={() => setOpenForm(false)}>
-          Cancel
-        </Button>
-      </div>
-      {error && <p className="mt-2 text-sm text-error">{error}</p>}
-    </div>
+    <ul className="border-b-[3px] border-ink">
+      {[post.createdBy, ...post.joinedUserIds].map((u) => {
+        const them = users[u];
+        const friends = u === post.createdBy ? hostFriends : (post.guests?.[u] ?? 0);
+        const age = ageNow(them?.shownAge);
+        return (
+          <li key={u} className="border-t-[3px] border-ink">
+            <Link to={`/players/${u}`} className="flex items-center gap-3 py-3 hover:bg-paper-raised">
+              <Avatar uid={u} name={them?.displayName} fallback={them?.photoUrl} className="h-14 w-14 text-xl" />
+              <span className="min-w-0">
+                <span className="block font-display text-lg font-bold leading-tight underline decoration-1 underline-offset-4">
+                  {u === meId ? 'You' : (them?.displayName ?? '…')}
+                </span>
+                <span className="text-sm text-ink-soft">
+                  {[them && `Handicap ${formatIndex(them.handicap.index)}`, age && `age ${age}`, friends > 0 && `bringing ${friends === 1 ? 'a friend' : `${friends} friends`}`]
+                    .filter(Boolean)
+                    .join(', ')}
+                </span>
+              </span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
-/** The group's members as tappable player cards — vetting before you commit. */
-function Roster({ userIds, meId }: { userIds: string[]; meId: string | undefined }) {
-  const [people, setPeople] = useState<Record<string, { name: string; index: number | null }>>({});
-  useEffect(() => {
-    userIds.forEach(async (u) => {
-      try {
-        const snap = await getDoc(doc(db, 'users', u));
-        const d = snap.data() as { displayName?: string; handicap?: { index: number } } | undefined;
-        setPeople((p) => ({ ...p, [u]: { name: d?.displayName ?? 'Player', index: d?.handicap?.index ?? null } }));
-      } catch {
-        setPeople((p) => ({ ...p, [u]: { name: 'Player', index: null } }));
-      }
-    });
-  }, [userIds.join(',')]); // eslint-disable-line react-hooks/exhaustive-deps
+/** "Swope Memorial or Minor Park. Saturday or Sunday, morning." */
+function Wanted({ post }: { post: PostWithId }) {
+  const courses = useCourseNames(post.course.placeId ? [post.course.placeId] : post.course.preferredPlaceIds);
+  const parts = partsText(post.timing.partsOfDay);
   return (
-    <div className="divide-y divide-rule">
-      {userIds.map((u) => (
-        <Link key={u} to={`/players/${u}`} className="flex items-center justify-between py-2 text-sm">
-          <span className="text-ink">
-            {u === meId ? 'You' : people[u]?.name ?? '…'}
-          </span>
-          {people[u]?.index != null && (
-            <Num className="text-ink-faint">{formatIndex(people[u].index!)}</Num>
-          )}
-        </Link>
-      ))}
-    </div>
+    <dl className="mt-4 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
+      <dt className="text-ink-soft">Where</dt>
+      <dd className="font-semibold">{coursesText(courses)}</dd>
+      <dt className="text-ink-soft">When</dt>
+      <dd className="font-semibold">
+        {daysText(post.timing.flexibleDays)}
+        {parts ? `, ${parts}` : ', any time'}
+      </dd>
+    </dl>
   );
 }
 
@@ -251,6 +203,8 @@ export function PostDetailPage() {
   const courseName = useCourseName(post?.course.placeId);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [bringing, setBringing] = useState<number | null>(null);
+  const users = useUsers(post && fbUser ? [post.createdBy, ...post.joinedUserIds] : []);
   const request = useMyRequest('post', postId, fbUser?.uid, !!post?.hosting?.hostMustApprove);
 
   if (loading) return <Spinner />;
@@ -277,7 +231,11 @@ export function PostDetailPage() {
     post.creatorIndex != null &&
     profile?.handicap != null &&
     Math.abs(profile.handicap.index - post.creatorIndex) > 8;
-  const guests = post.slotsFilled - post.joinedUserIds.length - 1;
+  const open = post.slotsTotal - post.slotsFilled;
+  const pairs = post.format === 'twoVTwo' || post.format === 'scramble';
+  // In a 2v2 with a whole side open, most people come as a pair.
+  const friends = Math.min(bringing ?? (pairs && open === 2 ? 1 : 0), open - 1);
+  const unset = post.timing.mode === 'flexible' && !post.timing.fixedTime;
 
   async function toggleJoin() {
     if (!postId) return;
@@ -285,7 +243,7 @@ export function PostDetailPage() {
     setError(null);
     try {
       if (isJoined) await leaveRound({ postId });
-      else await joinRound({ postId });
+      else await joinRound({ postId, bringing: post?.hosting ? 0 : friends });
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -298,7 +256,7 @@ export function PostDetailPage() {
       ? formatTeeTime(post.timing.fixedTime)
       : post.timing.mode === 'window'
         ? `Any time after ${formatTeeTime(post.timing.windowStart)}`
-        : `Flexible: ${(post.timing.flexibleDays ?? []).map((d) => d[0].toUpperCase() + d.slice(1)).join(', ')}`;
+        : post.format === 'open' ? 'Looking for a round' : FORMAT_LABEL[post.format];
 
   return (
     <div className="mx-auto max-w-sheet px-4 py-6">
@@ -310,7 +268,7 @@ export function PostDetailPage() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl">{post.title || timing}</h1>
-            {courseName && <p className="mt-1 font-medium text-ink">{courseName}</p>}
+            {!unset && courseName && <p className="mt-1 font-medium text-ink">{courseName}</p>}
             {post.title && <p className="mt-1 text-ink-soft">{timing}</p>}
             {post.creatorName && (
               <p className="mt-1 text-sm text-ink-soft">
@@ -336,11 +294,14 @@ export function PostDetailPage() {
           )}
         </div>
 
+        {unset && <Wanted post={post} />}
+
         <div className="mt-4 flex flex-wrap gap-2">
+          {!!post.wantsStakeCents && <Badge tone="tournament">{formatCents(post.wantsStakeCents)} each</Badge>}
           {post.booking === 'booked' ? (
             <Badge tone="tournament">Booked</Badge>
           ) : (
-            <Badge tone="neutral">Needs booking</Badge>
+            <Badge tone="neutral">Tee time not booked yet</Badge>
           )}
           {post.vibe !== 'open' && <Badge>{VIBE_LABEL[post.vibe]}</Badge>}
           {post.handicapPref === 'similar' && post.creatorIndex != null && <Badge>{prefLabel(post.creatorIndex)}</Badge>}
@@ -355,6 +316,22 @@ export function PostDetailPage() {
         <div className="mt-4">{post.hosting ? <GuestNote hosting={post.hosting} /> : <p className="text-sm text-ink">{TEE_TIME_NOTE}</p>}</div>
 
         <Rule className="my-4" />
+
+        {!isOwner && !isJoined && !closed && !full && !outOfRange && !post.hosting && open > 1 && uid && (
+          <div className="mb-5">
+            <Field label={pairs ? 'Do you have a partner?' : 'Bringing anyone?'} group>
+              <Choice
+                options={[
+                  { value: 0, label: pairs ? "I'm on my own" : 'Just me' },
+                  { value: 1, label: pairs ? 'Me and my partner' : 'Me and a friend' },
+                  ...(open > 2 && !pairs ? [{ value: 2, label: 'Me and two' }] : []),
+                ]}
+                value={friends}
+                onPick={setBringing}
+              />
+            </Field>
+          </div>
+        )}
 
         <div className="flex items-center justify-between">
           <div className="text-sm text-ink-soft">
@@ -386,7 +363,7 @@ export function PostDetailPage() {
               disabled={busy || (!isJoined && (full || outOfRange))}
               onClick={toggleJoin}
             >
-              {isJoined ? 'Leave' : full ? 'Full' : busy ? '…' : 'Join this round'}
+              {isJoined ? 'Leave' : full ? 'Full' : busy ? '…' : friends > 0 && !post.hosting ? `Join with ${pairs ? 'your partner' : friends === 1 ? 'a friend' : `${friends} friends`}` : 'Join this round'}
             </Button>
           )}
         </div>
@@ -398,48 +375,30 @@ export function PostDetailPage() {
         )}
         {error && <p className="mt-2 text-sm text-error">{error}</p>}
         {uid && !isOwner && !isJoined && !closed && (
-          <Link to={`/messages/to/${post.createdBy}`} className="btn-ghost mt-3 w-full">
-            Message {post.creatorName ?? 'the host'} first
+          <Link to={`/messages/to/${post.createdBy}?about=post:${post.id}`} className="btn-ghost mt-3 w-full">
+            Ask {post.creatorName?.split(' ')[0] ?? 'the host'} about this round
           </Link>
         )}
 
-        {isOwner &&
-          post.booking === 'needsBooking' &&
-          (post.status === 'open' || post.status === 'full') && (
-            <ConfirmTeeTime postId={post.id} hasCourse={!!post.course.placeId} />
-          )}
         {isOwner && !closed && <HostRoundTools post={post} />}
       </Card>
 
       {isOwner && uid && post.hosting?.hostMustApprove && !closed && !full && <HostRequests scope="post" id={post.id} uid={uid} />}
 
-      {/* Who's in — so a shy or cautious player can VET the group before
-          committing (and reach each person's profile / report menu). */}
-      {post.slotsFilled > 1 && (
-        <div className="mt-4">
-          <p className="font-semibold mb-1 text-sm text-ink-soft">
-            In this group
-          </p>
-          {uid ? (
-            <>
-              <Roster userIds={[post.createdBy, ...post.joinedUserIds]} meId={uid} />
-              {guests > 0 && (
-                <p className="mt-1 text-sm text-ink-soft">
-                  Plus {guests} {guests === 1 ? 'friend' : 'friends'} of {post.creatorName ?? 'the host'}
-                </p>
-              )}
-            </>
-          ) : (
-            <p className="text-sm text-ink-soft">
-              {post.slotsFilled} players so far. Sign up to see who they are.
-            </p>
-          )}
-        </div>
-      )}
+      {uid && (isJoined || isOwner) && !closed && <RoundPlan post={post} uid={uid} users={users} />}
+      {uid && (isJoined || isOwner) && !closed && <RoundStake post={post} />}
 
-      {uid && (isJoined || isOwner) && post.slotsFilled > 1 && post.status !== 'cancelled' && (
-        <TeeCost scope="post" id={post.id} uid={uid} />
-      )}
+      {/* Who's in, so anyone can look the group over before joining. */}
+      <section className="mt-8">
+        <h2 className="mb-3 text-2xl">Who's playing</h2>
+        {uid ? (
+          <Roster post={post} users={users} meId={uid} />
+        ) : (
+          <p className="text-sm text-ink-soft">
+            {post.slotsFilled} of {post.slotsTotal} so far. Sign up to see who they are.
+          </p>
+        )}
+      </section>
 
       {uid && (isJoined || isOwner) && post.status === 'completed' && (
         <RateGroup postId={post.id} uid={uid} userIds={[post.createdBy, ...post.joinedUserIds]} />
@@ -466,14 +425,54 @@ export function PostDetailPage() {
       {/* Chat lives as long as the group does — a good round's thread is where
           "same time next week?" happens, so completion must not kill it. */}
       {(isJoined || isOwner) && post.status !== 'cancelled' && (
-        <div className="mt-6">
-          <h2 className="mb-2 text-lg">
-            Group chat
-          </h2>
+        <div className="mt-8" id="chat">
+          <h2 className="mb-3 text-2xl">Group chat</h2>
           <Card className="p-4">
-            <ChatThread threadId={post.id} />
+            <ChatThread
+              threadId={post.id}
+              empty={
+                post.joinedUserIds.length === 0
+                  ? 'This opens up when someone joins.'
+                  : 'Work out anything you need: which tees, carts, strokes, where to meet.'
+              }
+            />
           </Card>
         </div>
+      )}
+
+      {uid && (isJoined || isOwner) && post.slotsFilled > 1 && !unset && post.status !== 'cancelled' && (
+        <TeeCost scope="post" id={post.id} uid={uid} />
+      )}
+    </div>
+  );
+}
+
+/** The stake the poster wanted: a link to the game once it's started, or the way to start it. */
+function RoundStake({ post }: { post: PostWithId }) {
+  const settled = post.timing.mode === 'fixed' && !!post.timing.fixedTime && !!post.course.placeId;
+  const game = useTournament(post.gameId ?? undefined).tournament;
+  const live = post.gameId && game?.status !== 'cancelled';
+  if (!live && (!post.wantsStakeCents || !post.joinedUserIds.length || !settled)) return null;
+  return (
+    <div className="mt-6 border-[3px] border-ink bg-white p-4">
+      {live ? (
+        <>
+          <p className="font-display text-lg font-bold">Your game is set up</p>
+          <p className="mt-1 text-sm">Enter it before entries close, two hours before the tee time.</p>
+          <Link to={`/tournaments/${post.gameId}`} className="btn-primary mt-3 w-full">
+            Go to the game
+          </Link>
+        </>
+      ) : (
+        <>
+          <p className="font-display text-lg font-bold">Playing for {formatCents(post.wantsStakeCents!)} each?</p>
+          <p className="mt-1 text-sm">
+            One of you starts the game with this course and time. The others get a link to put in their stake, and the winner is paid through The Draw.
+          </p>
+          <Link to={`/tournaments/new-game?round=${post.id}`} className="btn-primary mt-3 w-full">
+            Start the game
+          </Link>
+        </>
       )}
     </div>
   );

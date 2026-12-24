@@ -6,7 +6,7 @@
  * change the match.
  */
 import { useParams } from 'react-router-dom';
-import { formatIndex } from '@/lib/handicap';
+import { flightLabel, formatIndex } from '@/lib/handicap';
 import { Badge, Card, Num, Rule, Spinner } from '@/components/ui';
 import { roundLabel } from '@/lib/education';
 import { formatTeeTime, relativeDays } from '@/lib/format';
@@ -40,7 +40,7 @@ function PlayerBlock({
       <p className="font-display text-lg"><EntryLinks entry={entry} users={users} /></p>
       <p className="mt-1 text-sm text-ink-faint">
         Index <Num>{formatIndex(info.index)}</Num>
-        {entry.flight ? ` · Flight ${entry.flight}` : ''}
+        {entry.flight ? `, ${flightLabel(entry.flight).toLowerCase()}` : ''}
       </p>
       {won && <Badge tone="tournament">Winner</Badge>}
       {/* Follow works only for singles entries (one userId). */}

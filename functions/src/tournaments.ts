@@ -54,6 +54,7 @@ import {
 import { fillFromWaitlist } from './attendance';
 import { notify } from './lib/notify';
 import { teeText } from './lib/when';
+import { rangeLabel } from './engine/eligibility';
 import { badFirstRound } from './engine/roundslots';
 
 interface FormatDoc {
@@ -167,6 +168,8 @@ export const createTournament = onCall(async (req) => {
     firstRoundAt?: number | null;
     /** Cash the host puts up, in cents, by place. Only for a free event. */
     hostPurse?: number[] | null;
+    /** Split a free lowest-score event by handicap. Each group has its own winner and prizes. */
+    handicapGroups?: [number, number][] | null;
   };
 
   const isPaid = d.entryFeeCents > 0;
@@ -191,6 +194,19 @@ export const createTournament = onCall(async (req) => {
     if (hostPurse.some((c, i) => i > 0 && c > hostPurse[i - 1])) {
       throw new HttpsError('invalid-argument', 'A lower place can’t pay more than the one above it.');
     }
+  }
+  const groups = d.handicapGroups ?? [];
+  if (groups.length > 0) {
+    if (isPaid) throw new HttpsError('invalid-argument', 'Handicap groups are for free events.');
+    if (range) throw new HttpsError('invalid-argument', 'Use a handicap range or handicap groups, not both.');
+    const bad =
+      groups.length < 2 ||
+      groups.length > 4 ||
+      groups.some((g) => g.length !== 2 || !g.every((n) => typeof n === 'number') || g[0] >= g[1]) ||
+      groups[0][0] !== -10 ||
+      groups[groups.length - 1][1] !== 54 ||
+      groups.some((g, i) => i > 0 && Math.abs(g[0] - groups[i - 1][1] - 0.1) > 0.001);
+    if (bad) throw new HttpsError('invalid-argument', 'The handicap groups have to cover everyone, with no gaps.');
   }
   if (d.startsAt != null && d.startsAt <= d.registrationCloses) {
     throw new HttpsError('invalid-argument', 'Entries have to close before the first tee time.');
@@ -217,6 +233,9 @@ export const createTournament = onCall(async (req) => {
   }
 
   const format = await getFormat(d.formatId);
+  if (groups.length > 0 && (format.scoring === 'matchPlay' || isHoleGame(format.scoring) || format.advancement === 'roundRobin' || d.structure === 'pods')) {
+    throw new HttpsError('invalid-argument', 'Handicap groups are for lowest-score events. For a bracket, make one event for each group.');
+  }
   if (d.firstRoundAt != null) {
     const why = format.scoring !== 'matchPlay' || d.structure !== 'bracket' ? 'A weekly tee time is for match play brackets.' : badFirstRound(d.firstRoundAt, d.registrationCloses);
     if (why) throw new HttpsError('invalid-argument', why);
@@ -302,6 +321,8 @@ export const createTournament = onCall(async (req) => {
     ...(d.startsAt != null ? { startsAt: Timestamp.fromMillis(d.startsAt), confirmRequired: true } : {}),
     ...(d.firstRoundAt != null ? { firstRoundAt: Timestamp.fromMillis(d.firstRoundAt) } : {}),
     ...(hostPurse.length > 0 ? { hostPurse } : {}),
+    // Firestore can't hold a list inside a list.
+    ...(groups.length > 0 ? { handicapGroups: groups.map(([min, max]) => ({ min, max })) } : {}),
     status: 'draft',
     entryIds: [],
   });
@@ -926,7 +947,12 @@ export async function runClose(tournamentId: string) {
     const stop = (await db.doc(`tourStops/${tournamentId}`).get()).data() as
       | { flights?: { min: number; max: number }[] }
       | undefined;
-    if (stop?.flights?.length) {
+    const groups = (t as { handicapGroups?: { min: number; max: number }[] }).handicapGroups;
+    if (groups?.length) {
+      // A pair goes by the average of the two.
+      const size = format?.teamSize ?? 1;
+      bands = groups.map((g) => ({ name: rangeLabel([g.min, g.max]), min: g.min * size, max: g.max * size + 0.05 * size }));
+    } else if (stop?.flights?.length) {
       bands = stop.flights.map((f, i) => ({
         name: String.fromCharCode(65 + i),
         min: f.min,

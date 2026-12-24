@@ -75,6 +75,7 @@ export function RequestEventForm() {
             {formatList.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name}
+                {f.scoring === 'matchPlay' ? ' (recommended)' : ''}
               </option>
             ))}
           </select>

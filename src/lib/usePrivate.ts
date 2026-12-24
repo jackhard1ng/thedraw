@@ -9,6 +9,7 @@ import { db } from '@/lib/firebase';
 
 export interface PrivateContact {
   phone?: string;
+  age?: number;
   fcmTokens?: string[];
 }
 

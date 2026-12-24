@@ -3,8 +3,8 @@
  * whether strokes count, and it's open for others to join right away.
  */
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { collection, onSnapshot, query, where } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import { Button, Card, Choice, Field, Num, SectionHeader, Spinner } from '@/components/ui';
@@ -18,7 +18,10 @@ import { StakePicker, StrokesPicker, WithinPicker, type Within } from './GameCho
 import type { StrokesSetting } from '@/types/models';
 import { CourseSearch, type CoursePick } from '@/features/courses/CourseSearch';
 import { feeCents as guestFeeCents, HostClubFields, NO_TERMS, termsOk, type HostTerms } from '@/features/hosting/HostClub';
-import { gameRules, potLines, potNote } from '@/lib/games';
+import { loadCourseName } from '@/features/courses/useCourseName';
+import { usePost } from '@/features/board/useRoundPosts';
+import { usePaidOpen } from '@/lib/usePaidOpen';
+import { WHY_MATCH_PLAY, gameRules, potLines, potNote } from '@/lib/games';
 import { isHoleGame } from '@/lib/holegames';
 
 interface Template {
@@ -36,6 +39,14 @@ interface Template {
   netCapable?: boolean;
   active: boolean;
 }
+
+/** The game that matches what a round was posted as. */
+const ROUND_GAME: Record<string, string> = {
+  singlesMatch: 'headToHead',
+  twoVTwo: 'twoVTwoBestBall',
+  scramble: 'twoVTwoScramble',
+  skins: 'skins',
+};
 
 const SHAPE_LABEL: Record<string, { label: string; shares: number[] }> = {
   winnerTakeAll: { label: 'Winner take all', shares: [100] },
@@ -71,16 +82,7 @@ export function InstantEventPage() {
   const marketId = profile?.marketId ?? 'kc';
   // Player games are paid only, so there is nothing to start until the city
   // has paid play switched on.
-  const [paidOpen, setPaidOpen] = useState<boolean | null>(null);
-  useEffect(
-    () =>
-      onSnapshot(
-        doc(db, 'markets', marketId),
-        (snap) => setPaidOpen(snap.data()?.paidEventsEnabled === true),
-        () => setPaidOpen(false),
-      ),
-    [marketId],
-  );
+  const paidOpen = usePaidOpen(marketId);
   useEffect(() => {
     const q = query(
       collection(db, 'eventTemplates'),
@@ -98,6 +100,26 @@ export function InstantEventPage() {
       () => setTemplates([]),
     );
   }, [marketId]);
+
+  // Started from a round: the game, course, time and stake are already agreed.
+  const roundId = useSearchParams()[0].get('round');
+  const { post: round } = usePost(roundId ?? undefined);
+  const [filled, setFilled] = useState(false);
+  useEffect(() => {
+    if (!round || !templates || filled) return;
+    setFilled(true);
+    const t = templates.find((x) => x.id === ROUND_GAME[round.format] || x.formatId === ROUND_GAME[round.format]);
+    if (t) {
+      setTpl(t);
+      setShape(t.allowedPayoutShapes[0] ?? '');
+      if (t.sizes?.includes(round.slotsFilled)) setSize(round.slotsFilled);
+    }
+    if (round.wantsStakeCents) setStake(round.wantsStakeCents);
+    if (round.timing.fixedTime) setStartsAt(toLocalInput(round.timing.fixedTime.toMillis()));
+    setWithin(0); // they've already found each other
+    const placeId = round.course.placeId;
+    if (placeId) void loadCourseName(placeId).then((n) => n && setCourse({ placeId, name: n, address: '', location: null }));
+  }, [round, templates, filled]);
 
   const teamSizeOf = (t: Template) => formats[t.formatId]?.teamSize ?? 1;
   const teamSize = tpl ? teamSizeOf(tpl) : 1;
@@ -126,8 +148,9 @@ export function InstantEventPage() {
         : verified
           ? null
           : 'Needs a verified GHIN handicap';
-  // One-on-one matches first, then by how many play.
-  const sortedTemplates = templates && [...templates].sort((a, b) => a.fieldSize * teamSizeOf(a) - b.fieldSize * teamSizeOf(b));
+  const matchPlay = (t: Template) => formats[t.formatId]?.scoring === 'matchPlay';
+  // Match play first, then by how many play.
+  const sortedTemplates = templates && [...templates].sort((a, b) => Number(matchPlay(b)) - Number(matchPlay(a)) || a.fieldSize * teamSizeOf(a) - b.fieldSize * teamSizeOf(b));
 
   const startMs = startsAt ? new Date(startsAt).getTime() : 0;
   const hour = startsAt ? Number(startsAt.slice(11, 13)) : 12;
@@ -152,7 +175,7 @@ export function InstantEventPage() {
     setBusy(true);
     setError(null);
     try {
-      await ensureCourse(course); // the game can only point at a course that's on file
+      if (!roundId) await ensureCourse(course); // the game can only point at a course that's on file
       const res = await createInstantEvent({
         templateId: tpl.id,
         placeId: course.placeId,
@@ -165,6 +188,7 @@ export function InstantEventPage() {
         sidePots,
         hosting: club ? { isMember: terms.isMember, guestFeeCents: guestFeeCents(terms) } : null,
         ...(name.trim() ? { name: name.trim() } : {}),
+        roundPostId: roundId,
       });
       // ?join=1 starts the creator's own entry (and card hold) on arrival.
       nav(`/tournaments/${res.data.tournamentId}?join=1`);
@@ -202,12 +226,19 @@ export function InstantEventPage() {
     <div className="mx-auto max-w-sheet px-4 py-6">
       <SectionHeader>Start a game</SectionHeader>
       <p className="mb-5 text-sm text-ink-soft">
-        Pick a game, set the stake, and it opens for others to join.
+        {roundId ? (
+          <>
+            For the people in <Link to={`/post/${roundId}`} className="font-bold underline underline-offset-4">your round</Link>. They get a link to join when you start it.
+          </>
+        ) : (
+          'Pick a game, set the stake, and it opens for others to join.'
+        )}
       </p>
 
+      {!roundId && <p className="mb-3 text-sm">We recommend match play. {WHY_MATCH_PLAY}</p>}
       <div className="space-y-2">
         {templates === null && <p className="text-sm text-ink-faint">Loading games…</p>}
-        {sortedTemplates?.map((t) => {
+        {(roundId && tpl ? [tpl] : sortedTemplates)?.map((t) => {
           const size = teamSizeOf(t);
           const most = Math.max(t.fieldSize, ...(t.sizes ?? []));
           const count = t.fieldSizeMin && t.fieldSizeMin < most ? `${t.fieldSizeMin} to ${most}` : most;
@@ -231,6 +262,7 @@ export function InstantEventPage() {
             >
               <span>
                 <span className="block font-display text-ink">{t.name}</span>
+                {matchPlay(t) && !blocked && <span className="block text-sm font-semibold">Recommended</span>}
                 {blocked && <span className="block text-sm text-ink-soft">{blocked}</span>}
               </span>
               <span className="shrink-0 text-sm text-ink-soft">

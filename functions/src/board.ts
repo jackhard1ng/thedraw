@@ -16,6 +16,8 @@ interface PostDoc {
   slotsTotal: number;
   slotsFilled: number;
   joinedUserIds: string[];
+  /** Friends each joiner is bringing, who have no account in the round. */
+  guests?: Record<string, number>;
   createdBy: string;
   creatorName?: string | null;
   creatorIndex?: number | null;
@@ -47,15 +49,17 @@ export async function assertNotBlocked(uid: string, hostId: string) {
   }
 }
 
-export const joinRound = onCall<{ postId: string }>(async (req) => {
+export const joinRound = onCall<{ postId: string; bringing?: number }>(async (req) => {
   const uid = requireAuth(req.auth);
   if (!req.data.postId) throw new HttpsError('invalid-argument', 'postId required.');
-  await addToRound(uid, req.data.postId, false);
+  const bringing = req.data.bringing ?? 0;
+  if (![0, 1, 2].includes(bringing)) throw new HttpsError('invalid-argument', 'You can bring up to two friends.');
+  await addToRound(uid, req.data.postId, false, bringing);
   return { status: 'joined' };
 });
 
 /** Put a player in a round. `byHost` when the host just said yes to them. */
-export async function addToRound(uid: string, postId: string, byHost: boolean) {
+export async function addToRound(uid: string, postId: string, byHost: boolean, bringing = 0) {
   const me = await requireActive(uid);
   const postRef = db.doc(`roundPosts/${postId}`);
 
@@ -85,9 +89,14 @@ export async function addToRound(uid: string, postId: string, byHost: boolean) {
       );
     }
     if (p.slotsFilled >= p.slotsTotal) throw new HttpsError('failed-precondition', 'This round is full.');
-    const slotsFilled = p.slotsFilled + 1;
+    const slotsFilled = p.slotsFilled + 1 + bringing;
+    if (slotsFilled > p.slotsTotal) {
+      const open = p.slotsTotal - p.slotsFilled;
+      throw new HttpsError('failed-precondition', `Only ${open} ${open === 1 ? 'spot is' : 'spots are'} open.`);
+    }
     tx.update(postRef, {
       joinedUserIds: FieldValue.arrayUnion(uid),
+      ...(bringing ? { [`guests.${uid}`]: bringing } : {}),
       slotsFilled,
       status: slotsFilled >= p.slotsTotal ? 'full' : 'open',
     });
@@ -98,8 +107,8 @@ export async function addToRound(uid: string, postId: string, byHost: boolean) {
     const left = joined.slotsTotal - joined.slotsFilled;
     await notify({
       userId: joined.createdBy,
-      title: `${me.displayName} joined ${nameOf(joined)}`,
-      body: left === 0 ? 'Your group is full.' : `${left} ${left === 1 ? 'spot' : 'spots'} still open.`,
+      title: `${me.displayName} joined ${nameOf(joined)}${bringing ? ` with ${bringing === 1 ? 'a friend' : 'two friends'}` : ''}`,
+      body: left === 0 ? `Your group is full.${joined.timing.fixedTime ? '' : ' Work out the course and time together.'}` : `${left} ${left === 1 ? 'spot' : 'spots'} still open.`,
       link: `/post/${postId}`,
     });
   }
@@ -117,9 +126,10 @@ export const leaveRound = onCall<{ postId: string }>(async (req) => {
     if (p.status === 'completed' || teedOff(p)) {
       throw new HttpsError('failed-precondition', 'This round has already teed off.');
     }
-    const slotsFilled = Math.max(1, p.slotsFilled - 1);
+    const slotsFilled = Math.max(1, p.slotsFilled - 1 - (p.guests?.[uid] ?? 0));
     tx.update(postRef, {
       joinedUserIds: FieldValue.arrayRemove(uid),
+      [`guests.${uid}`]: FieldValue.delete(),
       slotsFilled,
       status: p.status === 'full' ? 'open' : p.status,
     });
@@ -358,6 +368,7 @@ export const deleteAccount = onCall<Record<string, never>>(async (req) => {
   [...fbBy.docs, ...fbAbout.docs, ...invites.docs, ...invited.docs, ...asks.flatMap((a) => a.docs)].forEach((d) => batch.delete(d.ref));
   batch.delete(db.doc(`playerTrust/${uid}`));
   batch.delete(db.doc(`handicapFlags/${uid}`));
+  batch.delete(db.doc(`photos/${uid}`));
   batch.delete(db.doc(`users/${uid}/private/data`)); // PII goes with the account
   batch.delete(db.doc(`users/${uid}/private/rough`));
   batch.delete(db.doc(`users/${uid}`));

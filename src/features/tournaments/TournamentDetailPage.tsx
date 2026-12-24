@@ -28,7 +28,7 @@ import {
 } from '@/components/ui';
 import { formatCents, itemizeEntry } from '@/lib/money';
 import { relativeDays, formatTeeTime } from '@/lib/format';
-import { rangeLabel } from '@/lib/handicap';
+import { flightLabel, rangeLabel } from '@/lib/handicap';
 import { GLOSSARY, roundLabel, strokesRule } from '@/lib/education';
 import { AMATEUR_NOTE } from '@/lib/money';
 import { TEE_TIME_NOTE } from '@/lib/teeTime';
@@ -87,6 +87,7 @@ function FormatExplainer({
   net,
   strokes,
   indexRange,
+  grouped,
   oneMatch,
 }: {
   format: Format;
@@ -96,6 +97,8 @@ function FormatExplainer({
   /** The event's own net division, on top of the format. */
   net: { percent: number; only: boolean } | null;
   indexRange: [number, number] | null;
+  /** Split by handicap, each group with its own winner. */
+  grouped: boolean;
 }) {
   const straightUp = strokes === 'none' || (format.scoring !== 'matchPlay' && !format.handicapAllowance && !net);
   const divisions = format.scoring === 'strokePlay' || format.scoring === 'stableford' || format.scoring === 'scramble';
@@ -147,7 +150,7 @@ function FormatExplainer({
         </p>
       ) : straightUp && format.scoring === 'strokePlay' ? (
         <p className="text-xs text-pine">
-          No handicap needed. Lowest score wins.
+          {grouped ? 'The lowest score in your handicap group wins.' : 'No handicap needed. Lowest score wins.'}
         </p>
       ) : null}
       <p className="flex flex-wrap gap-x-3 gap-y-1">
@@ -164,11 +167,8 @@ function FormatExplainer({
         {divisions && (net || format.scoringMode === 'net' || format.scoringMode === 'both') && (
           <Term word="net" def={GLOSSARY.net} />
         )}
-        {divisions && !net?.only && format.scoringMode !== 'net' && (
+        {divisions && !!net && !net.only && format.scoringMode !== 'net' && (
           <Term word="gross" def={GLOSSARY.gross} />
-        )}
-        {divisions && format.flightBy && format.flightBy !== 'none' && (
-          <Term word="flight" def={GLOSSARY.flight} />
         )}
       </p>
     </div>
@@ -523,7 +523,7 @@ export function TournamentDetailPage() {
       )}
 
       {uid && !isCreator && !myEntry && creatorName && tournament.status === 'open' && (
-        <Link to={`/messages/to/${tournament.createdBy}`} className="btn-ghost mt-3 w-full">
+        <Link to={`/messages/to/${tournament.createdBy}?about=event:${tournament.id}`} className="btn-ghost mt-3 w-full">
           Ask {creatorName} a question
         </Link>
       )}
@@ -667,7 +667,9 @@ export function TournamentDetailPage() {
             }
             strokes={tournament.strokes}
             oneMatch={oneMatch}
-            indexRange={tournament.eligibility.indexRange} />
+            indexRange={tournament.eligibility.indexRange}
+            grouped={!!tournament.handicapGroups}
+          />
         ) : (
           <p className="text-sm text-ink-faint">Loading format…</p>
         )}
@@ -721,6 +723,25 @@ export function TournamentDetailPage() {
             )}
             {pots ? potNote(format?.scoring, tournament.sidePots) : !isMatchPlay && 'Players who tie split those places evenly.'}
           </p>
+        )}
+        {tournament.handicapGroups && (
+          <div className="mb-3">
+            <p className="text-sm">
+              {tournament.handicapGroups.length} handicap groups, each with its own winners{purseTotal(tournament) > 0 && ' and prizes'}.
+              {teamSize > 1 && ' Partners go by the average of their two handicaps.'}
+            </p>
+            <ul className="mt-2 grid gap-2 sm:grid-cols-3">
+              {tournament.handicapGroups.map((g) => {
+                const mine = teamSize === 1 && !!profile && profile.handicap.index >= g.min && profile.handicap.index <= g.max + 0.05;
+                return (
+                  <li key={g.min} className={`border-2 border-ink px-3 py-2 text-sm font-bold ${mine ? 'bg-ink text-white' : 'bg-white'}`}>
+                    {rangeLabel([g.min, g.max])}
+                    {mine && <span className="block font-medium">Your group</span>}
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         )}
         <Purse tournament={tournament} />
         {tournament.prizeType === 'sponsoredPrizes' && tournament.sponsoredPrizes && (
@@ -800,9 +821,7 @@ export function TournamentDetailPage() {
                 <div key={e.id} className="flex items-center justify-between py-1.5 text-sm">
                   <span className="min-w-0 truncate text-ink">
                     <EntryLinks entry={e} users={{}} />{' '}
-                    {(e as { flight?: string | null }).flight && (
-                      <Badge tone="neutral">Flt {(e as { flight?: string | null }).flight}</Badge>
-                    )}
+                    {e.flight && <Badge tone="neutral">{flightLabel(e.flight)}</Badge>}
                   </span>
                   <span className="ml-3 shrink-0 text-right text-ink-faint">
                     <Num>{entryIndexes(e)}</Num>

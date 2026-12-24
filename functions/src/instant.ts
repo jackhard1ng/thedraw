@@ -26,6 +26,7 @@ import { assertFree, isGhinVerified, usesStrokes } from './tournaments';
 import { isStake, VERIFIED_STAKE_CENTS } from './engine/money';
 import { isHoleGame, type SidePots } from './engine/holegames';
 import { hostingFor, type HostingAsk } from './hosting';
+import { notify } from './lib/notify';
 import { rangeLabel, HIGH_STAKES_ELIGIBILITY, DEFAULT_PAID_ELIGIBILITY, FREE_ELIGIBILITY } from './engine/eligibility';
 
 /** Payout shape presets (addendum §3). Keys are the template's allowed list. */
@@ -71,6 +72,17 @@ interface CourseLite {
   holePars?: number[] | null;
 }
 
+/** The others in a posted round, when this player is in it and it has no game yet. */
+async function roundGroup(round: FirebaseFirestore.DocumentReference | null, uid: string): Promise<string[]> {
+  if (!round) return [];
+  const p = (await round.get()).data() as { createdBy: string; joinedUserIds: string[]; gameId?: string | null } | undefined;
+  const all = p ? [p.createdBy, ...p.joinedUserIds] : [];
+  if (!all.includes(uid)) throw new HttpsError('permission-denied', 'Join the round first.');
+  const old = p!.gameId ? (await db.doc(`tournaments/${p!.gameId}`).get()).data()?.status : null;
+  if (old && old !== 'cancelled') throw new HttpsError('failed-precondition', 'Someone in your group already set up the game. It’s on the round page.');
+  return all.filter((u) => u !== uid);
+}
+
 export const createInstantEvent = onCall<{
   templateId: string;
   placeId: string | null;
@@ -91,6 +103,8 @@ export const createInstantEvent = onCall<{
   sidePots?: SidePots | null;
   /** Needed at a private club: the creator is a member and brings the others as guests. */
   hosting?: HostingAsk | null;
+  /** The posted round this stake is for. Its group is told, and the round links to the game. */
+  roundPostId?: string | null;
 }>(async (req) => {
   const uid = requireAuth(req.auth);
   const user = await requireActive(uid);
@@ -264,6 +278,9 @@ export const createInstantEvent = onCall<{
   // same as any tournament (capture at close, void under minimum).
   const closes = startsAt - 2 * 3_600_000;
 
+  const round = req.data.roundPostId ? db.doc(`roundPosts/${req.data.roundPostId}`) : null;
+  const group = await roundGroup(round, uid);
+
   const ref = db.collection('tournaments').doc();
   await ref.set({
     marketId: user.marketId,
@@ -307,6 +324,18 @@ export const createInstantEvent = onCall<{
     entryIds: [],
     isInstant: true,
   });
+  if (round) {
+    await round.update({ gameId: ref.id });
+    for (const userId of group) {
+      await notify({
+        userId,
+        title: `${user.displayName} set up the $${entryFeeCents / 100 / teamSize} game`,
+        body: 'It’s for the round you’re in together. Enter before entries close, two hours before the tee time.',
+        deadlineCritical: true,
+        link: `/tournaments/${ref.id}`,
+      });
+    }
+  }
 
   // The creator organizes in the field chat even before anyone enters.
   await addThreadMembers(ref.id, [uid]);

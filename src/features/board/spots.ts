@@ -1,4 +1,5 @@
 import { toDate } from '@/lib/format';
+import { partsText } from '@/lib/roundWhen';
 import type { User } from '@/types/models';
 import type { PostWithId } from './useRoundPosts';
 
@@ -16,16 +17,32 @@ export interface Spot {
  * visitors see "Taken".
  */
 export function spotsOf(p: PostWithId, uid?: string, users: Record<string, User> = {}): Spot[] {
+  const first = (name: string) => name.split(' ')[0];
+  const friends = (n: number, of: string | null): Spot[] =>
+    Array.from({ length: Math.max(0, n) }, () => ({ name: of === 'You' ? 'Your friend' : of ? `${first(of)}’s friend` : 'Taken', index: null }));
   const mine = !!uid && p.createdBy === uid;
-  return Array.from({ length: p.slotsTotal }, (_, i) => {
-    if (i >= p.slotsFilled) return { name: null, index: null };
-    if (i === 0) return { uid: p.createdBy, name: mine ? 'You' : p.creatorName || 'Taken', index: mine ? null : (p.creatorIndex ?? null) };
-    const who = p.joinedUserIds[i - 1];
-    if (who && who === uid) return { uid: who, name: 'You', index: null };
-    // Past the joined players are friends the poster brought, who have no profile.
-    const them = who ? users[who] : undefined;
-    return { uid: them ? who : null, name: them?.displayName ?? 'Taken', index: them?.handicap?.index ?? null };
-  });
+  const host = mine ? 'You' : (p.creatorName ?? null);
+  const { hostFriends } = friendsIn(p);
+  // Everyone stands next to the friends they brought, so a 2v2 reads as two pairs.
+  const taken: Spot[] = [
+    { uid: p.createdBy, name: host ?? 'Taken', index: mine ? null : (p.creatorIndex ?? null) },
+    ...friends(hostFriends, host),
+    ...p.joinedUserIds.flatMap((who): Spot[] => {
+      const them = users[who];
+      const name = who === uid ? 'You' : (them?.displayName ?? null);
+      return [
+        { uid: name ? who : null, name: name ?? 'Taken', index: who === uid ? null : (them?.handicap?.index ?? null) },
+        ...friends(p.guests?.[who] ?? 0, name),
+      ];
+    }),
+  ];
+  return Array.from({ length: p.slotsTotal }, (_, i) => taken[i] ?? { name: null, index: null });
+}
+
+/** How many friends came with the poster, and how many with the players who joined. */
+export function friendsIn(p: PostWithId) {
+  const guests = Object.values(p.guests ?? {}).reduce((a, b) => a + b, 0);
+  return { guests, hostFriends: Math.max(0, p.slotsFilled - 1 - p.joinedUserIds.length - guests) };
 }
 
 const fmt = (d: Date, o: Intl.DateTimeFormatOptions) =>
@@ -43,7 +60,7 @@ export function whenOf(p: PostWithId): { big: string; small: string } {
   }
   if (flexibleDays?.length) {
     const names = flexibleDays.map((d) => d[0].toUpperCase() + d.slice(1, 3));
-    return { big: names[0], small: names.length > 1 ? `or ${names.slice(1).join(', ')}` : 'Any time' };
+    return { big: names[0], small: [names.length > 1 && `or ${names.slice(1).join(', ')}`, partsText(p.timing.partsOfDay) ?? 'any time'].filter(Boolean).join(', ') };
   }
   return { big: 'Any', small: 'Pick a day together' };
 }

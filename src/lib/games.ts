@@ -3,6 +3,9 @@ import { SIDE_POT_PERCENT, type SidePots } from './holegames';
 import { splitPurse } from './money';
 import type { Format } from '@/types/models';
 
+/** Why match play is the one we suggest. */
+export const WHY_MATCH_PLAY = 'One bad hole only costs you that hole, so it suits every handicap.';
+
 const RULES = {
   skins:
     'Each hole is worth a skin. The lowest score on the hole wins it, and a tie means nobody does. The skins pot is split evenly between all the skins won.',
@@ -17,10 +20,10 @@ const RULES = {
 
 /** Every game's rules, for the How it works page. */
 export const GAME_RULES: [name: string, rule: string][] = [
-  ['Match play', 'You against one opponent, hole by hole. The lower score wins the hole and ties are halved. Whoever wins more holes wins. "3&2" means you were 3 up with 2 to play, so it ended there.'],
+  ['Match play', 'You against one opponent, hole by hole. The lower score wins the hole and ties are halved. Whoever wins more holes wins. "3&2" means you were 3 up with 2 to play, so it ended there. This is the game we recommend, above all if you play off 15 or higher: a 10 on one hole only loses you that hole.'],
   ['2v2 best ball', RULES.bestBall],
   ['Two-player scramble', 'You and your partner both hit, pick the better shot, and both play from there until the ball is in the hole.'],
-  ['Lowest score', 'Count every stroke. The lowest total wins. Leagues and one-day events are usually played this way.'],
+  ['Lowest score', 'Count every stroke. The lowest total wins. Leagues and one-day events are usually played this way. One very high hole can put you out of it, so it suits lower handicaps better.'],
   ['Skins', RULES.skins],
   ['Nassau', RULES.nassau],
   ['Split Sixes', RULES.sixes],

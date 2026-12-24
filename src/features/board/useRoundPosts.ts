@@ -147,8 +147,9 @@ export function applyFilters(posts: PostWithId[], f: BoardFilters, ctx: FilterCo
       const at = p.timing.fixedTime ?? p.timing.windowStart;
       if (at ? dayOf(at) !== f.day : !p.timing.flexibleDays?.includes(f.day)) return false;
     }
-    // A round with no course yet could still land in your area, so it stays.
-    if (f.area !== 'any' && p.course.placeId && ctx.areaOfCourse(p.course.placeId) !== f.area) return false;
+    // A round open to any course could still land in your area, so it stays.
+    const at = p.course.placeId ? [p.course.placeId] : (p.course.preferredPlaceIds ?? []);
+    if (f.area !== 'any' && at.length && !at.some((id) => ctx.areaOfCourse(id) === f.area)) return false;
     return true;
   });
 }
